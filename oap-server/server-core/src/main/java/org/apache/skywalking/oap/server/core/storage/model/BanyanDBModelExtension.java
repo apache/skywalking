@@ -22,6 +22,7 @@ import java.util.List;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
+import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.record.Record;
 import org.apache.skywalking.oap.server.core.storage.annotation.BanyanDB;
 
@@ -78,6 +79,10 @@ public class BanyanDBModelExtension {
     @Getter
     @Setter
     private boolean indexMode;
+
+    @Getter
+    @Setter
+    private DownSampling indexModeInterval = DownSampling.None;
 
     @Setter
     @Getter

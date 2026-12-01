@@ -160,6 +160,7 @@ public class StorageModels implements IModelManager, ModelRegistry, ModelManipul
 
         if (aClass.isAnnotationPresent(BanyanDB.IndexMode.class)) {
             banyanDBModelExtension.setIndexMode(true);
+            banyanDBModelExtension.setIndexModeInterval(aClass.getAnnotation(BanyanDB.IndexMode.class).interval());
         }
 
         if (aClass.isAnnotationPresent(BanyanDB.Stream.Group.class)) {

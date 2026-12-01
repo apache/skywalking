@@ -18,15 +18,41 @@
 
 package org.apache.skywalking.oap.server.storage.plugin.banyandb;
 
+import com.google.protobuf.Timestamp;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.Measure;
+import org.apache.skywalking.library.banyandb.v1.client.BanyanDBClient;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
+import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
+import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.TagAutocompleteData;
+import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.TagAutocompleteDispatcher;
+import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.TagType;
+import org.apache.skywalking.oap.server.core.analysis.manual.service.ServiceTraffic;
+import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
+import org.apache.skywalking.oap.server.core.analysis.worker.MetricsStreamProcessor;
+import org.apache.skywalking.oap.server.core.source.DefaultScopeDefine;
+import org.apache.skywalking.oap.server.core.source.TagAutocomplete;
+import org.apache.skywalking.oap.server.core.storage.annotation.Storage;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
+import org.apache.skywalking.oap.server.core.storage.model.StorageManipulationOpt;
+import org.apache.skywalking.oap.server.core.storage.model.StorageModels;
+import org.apache.skywalking.oap.server.library.module.ModuleManager;
+import org.apache.skywalking.oap.server.testing.util.ReflectUtil;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -37,6 +63,91 @@ import static org.mockito.Mockito.when;
  * RPC, instead of throwing {@code "<model> is not registered"} forever.
  */
 class MetadataRegistryTest {
+
+    @Test
+    void autocompleteMeasureIntervalMatchesDispatchedDayBuckets() throws Exception {
+        try (MockedStatic<DefaultScopeDefine> scopes = mockStatic(DefaultScopeDefine.class);
+             MockedStatic<MetricsStreamProcessor> processors = mockStatic(MetricsStreamProcessor.class)) {
+            final Model model = new StorageModels().add(
+                TagAutocompleteData.class, DefaultScopeDefine.TAG_AUTOCOMPLETE,
+                new Storage(TagAutocompleteData.INDEX_NAME, false, DownSampling.Minute),
+                StorageManipulationOpt.runtimeLocalOnly());
+            final Measure measure = MetadataRegistry.INSTANCE.registerMeasureModel(
+                model, new BanyanDBStorageConfig(), null).getMeasure();
+            final MetricsStreamProcessor processor = mock(MetricsStreamProcessor.class);
+            processors.when(MetricsStreamProcessor::getInstance).thenReturn(processor);
+            final TagAutocomplete source = new TagAutocomplete();
+            source.setTimeBucket(202611301005L);
+            source.setTagType(TagType.ZIPKIN);
+            source.setTagKey("http.method");
+            source.setTagValue("GET");
+
+            new TagAutocompleteDispatcher().dispatch(source);
+
+            final ArgumentCaptor<Metrics> dispatched = ArgumentCaptor.forClass(Metrics.class);
+            verify(processor).in(dispatched.capture());
+            assertEquals(TimeBucket.getTimestamp(202611300000L),
+                         TimeBucket.getTimestamp(dispatched.getValue().getTimeBucket()));
+            assertEquals("1d", measure.getInterval());
+            assertEquals("tag_autocomplete_minute", measure.getMetadata().getName());
+            assertEquals("sw_metadata", measure.getMetadata().getGroup());
+            assertEquals(DownSampling.Minute, model.getDownsampling());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Minute, 1m", "Hour, 1h", "Day, 1d"})
+    void indexModeWithoutIntervalOverrideKeepsModelDownsampling(final DownSampling downsampling, final String interval) throws Exception {
+        try (MockedStatic<DefaultScopeDefine> scopes = mockStatic(DefaultScopeDefine.class)) {
+            final Model model = new StorageModels().add(
+                ServiceTraffic.class, DefaultScopeDefine.SERVICE,
+                new Storage(ServiceTraffic.INDEX_NAME, false, downsampling),
+                StorageManipulationOpt.runtimeLocalOnly());
+
+            final Measure measure = MetadataRegistry.INSTANCE.registerMeasureModel(
+                model, new BanyanDBStorageConfig(), null).getMeasure();
+
+            assertEquals(interval, measure.getInterval());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StorageManipulationOpt.Mode.class, names = {"BOOT_INSTALL", "RUNTIME_PEER_VERIFY"})
+    void existingMinuteAutocompleteRequiresExplicitMigration(final StorageManipulationOpt.Mode mode) throws Exception {
+        try (MockedStatic<DefaultScopeDefine> scopes = mockStatic(DefaultScopeDefine.class)) {
+            final BanyanDBStorageConfig config = new BanyanDBStorageConfig();
+            final Model model = new StorageModels().add(
+                TagAutocompleteData.class, DefaultScopeDefine.TAG_AUTOCOMPLETE,
+                new Storage(TagAutocompleteData.INDEX_NAME, false, DownSampling.Minute),
+                StorageManipulationOpt.runtimeLocalOnly());
+            final Measure declared = MetadataRegistry.INSTANCE.registerMeasureModel(model, config, null)
+                .getMeasure().toBuilder().setInterval("1d").build();
+            final Measure live = declared.toBuilder()
+                .setInterval("1m")
+                .setMetadata(declared.getMetadata().toBuilder().setId(42).setModRevision(123))
+                .setCreatedAt(Timestamp.newBuilder().setSeconds(1793491200))
+                .build();
+            final BanyanDBClient client = mock(BanyanDBClient.class);
+            when(client.findMeasure("sw_metadata", "tag_autocomplete_minute")).thenReturn(live);
+            final BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(
+                mock(BanyanDBStorageClient.class), mock(ModuleManager.class), config);
+            final StorageManipulationOpt opt = mode == StorageManipulationOpt.Mode.RUNTIME_PEER_VERIFY
+                ? StorageManipulationOpt.runtimePeerVerify() : StorageManipulationOpt.bootInstall();
+
+            final boolean matches = ReflectUtil.invokeMethod(installer, "checkMeasure", declared, client, opt);
+
+            assertFalse(matches);
+            assertEquals(mode == StorageManipulationOpt.Mode.BOOT_INSTALL
+                ? StorageManipulationOpt.Outcome.BOOT_REFUSED_BREAKING_CHANGE
+                : StorageManipulationOpt.Outcome.RUNTIME_PEER_SCHEMA_DIFFERENT,
+                         opt.getOutcomes().get(0).getStatus());
+            verify(client).findMeasure("sw_metadata", "tag_autocomplete_minute");
+            verifyNoMoreInteractions(client);
+            assertEquals(42, live.getMetadata().getId());
+            assertEquals(1793491200, live.getCreatedAt().getSeconds());
+            assertEquals("1m", live.getInterval());
+        }
+    }
 
     @AfterEach
     void clearPopulator() {

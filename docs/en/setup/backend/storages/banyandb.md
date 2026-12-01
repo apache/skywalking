@@ -594,6 +594,19 @@ TopN-Rules:
 #        value: MESH
 ```
 
+### Autocomplete measure interval
+
+Tag autocomplete stores one bucket per day. Its BanyanDB measure declares a `1d` interval,
+while retaining the existing `tag_autocomplete_minute` name in the `<namespace>_metadata` group.
+The suffix identifies the OAP model; the measure interval describes its stored timestamps.
+
+An existing `tag_autocomplete_minute` measure with a `1m` interval requires an explicit migration.
+BanyanDB does not support changing a measure's interval in place. Normal OAP startup reports the
+shape mismatch and leaves the existing schema, creation time, identity, and data untouched.
+Plan a controlled migration of the existing autocomplete data, or explicitly choose to recreate
+only this measure and rebuild suggestions from incoming traffic. Do not delete the metadata group:
+it also contains other OAP index measures.
+
 ### Installation Modes
 
 BanyanDB Server supports two installation modes:

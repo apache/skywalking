@@ -25,6 +25,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 import lombok.Getter;
+import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.manual.log.LogRecord;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
 import org.apache.skywalking.oap.server.core.analysis.record.Record;
@@ -143,6 +144,12 @@ public @interface BanyanDB {
     @Target({ElementType.TYPE})
     @Retention(RetentionPolicy.RUNTIME)
     @interface IndexMode {
+        /**
+         * Precision of the stored timestamp buckets. {@link DownSampling#None} uses the model's downsampling.
+         * This does not change the model name, group, or downsampling workers.
+         */
+        DownSampling interval() default DownSampling.None;
+
         /**
          * The index rule of this tag supports sorting.
          */

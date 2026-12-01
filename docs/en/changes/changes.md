@@ -115,6 +115,8 @@
 * Virtual GenAI on OTLP and Zipkin spans counts a span without `gen_ai.response.model` by its `gen_ai.request.model`: a call that failed before the provider answered has no response model and was skipped, so `gen_ai_provider_sla` and `gen_ai_model_sla` missed such failures. A span whose `gen_ai.operation.name` describes no model call of its own (`fetch_response`, `create_agent`, `execute_tool`, `plan`, `retrieval`, `user_speech`, the memory operations and every `invoke_*` name) is no longer counted, because it can repeat the model and the token usage of the calls under it or of an earlier call; spans with another operation name, or none, are counted as before. Spans of the SkyWalking agents are identified as before.
 * Behavior change: a MAL `histogram_percentile` or TAL `percentile` rank that falls in a histogram's overflow (`+Inf`) bucket reads the highest finite bucket bound instead of `9223372036854775807` (`Long.MAX_VALUE`). A percentile that reads that bound may be above it, and none reads above it, so an alarm condition that needs a value above it, such as `p99 > 10000` on buckets that end at 10000, no longer fires: set such a threshold below the highest bound, or add a higher bucket. MAL `histogram()` also accepts the `+Inf`, `-Inf` and `Inf` bucket bound spellings and rejects `NaN`, and a native meter histogram whose first bucket is negative infinity no longer fails its percentile.
 
+* BanyanDB: declare the tag autocomplete measure's daily interval to match its midnight timestamps, retaining its existing name and group. Existing minute-interval schemas require an explicit migration because BanyanDB does not permit interval updates.
+
 #### UI
 
 #### Documentation  

@@ -21,6 +21,7 @@ package org.apache.skywalking.oap.server.core.analysis.manual.searchtag;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
+import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.MetricsExtension;
 import org.apache.skywalking.oap.server.core.analysis.Stream;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
@@ -46,7 +47,7 @@ import org.apache.skywalking.oap.server.core.storage.type.StorageBuilder;
     "tagValue",
     "tagType"
 }, callSuper = true)
-@BanyanDB.IndexMode
+@BanyanDB.IndexMode(interval = DownSampling.Day)
 public class TagAutocompleteData extends Metrics {
     public static final String INDEX_NAME = "tag_autocomplete";
     public static final String TAG_KEY = "tag_key";

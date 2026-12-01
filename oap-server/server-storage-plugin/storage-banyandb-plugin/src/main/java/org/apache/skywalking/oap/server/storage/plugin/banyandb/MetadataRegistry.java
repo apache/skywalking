@@ -224,7 +224,10 @@ public enum MetadataRegistry {
         final Measure.Builder builder = Measure.newBuilder();
         builder.setMetadata(BanyandbCommon.Metadata.newBuilder().setGroup(schemaMetadata.getGroup())
                 .setName(schemaMetadata.name()));
-        builder.setInterval(downSamplingDuration(model.getDownsampling()).format());
+        final DownSampling indexModeInterval = model.getBanyanDBModelExtension().getIndexModeInterval();
+        final DownSampling interval = isIndexMode && indexModeInterval != DownSampling.None
+            ? indexModeInterval : model.getDownsampling();
+        builder.setInterval(downSamplingDuration(interval).format());
         builder.setEntity(BanyandbDatabase.Entity.newBuilder().addAllTagNames(seriesIDColumns));
         if (CollectionUtils.isNotEmpty(shardingKeyColumns)) {
             builder.setShardingKey(BanyandbDatabase.ShardingKey.newBuilder().addAllTagNames(shardingKeyColumns));
