@@ -47,8 +47,8 @@ metricsRules:
   - name: producer_tps
     exp: rocketmq_producer_tps.sum(['cluster','topic'])
 
-  - name: consumer_group_tps
-    exp: rocketmq_consumer_tps.sum(['cluster','topic'])
+  - name: consumer_tps_by_group
+    exp: rocketmq_consumer_tps.sum(['cluster','topic','group'])
 
   - name: producer_offset
     exp: rocketmq_producer_offset.sum(['cluster','topic']).downsampling(MAX)
