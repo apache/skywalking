@@ -92,6 +92,18 @@ services:
     networks:
       - e2e
 
+  rocketmq-consumer-ordermessage:
+    image: apache/rocketmq:4.9.4
+    hostname: rocketmq-consumer-ordermessage
+    environment:
+      TZ: Asia/Shanghai
+      NAMESRV_ADDR: "rocketmq-namesrv-1:9876"
+    command: sh tools.sh org.apache.rocketmq.example.ordermessage.Consumer
+    depends_on:
+      - rocketmq-producer-perf-test
+    networks:
+      - e2e
+
   rocketmq-exporter:
     image: apache/rocketmq-exporter:0.0.2
     hostname: rocketmq-exporter
@@ -102,6 +114,7 @@ services:
       rocketmq.config.namesrvAddr: "rocketmq-namesrv-1:9876"
     depends_on:
       - rocketmq-consumer-perf-test
+      - rocketmq-consumer-ordermessage
     networks:
       - e2e
 
