@@ -567,8 +567,10 @@ public class AccessLogServiceHandler extends EBPFAccessLogServiceGrpc.EBPFAccess
     }
 
     protected String buildHTTPProtocolEndpointName(ConnectionInfo connectionInfo, AccessLogHTTPProtocol http) {
+        // The query string is left out, or every distinct query would become an endpoint of its own.
         return namingControl.formatEndpointName(connectionInfo.buildLocalServiceName(),
-            StringUtils.upperCase(http.getRequest().getMethod().name()) + ":" + http.getRequest().getPath());
+            StringUtils.upperCase(http.getRequest().getMethod().name()) + ":"
+                + StringUtils.substringBefore(http.getRequest().getPath(), "?"));
     }
 
     protected void recordIgnoreSameService(String sourceService) {

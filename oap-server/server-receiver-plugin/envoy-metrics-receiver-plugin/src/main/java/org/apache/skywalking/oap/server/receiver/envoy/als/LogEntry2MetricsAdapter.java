@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.skywalking.apm.network.common.v3.DetectPoint;
 import org.apache.skywalking.apm.network.common.v3.KeyStringValuePair;
 import org.apache.skywalking.apm.network.servicemesh.v3.HTTPServiceMeshMetric;
@@ -184,7 +185,8 @@ public class LogEntry2MetricsAdapter {
         }
         final HTTPRequestProperties request = entry.getRequest();
         final String method = request.getRequestMethod().name();
-        return method + ":" + request.getPath();
+        // The query string is left out, or every distinct query would become an endpoint of its own.
+        return method + ":" + StringUtils.substringBefore(request.getPath(), "?");
     }
 
     public static long formatAsLong(final Timestamp timestamp) {
