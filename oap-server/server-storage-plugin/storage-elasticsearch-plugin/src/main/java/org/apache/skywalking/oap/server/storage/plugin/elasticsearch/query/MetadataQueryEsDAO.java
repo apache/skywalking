@@ -180,9 +180,11 @@ public class MetadataQueryEsDAO extends EsDAO implements IMetadataQueryDAO {
     public ServiceInstance getInstance(final String instanceId) {
         final String index =
             IndexController.LogicIndicesRegister.getPhysicalTableName(InstanceTraffic.INDEX_NAME);
-        String id = instanceId;
+        final String id;
         if (IndexController.LogicIndicesRegister.isMergedTable(InstanceTraffic.INDEX_NAME)) {
             id = IndexController.INSTANCE.generateDocId(InstanceTraffic.INDEX_NAME, instanceId);
+        } else {
+            id = IndexController.limitDocIdLength(instanceId);
         }
         final BoolQueryBuilder query =
             Query.bool()
@@ -203,6 +205,8 @@ public class MetadataQueryEsDAO extends EsDAO implements IMetadataQueryDAO {
             query.must(Query.term(IndexController.LogicIndicesRegister.METRIC_TABLE_NAME, InstanceTraffic.INDEX_NAME));
             instanceIds = instanceIds.stream()
                 .map(s -> IndexController.INSTANCE.generateDocId(InstanceTraffic.INDEX_NAME, s)).collect(Collectors.toList());
+        } else {
+            instanceIds = instanceIds.stream().map(IndexController::limitDocIdLength).collect(Collectors.toList());
         }
         query.must(Query.terms("_id", instanceIds));
         final SearchBuilder search = Search.builder().query(query).size(instanceIds.size());
@@ -400,9 +404,11 @@ public class MetadataQueryEsDAO extends EsDAO implements IMetadataQueryDAO {
     public Process getProcess(String processId) {
         final String index =
             IndexController.LogicIndicesRegister.getPhysicalTableName(ProcessTraffic.INDEX_NAME);
-        String id = processId;
+        final String id;
         if (IndexController.LogicIndicesRegister.isMergedTable(ProcessTraffic.INDEX_NAME)) {
             id = IndexController.INSTANCE.generateDocId(ProcessTraffic.INDEX_NAME, processId);
+        } else {
+            id = IndexController.limitDocIdLength(processId);
         }
         final BoolQueryBuilder query = Query.bool()
                                             .must(Query.term("_id", id));
