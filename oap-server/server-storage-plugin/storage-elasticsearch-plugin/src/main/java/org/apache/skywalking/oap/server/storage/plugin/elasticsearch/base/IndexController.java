@@ -19,6 +19,8 @@
 package org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base;
 
 import com.google.common.base.Strings;
+import com.google.common.base.Utf8;
+import com.google.common.hash.Hashing;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +33,7 @@ import org.apache.skywalking.oap.server.core.storage.model.ModelColumn;
 import org.apache.skywalking.oap.server.library.util.CollectionUtils;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +64,17 @@ public enum IndexController {
      */
     public static final String METRICS_LOGIC_TABLE_NAME = "metrics-all";
 
+    /**
+     * Elasticsearch rejects a document whose {@code _id} is longer than 512 bytes (UTF-8), and fails the whole bulk
+     * request containing it.
+     */
+    static final int MAX_DOC_ID_BYTES = 512;
+
+    /**
+     * The number of leading characters of an over-long ID kept readable in its shortened form.
+     */
+    private static final int SHORTENED_DOC_ID_PREFIX_LENGTH = 128;
+
     public String getTableName(Model model) {
         if (!model.isTimeSeries()) {
             return "management";
@@ -85,10 +99,10 @@ public enum IndexController {
             return this.generateDocId(model.getName(), originalID);
         }
         if (!model.isMetric()) {
-            return originalID;
+            return limitDocIdLength(originalID);
         }
         if (logicSharding && !isFunctionMetric(model)) {
-            return originalID;
+            return limitDocIdLength(originalID);
         }
         return this.generateDocId(model.getName(), originalID);
     }
@@ -97,7 +111,26 @@ public enum IndexController {
      * Generate the index doc ID.
      */
     public String generateDocId(String logicTableName, String originalID) {
-        return logicTableName + Const.ID_CONNECTOR + originalID;
+        return limitDocIdLength(logicTableName + Const.ID_CONNECTOR + originalID);
+    }
+
+    /**
+     * Elasticsearch doesn't accept a doc ID longer than {@link #MAX_DOC_ID_BYTES}. Such an ID is replaced by its
+     * leading characters plus the SHA-256 of the whole ID, which is deterministic, so reads find the doc by the
+     * same ID. IDs within the limit are returned as they are.
+     *
+     * @param docId the full doc ID, including the logic table name prefix if any.
+     */
+    public static String limitDocIdLength(String docId) {
+        if (Utf8.encodedLength(docId) <= MAX_DOC_ID_BYTES) {
+            return docId;
+        }
+        int prefixLength = SHORTENED_DOC_ID_PREFIX_LENGTH;
+        if (Character.isHighSurrogate(docId.charAt(prefixLength - 1))) {
+            prefixLength--;
+        }
+        return docId.substring(0, prefixLength) + Const.ID_CONNECTOR
+            + Hashing.sha256().hashString(docId, StandardCharsets.UTF_8);
     }
 
     public boolean isFunctionMetric(Model model) {
