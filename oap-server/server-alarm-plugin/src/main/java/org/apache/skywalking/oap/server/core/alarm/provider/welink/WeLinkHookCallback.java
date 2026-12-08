@@ -111,7 +111,11 @@ public class WeLinkHookCallback extends HttpAlarmCallback {
                 }
                 for (final var alarmMessage : messages) {
                     final var content = String.format(template, alarmMessage.getAlarmMessage());
-                    sendAlarmMessage(webHookUrl, accessToken.get(), content);
+                    try {
+                        sendAlarmMessage(webHookUrl, accessToken.get(), content);
+                    } catch (Exception e) {
+                        log.error("Failed to send alarm message to WeLink: {}", webHookUrl.getMessageUrl(), e);
+                    }
                 }
             }
         }
