@@ -34,7 +34,9 @@ public interface HandlerConsumer<T> {
 
     /**
      * Called when there is nothing to consume. Can be used as a timer trigger
-     * (e.g. flush L1 aggregation cache periodically).
+     * (e.g. flush L1 aggregation cache periodically). On an adaptive queue with more than one
+     * drain task that routes by type hash, calls start after the first item of the handler's
+     * type is produced.
      */
     default void onIdle() {
     }
