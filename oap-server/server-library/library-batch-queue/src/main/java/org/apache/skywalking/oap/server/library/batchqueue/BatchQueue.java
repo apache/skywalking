@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.library.batchqueue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -26,15 +27,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicLongArray;
-import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
@@ -66,6 +67,8 @@ import org.apache.skywalking.oap.server.library.util.VirtualThreads;
  *   |
  *   +-- N == 1?  --&gt; partition[0]  (skip selector)
  *   +-- N &gt; 1?  --&gt; partition[selector.select(data, N)]
+ *   |              (adaptive handler-map queues with 2+ tasks routing by type hash:
+ *   |               the partition the type first used)
  *   |
  *   +-- BLOCKING strategy?
  *   |     yes --&gt; ArrayBlockingQueue.put(data)   // blocks until space available
@@ -80,7 +83,7 @@ import org.apache.skywalking.oap.server.library.util.VirtualThreads;
  *   |
  *   +-- scheduler.schedule(drainLoop, delay)
  *         |
- *         +-- drainTo(combined) from each assigned partition
+ *         +-- each pass: read the current layout, drainTo(combined) from this task's partitions
  *         |
  *         +-- combined is empty?
  *         |     yes --&gt; consecutiveIdleCycles++, notify onIdle(), break
@@ -92,7 +95,7 @@ import org.apache.skywalking.oap.server.library.util.VirtualThreads;
  *         |              |              for each (class, subBatch):
  *         |              |                handlerMap.get(class).consume(subBatch)
  *         |              |
- *         |              +-- loop back to drainTo (drain until empty)
+ *         |              +-- loop back to the next pass (drain until empty)
  *         |
  *         +-- finally: scheduleDrain(taskIndex) // re-schedule self
  * </pre>
@@ -111,7 +114,11 @@ import org.apache.skywalking.oap.server.library.util.VirtualThreads;
  */
 @Slf4j
 public class BatchQueue<T> {
-    private static final int UNOWNED = -1;
+    /**
+     * How long one rebalance waits for the drain passes already running to finish before it
+     * gives the tick up. While it waits, no drain pass starts, so this also bounds that pause.
+     */
+    private static final long HANDOFF_TIMEOUT_MS = 1_000;
 
     @Getter
     private final String name;
@@ -144,21 +151,21 @@ public class BatchQueue<T> {
     private final CountDownLatch shutdownComplete = new CountDownLatch(1);
 
     /**
-     * Serialises the shutdown-time dispatch against in-flight drain dispatches.
+     * Serialises whole drain passes against the two operations that must not overlap one.
      *
-     * <p>Drain loops take the READ lock, so they still dispatch concurrently with one another —
-     * correct, because the partition selector routes a given type to one partition and therefore
-     * one task. {@link #shutdown()} takes the WRITE lock, so its final dispatch waits for every
-     * in-flight {@code consume()} to return instead of racing it. This is what makes the guarantee
-     * hold even when {@code awaitTermination} times out or is interrupted: waiting politely for
-     * orderly termination is bounded, but never invoking a consumer from two threads is not
-     * negotiable.
+     * <p>Drain loops take the READ lock for each pass, so they still dispatch concurrently with one
+     * another — correct, because a partition belongs to exactly one task. The WRITE lock is taken by
+     * {@link #shutdown()}, so its final dispatch waits for every in-flight {@code consume()} to
+     * return instead of racing it, and by {@link #rebalance()}, so partitions change task only
+     * while no pass is running anywhere: the old owner has finished every callback for a moved
+     * partition before the new owner can drain it. Waiting politely for orderly termination is
+     * bounded, but never invoking a consumer from two threads is not negotiable.
      */
     private final ReentrantReadWriteLock dispatchLock = new ReentrantReadWriteLock();
 
     /**
-     * Cached partition selector from config. Only used when {@code partitions.length > 1};
-     * single-partition queues bypass the selector entirely.
+     * Cached partition selector from config. Only used when the queue has more than one
+     * partition; single-partition queues bypass the selector entirely.
      */
     private final PartitionSelector<T> partitionSelector;
 
@@ -180,7 +187,7 @@ public class BatchQueue<T> {
     /**
      * Running weighted sum of registered handlers, used by adaptive partition policy.
      * Each handler contributes its weight (default 1.0) when registered via
-     * {@link #addHandler(Class, HandlerConsumer, double)}.
+     * {@link #addHandler(Class, HandlerConsumer, double)}. Guarded by {@link #layoutLock}.
      */
     private double weightedHandlerCount;
 
@@ -197,46 +204,37 @@ public class BatchQueue<T> {
     private final int taskCount;
 
     /**
-     * Partitions. Producers select a partition via {@link PartitionSelector}.
-     * For adaptive policies, this array grows via {@link #addHandler} as handlers
-     * are registered. Volatile for visibility to drain loop threads.
+     * The partition each registered type was first produced to, for handler-map queues that route
+     * by type hash, can grow and have more than one task; null otherwise.
      *
-     * <p>Layout: {@code partitions[partitionIndex]} is an {@link ArrayBlockingQueue}
-     * holding items routed to that partition. Length equals the resolved partition count.
+     * <p>Growth changes the modulus of the type hash, so without this a type's queued rows would
+     * stay on its old partition while new rows went to another, drained by another task, and its
+     * handler would be entered by two threads at once. Pinning keeps every row of a type on one
+     * partition for the life of the queue; only {@link #rebalance()} moves that partition to
+     * another task, under the dispatch write lock.
      *
-     * <p>Example — 8 partitions, bufferSize=2000, 5 metric types:
-     * <pre>
-     *   TypeA.hashCode() % 8 = 2  --&gt;  partitions[2].put(typeA_item)
-     *   TypeB.hashCode() % 8 = 5  --&gt;  partitions[5].put(typeB_item)
-     *   TypeC.hashCode() % 8 = 2  --&gt;  partitions[2].put(typeC_item)  (same partition as TypeA)
-     *   TypeD.hashCode() % 8 = 7  --&gt;  partitions[7].put(typeD_item)
-     *   TypeE.hashCode() % 8 = 0  --&gt;  partitions[0].put(typeE_item)
-     * </pre>
+     * <p>A type is pinned on its first produce rather than at registration, so it spreads over the
+     * partition count at that moment; types registered at boot, before traffic, spread over the
+     * whole grown count, as before. Only a
+     * type with a registered handler is pinned, so a late row of a removed type cannot pin its
+     * class again after {@link #removeHandler} has dropped it.
      */
-    private volatile ArrayBlockingQueue<T>[] partitions;
+    private final ConcurrentHashMap<Class<?>, Integer> typePartitions;
 
     /**
-     * Per-task partition assignments. Each drain task drains only its assigned partitions.
-     * Built by round-robin initially, rebuilt by the rebalancer when partitions are moved.
-     * Volatile for visibility when partitions grow via {@link #addHandler} or rebalance.
-     *
-     * <p>Example — 8 partitions, 4 tasks, initial round-robin:
-     * <pre>
-     *   assignedPartitions[0] = {0, 4}   -- task 0 drains partitions 0,4
-     *   assignedPartitions[1] = {1, 5}   -- task 1 drains partitions 1,5
-     *   assignedPartitions[2] = {2, 6}   -- task 2 drains partitions 2,6
-     *   assignedPartitions[3] = {3, 7}   -- task 3 drains partitions 3,7
-     * </pre>
-     * After rebalancing moves partition 4 from task 0 to task 2 (to equalize load):
-     * <pre>
-     *   assignedPartitions[0] = {0}      -- task 0 lost partition 4
-     *   assignedPartitions[1] = {1, 5}   -- unchanged
-     *   assignedPartitions[2] = {2, 6, 4}-- task 2 gained partition 4
-     *   assignedPartitions[3] = {3, 7}   -- unchanged
-     * </pre>
+     * Serialises every replacement of {@link #layout} (growth in {@link #addHandler}, commit in
+     * {@link #rebalance()}), every update of {@link #weightedHandlerCount} and the first pin of a
+     * type. Never held while waiting for the dispatch lock, a buffer or a consumer.
+     * {@link #rebalance()} only tries it, while holding the dispatch write lock, and skips the tick
+     * if it is busy, so neither a registration nor a pin extends the drain pause.
      */
-    @Getter(AccessLevel.PACKAGE)
-    private volatile int[][] assignedPartitions;
+    private final ReentrantLock layoutLock = new ReentrantLock();
+
+    /**
+     * The current partitions and who drains them. Replaced, never mutated (apart from the
+     * throughput counts), so a reader that captures it once sees one consistent generation.
+     */
+    private volatile Layout<T> layout;
 
     /**
      * Per-task count of consecutive idle cycles (no data drained).
@@ -251,7 +249,6 @@ public class BatchQueue<T> {
      */
     private final int[] consecutiveIdleCycles;
 
-    /** Set to false on {@link #shutdown()} to stop drain loops and reject new data. */
     /**
      * Whether the queue is currently accepting produces and running drain loops.
      *
@@ -260,89 +257,9 @@ public class BatchQueue<T> {
     @Getter
     private volatile boolean running;
 
-    // ---- Rebalancing fields (only allocated when enableRebalancing() is called) ----
-
-    /**
-     * Per-partition produce counter, incremented in {@link #produce} before {@code put/offer}.
-     * The rebalancer snapshots and resets all counters each interval to measure throughput.
-     * Null until {@link #enableRebalancing} is called.
-     *
-     * <p>Example — 8 partitions, after 2 seconds of production with skewed types:
-     * <pre>
-     *   partitionThroughput = [1200, 300, 4800, 150, 3600, 300, 900, 2400]
-     *                           ^                ^         ^
-     *                      TypeE(1x)     TypeA+C(24x)  TypeD(12x)
-     * </pre>
-     * The rebalancer snapshots these values and resets all to 0:
-     * <pre>
-     *   snapshot             = [1200, 300, 4800, 150, 3600, 300, 900, 2400]
-     *   partitionThroughput  = [   0,   0,    0,   0,    0,   0,   0,    0]  (reset)
-     * </pre>
-     */
-    private volatile AtomicLongArray partitionThroughput;
-
-    /**
-     * Partition-to-task ownership map, authoritative source for which task drains which
-     * partition. The drain loop checks this before draining each partition, skipping
-     * partitions it no longer owns. Null until {@link #enableRebalancing} is called.
-     *
-     * <p>Example — 8 partitions, 4 tasks, initial round-robin ownership:
-     * <pre>
-     *   partitionOwner = [0, 1, 2, 3, 0, 1, 2, 3]
-     *                     ^           ^
-     *               partition 0    partition 4
-     *               owned by       owned by
-     *               task 0         task 0
-     * </pre>
-     * During two-phase handoff (moving partition 4 from task 0 to task 2):
-     * <pre>
-     *   Phase 1 — revoke:  partitionOwner = [0, 1, 2, 3, -1, 1, 2, 3]
-     *                                                      ^
-     *                                                  UNOWNED (-1)
-     *                                                  task 0 skips it on next drain
-     *
-     *   (rebalancer waits for task 0's cycleCount to advance)
-     *
-     *   Phase 2 — assign:  partitionOwner = [0, 1, 2, 3, 2, 1, 2, 3]
-     *                                                     ^
-     *                                                 now owned by task 2
-     * </pre>
-     */
-    private volatile AtomicIntegerArray partitionOwner;
-
-    /**
-     * Per-task drain cycle counter, monotonically increasing. Incremented once in the
-     * {@code finally} block of {@link #drainLoop} when the entire scheduled invocation
-     * exits — which may have drained and dispatched multiple batches in its inner
-     * {@code while} loop before finding an empty drain.
-     *
-     * <p>The rebalancer uses this as a fence: after revoking a partition from a task,
-     * it waits for that task's cycle count to advance, which proves the task has exited
-     * {@code drainLoop} and will not touch the revoked partition again until the next
-     * scheduled invocation (which will re-read the updated {@code partitionOwner}).
-     * Null until {@link #enableRebalancing} is called.
-     *
-     * <p>Example — 4 tasks, rebalancer revoking partition 4 from task 0:
-     * <pre>
-     *   cycleCount = [142, 138, 145, 140]
-     *                  ^
-     *            snapshot task 0's count = 142
-     *
-     *   task 0 is still inside drainLoop:
-     *     while(running) { drain --&gt; dispatch --&gt; drain --&gt; empty --&gt; break }
-     *     finally { cycleCount[0]++ }      // increments once for the whole invocation
-     *     scheduleDrain(0)                 // next invocation re-reads partitionOwner
-     *
-     *   cycleCount = [143, 138, 145, 140]
-     *                  ^
-     *            143 &gt; 142 --&gt; task 0 exited drainLoop, safe to reassign
-     * </pre>
-     */
-    private volatile AtomicLongArray cycleCount;
-
-    /** Whether rebalancing is active. Gates all hot-path additions. */
+    /** Whether periodic rebalancing runs: a balancer is configured and there is more than one task. */
     @Getter(AccessLevel.PACKAGE)
-    private volatile boolean rebalancingEnabled;
+    private final boolean rebalancingEnabled;
 
     @SuppressWarnings("unchecked")
     BatchQueue(final String name, final BatchQueueConfig<T> config) {
@@ -366,9 +283,9 @@ public class BatchQueue<T> {
             threadCount = partitionCount;
         }
 
-        this.partitions = new ArrayBlockingQueue[partitionCount];
-        for (int i = 0; i < partitions.length; i++) {
-            partitions[i] = new ArrayBlockingQueue<>(config.getBufferSize());
+        final ArrayBlockingQueue<T>[] initialPartitions = new ArrayBlockingQueue[partitionCount];
+        for (int i = 0; i < initialPartitions.length; i++) {
+            initialPartitions[i] = new ArrayBlockingQueue<>(config.getBufferSize());
         }
 
         // threadCount is reassigned by the partition clamp above; copy for the lambda.
@@ -405,7 +322,19 @@ public class BatchQueue<T> {
             this.scheduler = platformScheduler.get();
         }
         this.taskCount = threadCount;
-        this.assignedPartitions = buildAssignments(threadCount, partitionCount);
+        this.rebalancingEnabled = config.getBalancer() != null && config.getRebalanceIntervalMs() > 0
+            && taskCount > 1;
+        this.typePartitions = taskCount > 1 && config.getConsumer() == null && config.getPartitions().isAdaptive()
+            && partitionSelector == PartitionSelector.<T>typeHash() ? new ConcurrentHashMap<>() : null;
+
+        final int[] initialOwner = new int[partitionCount];
+        for (int p = 0; p < partitionCount; p++) {
+            initialOwner[p] = p % taskCount;
+        }
+        this.layout = new Layout<>(
+            initialPartitions, rebalancingEnabled ? new AtomicLongArray(partitionCount) : null,
+            initialOwner, taskCount
+        );
 
         this.consecutiveIdleCycles = new int[taskCount];
         this.running = true;
@@ -414,32 +343,15 @@ public class BatchQueue<T> {
             scheduleDrain(t);
         }
 
-        // Enable rebalancing if configured
-        if (config.getBalancer() != null && config.getRebalanceIntervalMs() > 0) {
-            enableRebalancing(config.getRebalanceIntervalMs());
+        if (rebalancingEnabled) {
+            // The handle is kept so shutdown() can cancel it — see the rebalanceFuture field.
+            final long intervalMs = config.getRebalanceIntervalMs();
+            this.rebalanceFuture = scheduler.scheduleAtFixedRate(
+                this::rebalance, intervalMs, intervalMs, TimeUnit.MILLISECONDS
+            );
+            log.info("BatchQueue[{}]: rebalancing enabled, interval={}ms, tasks={}, partitions={}",
+                name, intervalMs, taskCount, partitionCount);
         }
-    }
-
-    /**
-     * Build round-robin partition-to-task assignments.
-     */
-    private static int[][] buildAssignments(final int taskCount, final int partitionCount) {
-        final int[][] result = new int[taskCount][];
-        final List<List<Integer>> assignment = new ArrayList<>();
-        for (int t = 0; t < taskCount; t++) {
-            assignment.add(new ArrayList<>());
-        }
-        for (int p = 0; p < partitionCount; p++) {
-            assignment.get(p % taskCount).add(p);
-        }
-        for (int t = 0; t < taskCount; t++) {
-            final List<Integer> parts = assignment.get(t);
-            result[t] = new int[parts.size()];
-            for (int i = 0; i < parts.size(); i++) {
-                result[t][i] = parts.get(i);
-            }
-        }
-        return result;
     }
 
     /**
@@ -488,73 +400,52 @@ public class BatchQueue<T> {
      * <p>For non-adaptive partition policies the weight is ignored and this behaves
      * the same as {@link #addHandler(Class, HandlerConsumer)}.
      *
+     * <p>Growth keeps every existing partition on its task and gives the new ones out
+     * round-robin. A drain task picks the new partitions up on its next pass.
+     *
      * @param type the class of items to route to this handler
      * @param handler the consumer that processes batches of the given type
      * @param weight partition weight for this handler (default 1.0). Must be &gt; 0.
      */
-    @SuppressWarnings("unchecked")
     public void addHandler(final Class<? extends T> type, final HandlerConsumer<T> handler,
                            final double weight) {
         if (weight <= 0) {
             throw new IllegalArgumentException("Handler weight must be > 0, got: " + weight);
         }
-        handlerMap.put(type, handler);
-        final Double previous = handlerWeights.put(type, weight);
-        if (previous != null) {
-            // Re-register of an existing type: replace weight symmetrically.
-            weightedHandlerCount += weight - previous;
-        } else {
-            weightedHandlerCount += weight;
-        }
-
-        final int newPartitionCount = config.getPartitions()
-            .resolve(resolvedThreadCount, weightedHandlerCount);
-        final ArrayBlockingQueue<T>[] currentPartitions = this.partitions;
-        if (newPartitionCount > currentPartitions.length) {
-            final int oldCount = currentPartitions.length;
-            final ArrayBlockingQueue<T>[] grown = new ArrayBlockingQueue[newPartitionCount];
-            System.arraycopy(currentPartitions, 0, grown, 0, oldCount);
-            for (int i = oldCount; i < newPartitionCount; i++) {
-                grown[i] = new ArrayBlockingQueue<>(config.getBufferSize());
+        layoutLock.lock();
+        try {
+            handlerMap.put(type, handler);
+            final Double previous = handlerWeights.put(type, weight);
+            if (previous != null) {
+                // Re-register of an existing type: replace weight symmetrically.
+                weightedHandlerCount += weight - previous;
+            } else {
+                weightedHandlerCount += weight;
             }
 
-            if (rebalancingEnabled) {
-                // Grow atomic arrays to cover new partitions
-                final AtomicLongArray newThroughput = new AtomicLongArray(newPartitionCount);
-                for (int i = 0; i < oldCount; i++) {
-                    newThroughput.set(i, partitionThroughput.get(i));
-                }
-                this.partitionThroughput = newThroughput;
-
-                final AtomicIntegerArray newOwner = new AtomicIntegerArray(newPartitionCount);
-                for (int i = 0; i < oldCount; i++) {
-                    newOwner.set(i, partitionOwner.get(i));
-                }
-                // Assign new partitions round-robin
-                for (int i = oldCount; i < newPartitionCount; i++) {
-                    newOwner.set(i, i % taskCount);
-                }
-                this.partitionOwner = newOwner;
+            final int newPartitionCount = config.getPartitions()
+                .resolve(resolvedThreadCount, weightedHandlerCount);
+            final Layout<T> current = this.layout;
+            if (newPartitionCount > current.partitions.length) {
+                this.layout = current.grow(newPartitionCount, taskCount, config.getBufferSize());
             }
-
-            // Volatile writes — drain loop threads see the new assignments on next cycle
-            this.assignedPartitions = buildAssignments(taskCount, newPartitionCount);
-            this.partitions = grown;
+        } finally {
+            layoutLock.unlock();
         }
     }
 
     /**
      * Remove a previously-registered type handler. Intended for runtime rule hot-remove (MAL/LAL).
-     * Not safe to call concurrently with {@link #addHandler(Class, HandlerConsumer, double)} for
-     * the same or another type — the caller must serialize registrations (the runtime-rule module
-     * holds a per-file lock around its {@code create}/{@code removeMetric} sequence; OAP startup
-     * registrations run single-threaded).
      *
      * <p>Side effects:
      * <ul>
      *   <li>{@link #handlerMap} entry for {@code type} is removed atomically. Subsequent drained
      *       items of that class hit the "no handler" path and are logged + dropped at most once per type.</li>
      *   <li>{@link #weightedHandlerCount} is decremented by the weight recorded at registration.</li>
+     *   <li>The type's pinned partition is forgotten, so this queue does not keep the class loaded.
+     *       Rows of the type still queued are not waited for: registering the same class again
+     *       while they are could hand them to the new handler on another task. Runtime rules load
+     *       a new class on every apply, so they never do.</li>
      *   <li>Partition array is NOT shrunk — slots allocated by adaptive growth stay for the lifetime
      *       of the process. This is a bounded leak proportional to cumulative distinct types seen,
      *       accepted by design (the alternative requires quiescing producers cluster-wide).</li>
@@ -566,56 +457,21 @@ public class BatchQueue<T> {
      * @return {@code true} if a handler was present and removed, {@code false} if no handler was registered
      */
     public boolean removeHandler(final Class<? extends T> type) {
-        final HandlerConsumer<T> removed = handlerMap.remove(type);
-        final Double weight = handlerWeights.remove(type);
-        if (weight != null) {
-            weightedHandlerCount -= weight;
-        }
-        warnedUnregisteredTypes.remove(type);
-        return removed != null;
-    }
-
-    /**
-     * Initialize rebalancing infrastructure and schedule periodic rebalance task.
-     * Called from constructor when {@code .balancer(DrainBalancer, intervalMs)} is
-     * configured. Silently returns if {@code taskCount <= 1} (nothing to rebalance).
-     */
-    private void enableRebalancing(final long intervalMs) {
-        if (taskCount <= 1) {
-            return;
-        }
-
-        final int partitionCount = partitions.length;
-
-        // Allocate atomic arrays
-        this.partitionThroughput = new AtomicLongArray(partitionCount);
-        this.cycleCount = new AtomicLongArray(taskCount);
-
-        // Initialize ownership from current assignedPartitions
-        final AtomicIntegerArray owner = new AtomicIntegerArray(partitionCount);
-        // Default all to UNOWNED, then set from assignments
-        for (int p = 0; p < partitionCount; p++) {
-            owner.set(p, UNOWNED);
-        }
-        final int[][] currentAssignments = this.assignedPartitions;
-        for (int t = 0; t < currentAssignments.length; t++) {
-            for (final int p : currentAssignments[t]) {
-                owner.set(p, t);
+        layoutLock.lock();
+        try {
+            final HandlerConsumer<T> removed = handlerMap.remove(type);
+            final Double weight = handlerWeights.remove(type);
+            if (weight != null) {
+                weightedHandlerCount -= weight;
             }
+            if (typePartitions != null) {
+                typePartitions.remove(type);
+            }
+            warnedUnregisteredTypes.remove(type);
+            return removed != null;
+        } finally {
+            layoutLock.unlock();
         }
-        this.partitionOwner = owner;
-
-        // Enable the flag — gates hot-path additions in produce() and drainLoop()
-        this.rebalancingEnabled = true;
-
-        // Schedule periodic rebalancing on the queue's scheduler. The handle is kept so
-        // shutdown() can cancel it — see the rebalanceFuture field.
-        this.rebalanceFuture = scheduler.scheduleAtFixedRate(
-            this::rebalance, intervalMs, intervalMs, TimeUnit.MILLISECONDS
-        );
-
-        log.info("BatchQueue[{}]: rebalancing enabled, interval={}ms, tasks={}, partitions={}",
-            name, intervalMs, taskCount, partitionCount);
     }
 
     /**
@@ -625,7 +481,8 @@ public class BatchQueue<T> {
      * Multi-partition queues default to {@link PartitionSelector#typeHash()}, which
      * uses {@code data.getClass().hashCode()} so all items of the same type land on
      * the same partition — the HashMap grouping in {@link #dispatch} becomes
-     * effectively a no-op.
+     * effectively a no-op. An adaptive handler-map queue with more than one task that routes
+     * by type hash keeps each type on the partition it first used (see {@link #typePartitions}).
      *
      * <p>Behavior depends on {@link BufferStrategy}:
      * <ul>
@@ -640,45 +497,76 @@ public class BatchQueue<T> {
         if (!running) {
             return false;
         }
-        final ArrayBlockingQueue<T>[] currentPartitions = this.partitions;
-        final int index = currentPartitions.length == 1
-            ? 0 : partitionSelector.select(data, currentPartitions.length);
+        Layout<T> current = this.layout;
+        final int index;
+        if (current.partitions.length == 1) {
+            index = 0;
+        } else if (typePartitions == null) {
+            index = partitionSelector.select(data, current.partitions.length);
+        } else {
+            index = pinnedPartition(data);
+            if (index >= current.partitions.length) {
+                // Selected from a layout read after `current` (here or by the producer that pinned
+                // the type, before publishing the pin), so this read sees that layout or a later one.
+                current = this.layout;
+            }
+        }
         // Increment throughput counter BEFORE put/offer so the rebalancer sees
         // true produce demand, not the drain-throttled rate. With BLOCKING, the
         // post-put counter would reflect drain rate (already equalized by
         // backpressure), hiding the imbalance the rebalancer needs to detect.
-        if (rebalancingEnabled) {
-            partitionThroughput.incrementAndGet(index);
+        if (current.throughput != null) {
+            current.throughput.incrementAndGet(index);
         }
         if (config.getStrategy() == BufferStrategy.BLOCKING) {
             try {
-                currentPartitions[index].put(data);
+                current.partitions[index].put(data);
                 return true;
             } catch (final InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return false;
             }
         } else {
-            return currentPartitions[index].offer(data);
+            return current.partitions[index].offer(data);
+        }
+    }
+
+    private int pinnedPartition(final T data) {
+        final Class<?> type = data.getClass();
+        final Integer pinned = typePartitions.get(type);
+        if (pinned != null) {
+            return pinned;
+        }
+        // Once per type. Under layoutLock, so the handler check cannot interleave with removeHandler.
+        layoutLock.lock();
+        try {
+            final Integer raced = typePartitions.get(type);
+            if (raced != null) {
+                return raced;
+            }
+            final int selected = partitionSelector.select(data, this.layout.partitions.length);
+            if (handlerMap.containsKey(type)) {
+                typePartitions.put(type, selected);
+            }
+            return selected;
+        } finally {
+            layoutLock.unlock();
         }
     }
 
     /**
-     * Core drain loop. Runs on a scheduler thread. Drains all assigned partitions
-     * into a single list, then dispatches. Loops until partitions are empty,
+     * Core drain loop. Runs on a scheduler thread. Each pass reads the current layout, drains this
+     * task's partitions into a single list, then dispatches. Loops until the partitions are empty,
      * then breaks to re-schedule with backoff.
      *
-     * <p>Reads volatile references to {@code partitions} and {@code assignedPartitions}
-     * at the start of each cycle, so it picks up new partitions added via
-     * {@link #addHandler} on the next iteration.
+     * <p>The layout is read inside every pass, not once per invocation: a task that never goes
+     * idle must still see a partition moved to it by {@link #rebalance()} and the partitions added
+     * by {@link #addHandler}.
      */
     void drainLoop(final int taskIndex) {
-        final ArrayBlockingQueue<T>[] currentPartitions = this.partitions;
-        final int[] myPartitions = this.assignedPartitions[taskIndex];
-        final boolean checkOwnership = rebalancingEnabled;
         try {
             while (running) {
-                // The read lock spans the WHOLE cycle, not just dispatch. Holding it only around
+                // The read lock spans the WHOLE pass, not just dispatch. Holding it only around
                 // dispatch would leave three gaps against shutdown's exclusive final drain:
                 //   - dequeue outside it lets shutdown drain and dispatch a NEWER batch while this
                 //     task holds an older one, which would then be dispatched out of order, after
@@ -687,6 +575,8 @@ public class BatchQueue<T> {
                 //     and implementations such as MetricsAggregateWorker flush the same worker
                 //     state from onIdle();
                 //   - the `running` test above can pass just as shutdown completes.
+                // The same span is what lets rebalance() move partitions between tasks: it commits
+                // under the write lock, so every callback of the previous owner has returned.
                 // There is no sleep in this body — backoff is applied by scheduleDrain after the
                 // loop exits — so the lock is held only for as long as the consumer runs.
                 dispatchLock.readLock().lock();
@@ -695,28 +585,24 @@ public class BatchQueue<T> {
                         break;
                     }
 
-                    // Drain all assigned partitions into one batch
+                    // Read inside the lock: the partitions this task drains change only under the
+                    // write lock (rebalance), and growth only adds partitions.
+                    final Layout<T> current = this.layout;
                     final List<T> combined = new ArrayList<>();
-                    for (final int partitionIndex : myPartitions) {
-                        if (partitionIndex < currentPartitions.length) {
-                            // Skip partitions revoked by the rebalancer
-                            if (checkOwnership && partitionOwner.get(partitionIndex) != taskIndex) {
-                                continue;
-                            }
-                            currentPartitions[partitionIndex].drainTo(combined);
-                        }
+                    for (final int partitionIndex : current.assigned[taskIndex]) {
+                        current.partitions[partitionIndex].drainTo(combined);
                     }
 
                     if (combined.isEmpty()) {
                         // Nothing to drain — increase backoff and notify idle
                         consecutiveIdleCycles[taskIndex]++;
-                        notifyIdle(taskIndex, myPartitions);
+                        notifyIdle(taskIndex, current);
                         break;
                     }
 
                     // Data found — reset backoff and dispatch
                     consecutiveIdleCycles[taskIndex] = 0;
-                    dispatch(combined, taskIndex, myPartitions);
+                    dispatch(combined, taskIndex, current);
                 } finally {
                     dispatchLock.readLock().unlock();
                 }
@@ -724,10 +610,6 @@ public class BatchQueue<T> {
         } catch (final Throwable t) {
             log.error("BatchQueue[{}]: drain loop error", name, t);
         } finally {
-            // Bump cycle count so the rebalancer knows this task finished its dispatch
-            if (checkOwnership) {
-                cycleCount.incrementAndGet(taskIndex);
-            }
             // Always re-schedule unless shutdown
             if (running) {
                 scheduleDrain(taskIndex);
@@ -749,12 +631,11 @@ public class BatchQueue<T> {
      *       they can flush any accumulated data.</li>
      * </ol>
      *
-     * @param batch        the drained items
-     * @param taskIndex    the drain task index
-     * @param myPartitions the partitions assigned to this task
+     * @param batch     the drained items
+     * @param taskIndex the drain task index
+     * @param current   the layout the batch was drained with, or null during shutdown (no idle notification)
      */
-    private void dispatch(final List<T> batch, final int taskIndex,
-                          final int[] myPartitions) {
+    private void dispatch(final List<T> batch, final int taskIndex, final Layout<T> current) {
         if (config.getConsumer() != null) {
             try {
                 config.getConsumer().consume(batch);
@@ -786,10 +667,8 @@ public class BatchQueue<T> {
             }
         }
 
-        // Notify idle for owned handlers whose type had no data in this cycle.
-        // myPartitions is null during shutdown — skip idle notification.
-        if (myPartitions != null) {
-            notifyIdleAbsentTypes(taskIndex, myPartitions, grouped.keySet());
+        if (current != null) {
+            notifyIdleAbsentTypes(taskIndex, current, grouped.keySet());
         }
     }
 
@@ -800,9 +679,9 @@ public class BatchQueue<T> {
      * an empty dispatched set (all handlers are idle).
      *
      * @param taskIndex the drain task that is idle
-     * @param myPartitions the partitions assigned to this task
+     * @param current   the layout of this pass
      */
-    private void notifyIdle(final int taskIndex, final int[] myPartitions) {
+    private void notifyIdle(final int taskIndex, final Layout<T> current) {
         if (config.getConsumer() != null) {
             try {
                 config.getConsumer().onIdle();
@@ -810,30 +689,28 @@ public class BatchQueue<T> {
                 log.error("BatchQueue[{}]: onIdle error in consumer", name, t);
             }
         } else {
-            notifyIdleAbsentTypes(taskIndex, myPartitions, Collections.emptySet());
+            notifyIdleAbsentTypes(taskIndex, current, Collections.emptySet());
         }
     }
 
     /**
-     * Notify owned handlers whose type was <em>not</em> in the dispatched set.
-     * Each handler's type is hashed to a partition; only handlers whose partition
-     * is owned by the calling task are notified, preventing concurrent
-     * {@code onIdle()} calls on the same handler from different drain threads.
+     * Notify owned handlers whose type was <em>not</em> in the dispatched set. A handler is owned
+     * by the task that drains the partition its type's rows go to. With type-hash routing (the
+     * default), {@code onIdle()} therefore never runs on one task while {@code consume()} of the
+     * same handler runs on another; a custom selector that routes a type elsewhere than its class
+     * hash gets no such guarantee.
      *
      * @param taskIndex       the drain task index
-     * @param myPartitions    the partitions assigned to this task
+     * @param current         the layout of this pass
      * @param dispatchedTypes types that had data in this cycle (skip these)
      */
-    private void notifyIdleAbsentTypes(final int taskIndex, final int[] myPartitions,
+    private void notifyIdleAbsentTypes(final int taskIndex, final Layout<T> current,
                                        final Set<Class<?>> dispatchedTypes) {
-        final int partitionCount = partitions.length;
-        final boolean checkOwnership = rebalancingEnabled;
         for (final Map.Entry<Class<?>, HandlerConsumer<T>> entry : handlerMap.entrySet()) {
             if (dispatchedTypes.contains(entry.getKey())) {
                 continue;
             }
-            final int partition = (entry.getKey().hashCode() & 0x7FFFFFFF) % partitionCount;
-            if (!isOwnedByTask(partition, taskIndex, myPartitions, checkOwnership)) {
+            if (!ownsType(entry.getKey(), taskIndex, current)) {
                 continue;
             }
             try {
@@ -845,19 +722,23 @@ public class BatchQueue<T> {
     }
 
     /**
-     * Check whether a partition is owned by the given drain task.
+     * Whether the given task drains the partition the type's rows go to. A pinned type that has
+     * never been produced has no rows and nothing to flush, so no task owns it yet.
      */
-    private boolean isOwnedByTask(final int partition, final int taskIndex,
-                                  final int[] myPartitions, final boolean checkOwnership) {
-        if (checkOwnership) {
-            return partitionOwner.get(partition) == taskIndex;
-        }
-        for (final int p : myPartitions) {
-            if (p == partition) {
-                return true;
+    private boolean ownsType(final Class<?> type, final int taskIndex, final Layout<T> current) {
+        final int partition;
+        if (typePartitions != null) {
+            final Integer pinned = typePartitions.get(type);
+            if (pinned == null) {
+                return false;
             }
+            partition = pinned;
+        } else {
+            partition = (type.hashCode() & 0x7FFFFFFF) % current.partitions.length;
         }
-        return false;
+        // A type pinned on a newer, grown layout is not this pass's to notify; its owner's next
+        // pass reads that layout.
+        return partition < current.partitions.length && current.owner[partition] == taskIndex;
     }
 
     private void handleError(final List<T> data, final Throwable t) {
@@ -873,38 +754,40 @@ public class BatchQueue<T> {
     }
 
     /**
-     * Periodic rebalance task. Snapshots throughput counters, runs LPT assignment,
-     * and performs two-phase handoff for moved partitions.
+     * Periodic rebalance task. Snapshots throughput counters, asks the balancer for new owners,
+     * and moves partitions between tasks.
+     *
+     * <p>A move is committed while holding the dispatch write lock, i.e. while no drain pass runs
+     * anywhere, so the previous owner has returned from every {@code consume()} and
+     * {@code onIdle()} that could touch the moved partition, and its next pass reads the new
+     * layout. Every partition has exactly one owner at all times. The wait for the lock is bounded
+     * by {@link #HANDOFF_TIMEOUT_MS}: a callback that does not return in time costs a skipped tick,
+     * never a partition. While the rebalancer waits, drain passes do not start, so that bound is
+     * also the longest pause a move can cause: once it holds the write lock it does not wait again,
+     * and skips the tick if a registration or a type's first produce holds {@link #layoutLock} at
+     * that moment. A plan made before a growth is dropped, because it no longer covers every
+     * partition.
      */
-    private void rebalance() {
+    void rebalance() {
         if (!running) {
             return;
         }
         try {
-            final int partitionCount = partitions.length;
-            final AtomicLongArray throughput = this.partitionThroughput;
-            final AtomicIntegerArray owner = this.partitionOwner;
+            final Layout<T> planned = this.layout;
+            final int partitionCount = planned.partitions.length;
 
-            // Step 1: Snapshot and reset throughput counters
+            // Snapshot and reset throughput counters
             final long[] snapshot = new long[partitionCount];
             for (int p = 0; p < partitionCount; p++) {
-                snapshot[p] = throughput.getAndSet(p, 0);
+                snapshot[p] = planned.throughput.getAndSet(p, 0);
             }
-
-            // Step 2: Snapshot current ownership
-            final int[] currentOwner = new int[partitionCount];
-            for (int p = 0; p < partitionCount; p++) {
-                currentOwner[p] = owner.get(p);
-            }
+            final int[] currentOwner = planned.owner.clone();
 
             // Log per-thread load before balancing (debug)
             if (log.isDebugEnabled()) {
                 final long[] threadLoad = new long[taskCount];
                 for (int p = 0; p < partitionCount; p++) {
-                    final int t = currentOwner[p];
-                    if (t >= 0 && t < taskCount) {
-                        threadLoad[t] += snapshot[p];
-                    }
+                    threadLoad[currentOwner[p]] += snapshot[p];
                 }
                 final StringBuilder sb = new StringBuilder();
                 for (int t = 0; t < taskCount; t++) {
@@ -916,101 +799,80 @@ public class BatchQueue<T> {
                 log.debug("BatchQueue[{}]: rebalance check — thread loads: [{}]", name, sb);
             }
 
-            // Step 3: Delegate to the configured balancer
-            final int[] newOwner = config.getBalancer().assign(snapshot, currentOwner, taskCount);
-            if (newOwner == null) {
+            final int[] proposed = config.getBalancer().assign(snapshot, currentOwner, taskCount);
+            if (proposed == null) {
                 return; // Balancer decided to skip this cycle
             }
-
-            // Step 4: Diff — find partitions that changed owner
-            final List<int[]> moves = new ArrayList<>(); // [partition, oldTask, newTask]
-            for (int p = 0; p < partitionCount; p++) {
-                final int oldTask = currentOwner[p];
-                final int newTask = newOwner[p];
-                if (oldTask != newTask && oldTask >= 0 && newTask >= 0) {
-                    moves.add(new int[]{p, oldTask, newTask});
-                }
-            }
-
-            if (moves.isEmpty()) {
+            if (proposed.length != partitionCount) {
+                log.warn("BatchQueue[{}]: balancer returned {} owners for {} partitions, rebalance skipped",
+                    name, proposed.length, partitionCount);
                 return;
             }
-
-            // Step 5: Two-phase handoff
-            // Phase 1 — Revoke: set all moved partitions to UNOWNED
-            final long[] cycleSnapshots = new long[taskCount];
-            final boolean[] needWait = new boolean[taskCount];
-            for (final int[] move : moves) {
-                owner.set(move[0], UNOWNED);
-                needWait[move[1]] = true;
-            }
-
-            // Snapshot cycle counts for old owners that lost partitions
-            for (int t = 0; t < taskCount; t++) {
-                if (needWait[t]) {
-                    cycleSnapshots[t] = cycleCount.get(t);
+            final int[] newOwner = proposed.clone();
+            int moved = 0;
+            for (int p = 0; p < partitionCount; p++) {
+                if (newOwner[p] < 0 || newOwner[p] >= taskCount) {
+                    log.warn("BatchQueue[{}]: balancer returned owner {} for partition {} with {} tasks, "
+                                 + "rebalance skipped", name, newOwner[p], p, taskCount);
+                    return;
+                }
+                if (newOwner[p] != planned.owner[p]) {
+                    moved++;
                 }
             }
+            if (moved == 0) {
+                return;
+            }
+            final Layout<T> next = new Layout<>(planned.partitions, planned.throughput, newOwner, taskCount);
 
-            // Wait for all old owners to complete their current drain+dispatch cycle
-            for (int t = 0; t < taskCount; t++) {
-                if (needWait[t]) {
-                    final long snap = cycleSnapshots[t];
-                    while (cycleCount.get(t) <= snap && running) {
-                        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+            final Lock writeLock = dispatchLock.writeLock();
+            if (!writeLock.tryLock(HANDOFF_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                log.debug("BatchQueue[{}]: rebalance skipped, a drain pass was still running after {}ms",
+                    name, HANDOFF_TIMEOUT_MS);
+                return;
+            }
+            boolean layoutBusy = false;
+            boolean committed = false;
+            try {
+                if (layoutLock.tryLock()) {
+                    try {
+                        if (running && this.layout == planned) {
+                            this.layout = next;
+                            committed = true;
+                        }
+                    } finally {
+                        layoutLock.unlock();
                     }
+                } else {
+                    layoutBusy = true;
                 }
+            } finally {
+                writeLock.unlock();
             }
 
-            // Phase 2 — Assign: set new owners
-            for (final int[] move : moves) {
-                owner.set(move[0], move[2]);
+            // Logged only once both locks are released: a slow appender must not hold up drain passes.
+            if (layoutBusy) {
+                log.debug("BatchQueue[{}]: rebalance skipped, the layout was being changed", name);
+            } else if (committed) {
+                log.debug("BatchQueue[{}]: rebalanced {} partitions", name, moved);
             }
-
-            // Rebuild assignedPartitions from ownership array
-            this.assignedPartitions = buildAssignmentsFromOwner(owner, taskCount, partitionCount);
-
-            log.debug("BatchQueue[{}]: rebalanced {} partitions", name, moves.size());
+        } catch (final InterruptedException e) {
+            // shutdown() cancels this task with interruption while it waits for the lock.
+            Thread.currentThread().interrupt();
         } catch (final Throwable t) {
             log.error("BatchQueue[{}]: rebalance error", name, t);
         }
     }
 
     /**
-     * Build partition-to-task assignments from the ownership array.
-     */
-    private static int[][] buildAssignmentsFromOwner(
-            final AtomicIntegerArray owner, final int taskCount, final int partitionCount) {
-        final List<List<Integer>> assignment = new ArrayList<>();
-        for (int t = 0; t < taskCount; t++) {
-            assignment.add(new ArrayList<>());
-        }
-        for (int p = 0; p < partitionCount; p++) {
-            final int t = owner.get(p);
-            if (t >= 0 && t < taskCount) {
-                assignment.get(t).add(p);
-            }
-        }
-        final int[][] result = new int[taskCount][];
-        for (int t = 0; t < taskCount; t++) {
-            final List<Integer> parts = assignment.get(t);
-            result[t] = new int[parts.size()];
-            for (int i = 0; i < parts.size(); i++) {
-                result[t][i] = parts.get(i);
-            }
-        }
-        return result;
-    }
-
-    /**
      * Stop the queue: reject new produces, stop the drain loops, wait for in-flight consumer
      * invocations to finish, then perform a final drain of all partitions.
      *
-     * <p>Step order is load-bearing. {@code running = false} stops the drain chains but is not
-     * read by the periodic rebalance task, so that is cancelled explicitly — and it must be
-     * cancelled before {@code awaitTermination}, which otherwise could never observe termination.
-     * The rebalance fence itself exits via {@code running}, not the interrupt, because
-     * {@code LockSupport.parkNanos} returns on interrupt without throwing.
+     * <p>Step order is load-bearing. {@code running = false} stops the drain chains, but the
+     * periodic rebalance task is rescheduled by the scheduler regardless of it, so that is cancelled
+     * explicitly — and it must be cancelled before {@code awaitTermination}, which otherwise could
+     * never observe termination. The cancel interrupts a rebalance waiting for the dispatch lock;
+     * one that already holds it re-checks {@code running} before it commits.
      *
      * <p>Waiting before the final drain is what keeps consumers single-threaded: draining on the
      * caller's thread while a drain loop is still inside {@code consume()} would invoke the same
@@ -1086,9 +948,8 @@ public class BatchQueue<T> {
         // is bounded by that consumer's own work, and is preferable to interrupting it mid-batch.
         dispatchLock.writeLock().lock();
         try {
-            // Final drain — flush any remaining data to consumers. Deliberately ignores partition
-            // ownership so that partitions left UNOWNED by an interrupted rebalance are drained too.
-            final ArrayBlockingQueue<T>[] currentPartitions = this.partitions;
+            // Final drain — flush any remaining data to consumers, from every partition at once.
+            final ArrayBlockingQueue<T>[] currentPartitions = this.layout.partitions;
             final List<T> combined = new ArrayList<>();
             for (final ArrayBlockingQueue<T> partition : currentPartitions) {
                 partition.drainTo(combined);
@@ -1109,11 +970,36 @@ public class BatchQueue<T> {
     }
 
     int getPartitionCount() {
-        return partitions.length;
+        return layout.partitions.length;
     }
 
     int getTaskCount() {
-        return assignedPartitions.length;
+        return taskCount;
+    }
+
+    /** Test hook: a copy of the partitions each task drains, {@code [task][i]}. */
+    int[][] getAssignedPartitions() {
+        final int[][] assigned = layout.assigned;
+        final int[][] copy = new int[assigned.length][];
+        for (int t = 0; t < assigned.length; t++) {
+            copy[t] = assigned[t].clone();
+        }
+        return copy;
+    }
+
+    /** Test hook: a copy of the task that drains each partition, {@code [partition]}. */
+    int[] getPartitionOwners() {
+        return layout.owner.clone();
+    }
+
+    /** Test hook: the lock every layout change takes, so a test can hold it from another thread. */
+    ReentrantLock getLayoutLock() {
+        return layoutLock;
+    }
+
+    /** Test hook: whether the type is pinned to a partition. */
+    boolean isPinned(final Class<?> type) {
+        return typePartitions != null && typePartitions.containsKey(type);
     }
 
     /**
@@ -1122,11 +1008,80 @@ public class BatchQueue<T> {
      * @return a stats snapshot containing per-partition usage and capacity
      */
     public BatchQueueStats stats() {
-        final ArrayBlockingQueue<T>[] currentPartitions = this.partitions;
+        final ArrayBlockingQueue<T>[] currentPartitions = this.layout.partitions;
         final int[] used = new int[currentPartitions.length];
         for (int i = 0; i < currentPartitions.length; i++) {
             used[i] = currentPartitions[i].size();
         }
         return new BatchQueueStats(currentPartitions.length, config.getBufferSize(), used);
+    }
+
+    /**
+     * One consistent view of the partitions and who drains them. Immutable apart from the
+     * throughput counts: growth and rebalance publish a new instance through the volatile
+     * {@link #layout} field.
+     *
+     * <p>Example — 8 partitions, 4 tasks, after a rebalance moved partition 4 from task 0 to task 2:
+     * <pre>
+     *   owner    = [0, 1, 2, 3, 2, 1, 2, 3]
+     *   assigned = [[0], [1, 5], [2, 4, 6], [3, 7]]
+     * </pre>
+     */
+    private static final class Layout<T> {
+        private final ArrayBlockingQueue<T>[] partitions;
+
+        /**
+         * Per-partition produce counter, incremented in {@link #produce} before {@code put/offer}.
+         * The rebalancer snapshots and resets the counters each interval to measure throughput.
+         * Null when rebalancing is not enabled.
+         */
+        private final AtomicLongArray throughput;
+
+        /** {@code owner[p]} is the task that drains partition {@code p}; always a valid task. */
+        private final int[] owner;
+
+        /** {@code assigned[t]} lists the partitions task {@code t} drains, derived from {@link #owner}. */
+        private final int[][] assigned;
+
+        private Layout(final ArrayBlockingQueue<T>[] partitions, final AtomicLongArray throughput,
+                       final int[] owner, final int taskCount) {
+            this.partitions = partitions;
+            this.throughput = throughput;
+            this.owner = owner;
+            final int[] counts = new int[taskCount];
+            for (final int t : owner) {
+                counts[t]++;
+            }
+            this.assigned = new int[taskCount][];
+            for (int t = 0; t < taskCount; t++) {
+                assigned[t] = new int[counts[t]];
+                counts[t] = 0;
+            }
+            for (int p = 0; p < owner.length; p++) {
+                assigned[owner[p]][counts[owner[p]]++] = p;
+            }
+        }
+
+        /**
+         * Grow to {@code newCount} partitions. Existing partitions keep their queue and their task;
+         * new ones go round-robin.
+         */
+        private Layout<T> grow(final int newCount, final int taskCount, final int bufferSize) {
+            final int oldCount = partitions.length;
+            final ArrayBlockingQueue<T>[] grown = Arrays.copyOf(partitions, newCount);
+            final int[] grownOwner = Arrays.copyOf(owner, newCount);
+            for (int p = oldCount; p < newCount; p++) {
+                grown[p] = new ArrayBlockingQueue<>(bufferSize);
+                grownOwner[p] = p % taskCount;
+            }
+            AtomicLongArray grownThroughput = null;
+            if (throughput != null) {
+                grownThroughput = new AtomicLongArray(newCount);
+                for (int p = 0; p < oldCount; p++) {
+                    grownThroughput.set(p, throughput.get(p));
+                }
+            }
+            return new Layout<>(grown, grownThroughput, grownOwner, taskCount);
+        }
     }
 }

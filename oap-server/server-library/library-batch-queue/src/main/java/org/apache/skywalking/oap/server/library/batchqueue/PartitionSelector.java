@@ -48,10 +48,15 @@ public interface PartitionSelector<T> {
      * Same type always hits the same partition, so each consumer thread
      * drains pre-grouped batches — dispatch grouping is effectively a no-op.
      *
+     * <p>Always the same instance, by which {@link BatchQueue} recognises a queue that routes by
+     * type: when such a queue has handlers and more than one drain task and grows, it keeps each
+     * type on the partition it first used.
+     *
      * @param <T> the queue element type
      * @return a selector that partitions by item class hash
      */
+    @SuppressWarnings("unchecked")
     static <T> PartitionSelector<T> typeHash() {
-        return (data, count) -> (data.getClass().hashCode() & 0x7FFFFFFF) % count;
+        return (PartitionSelector<T>) TypeHashSelector.INSTANCE;
     }
 }

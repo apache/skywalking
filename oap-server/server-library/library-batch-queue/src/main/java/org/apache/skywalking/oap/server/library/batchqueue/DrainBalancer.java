@@ -23,7 +23,7 @@ package org.apache.skywalking.oap.server.library.batchqueue;
  *
  * <p>The balancer is invoked periodically by the queue's rebalance task. It receives
  * a throughput snapshot and current ownership, and returns a new assignment. The queue
- * infrastructure handles the two-phase handoff protocol to ensure safe reassignment.
+ * applies it while no drain pass is running, or skips the tick if one does not finish in time.
  *
  * <p>Implementations only need to solve the assignment problem — they do not need to
  * worry about concurrent handler invocations or data loss, which are handled by
