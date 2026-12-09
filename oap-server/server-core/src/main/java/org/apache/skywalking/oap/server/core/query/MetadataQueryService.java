@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -62,15 +64,22 @@ public class MetadataQueryService implements org.apache.skywalking.oap.server.li
     public MetadataQueryService(ModuleManager moduleManager, CoreModuleConfig moduleConfig) {
         this.moduleManager = moduleManager;
 
+        // Reload in the background: a synchronous refresh runs in whichever query thread trips it, and
+        // listing every service from storage can take seconds on a large mesh.
+        final ExecutorService refresher = Executors.newSingleThreadExecutor(runnable -> {
+            final Thread thread = new Thread(runnable, "service-cache-refresh");
+            thread.setDaemon(true);
+            return thread;
+        });
         this.serviceCache = CacheBuilder.newBuilder()
             .maximumSize(1)
             .refreshAfterWrite(moduleConfig.getServiceCacheRefreshInterval(), TimeUnit.SECONDS)
-            .build(new CacheLoader<>() {
+            .build(CacheLoader.asyncReloading(new CacheLoader<>() {
                 @Override
                 public Map<String, List<Service>> load(Boolean key) throws Exception {
                     return mapAllServices();
                 }
-            });
+            }, refresher));
     }
 
     private IMetadataQueryDAO getMetadataQueryDAO() {
