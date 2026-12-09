@@ -57,6 +57,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 public class GraphQLQueryHandlerTest {
+    private static final long REQUEST_TIMEOUT_MILLIS = 500;
+    private static final long SLOW_QUERY_MILLIS = 1500;
+
     private final AtomicReference<Thread> fetcherThread = new AtomicReference<>();
     private Server server;
 
@@ -66,12 +69,20 @@ public class GraphQLQueryHandlerTest {
                                                                    .name("probe")
                                                                    .type(Scalars.GraphQLString)
                                                                    .build();
+        final GraphQLFieldDefinition slow = GraphQLFieldDefinition.newFieldDefinition()
+                                                                  .name("slow")
+                                                                  .type(Scalars.GraphQLString)
+                                                                  .build();
         final GraphQLSchema schema = GraphQLSchema.newSchema()
-            .query(GraphQLObjectType.newObject().name("Query").field(probe).build())
+            .query(GraphQLObjectType.newObject().name("Query").field(probe).field(slow).build())
             .codeRegistry(GraphQLCodeRegistry.newCodeRegistry()
                 .dataFetcher(FieldCoordinates.coordinates("Query", "probe"), (DataFetcher<String>) env -> {
                     fetcherThread.set(Thread.currentThread());
                     return "ok";
+                })
+                .dataFetcher(FieldCoordinates.coordinates("Query", "slow"), (DataFetcher<String>) env -> {
+                    TimeUnit.MILLISECONDS.sleep(SLOW_QUERY_MILLIS);
+                    return "done";
                 })
                 .build())
             .build();
@@ -85,6 +96,7 @@ public class GraphQLQueryHandlerTest {
 
         server = Server.builder()
                        .http(0)
+                       .requestTimeoutMillis(REQUEST_TIMEOUT_MILLIS)
                        .annotatedService(new GraphQLQueryHandler(moduleManager, new GraphQLQueryConfig(), schema))
                        .build();
         server.start().join();
@@ -96,9 +108,9 @@ public class GraphQLQueryHandlerTest {
     }
 
     /**
-     * A body that arrives after the handler has started is aggregated on the event loop. Without
-     * the blocking executor, the resolvers then run on that event loop, which stalls every other
-     * request it serves and keeps the request timeout from firing.
+     * GraphqlService aggregates the request body on the event loop and runs the query in that callback,
+     * so without the blocking executor nearly every query, whatever its size, ran on the event loop and
+     * stalled every other request it served. A body that arrives late makes that certain.
      */
     @Test
     public void resolversOfALateBodyRunOffTheEventLoop() throws Exception {
@@ -124,5 +136,22 @@ public class GraphQLQueryHandlerTest {
         for (final EventExecutor eventLoop : server.config().workerGroup()) {
             assertFalse(eventLoop.inEventLoop(thread), "resolver ran on event loop " + thread.getName());
         }
+    }
+
+    /**
+     * Slow queries completed however long they took while they ran on the event loop, where the request
+     * timeout could not fire. Running them on the blocking executor must not turn them into timeouts.
+     */
+    @Test
+    public void aQuerySlowerThanTheRequestTimeoutStillCompletes() throws Exception {
+        final AggregatedHttpResponse response =
+            WebClient.of("http://127.0.0.1:" + server.activeLocalPort())
+                     .execute(HttpRequest.of(HttpMethod.POST, "/graphql", MediaType.JSON_UTF_8,
+                                             "{\"query\":\"{ slow }\"}"))
+                     .aggregate()
+                     .get(10, TimeUnit.SECONDS);
+
+        assertEquals(HttpStatus.OK, response.status());
+        assertEquals("{\"data\":{\"slow\":\"done\"}}", response.contentUtf8());
     }
 }

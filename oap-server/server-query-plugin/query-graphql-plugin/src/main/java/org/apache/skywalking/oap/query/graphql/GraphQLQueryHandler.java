@@ -93,6 +93,9 @@ public class GraphQLQueryHandler {
     public HttpResponse graphql(
         final ServiceRequestContext ctx,
         final HttpRequest req) throws Exception {
+        // Queries used to run on the event loop, where Armeria's request timeout could not fire, so a slow
+        // query completed however long it took. Keep that now that they run on the blocking executor.
+        ctx.clearRequestTimeout();
         try (final var ignored = getQueryHistogram().createTimer()) {
             return graphqlService.serve(ctx, req);
         } catch (Exception e) {
