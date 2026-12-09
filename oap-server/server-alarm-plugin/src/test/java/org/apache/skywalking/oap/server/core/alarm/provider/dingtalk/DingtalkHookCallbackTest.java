@@ -36,7 +36,15 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -146,6 +154,59 @@ public class DingtalkHookCallbackTest {
         alarmMessages.add(anotherAlarmMessage);
         dingtalkCallBack.doAlarm(alarmMessages);
         Assertions.assertTrue(IS_SUCCESS.get());
+    }
+
+    @Test
+    public void continuesSendingAfterEarlierPostFails() throws Exception {
+        final AtomicInteger posts = new AtomicInteger();
+        final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/hook", exchange -> {
+            try (InputStream in = exchange.getRequestBody()) {
+                in.readAllBytes();
+            }
+            final int n = posts.incrementAndGet();
+            if (n == 1) {
+                exchange.close();
+                return;
+            }
+            respond(exchange, 200, "{\"errcode\":0,\"errmsg\":\"ok\"}");
+        });
+        server.start();
+        try {
+            final String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/hook";
+            final List<DingtalkSettings.WebHookUrl> webHooks = new ArrayList<>();
+            webHooks.add(new DingtalkSettings.WebHookUrl("", base));
+            final Rules rules = new Rules();
+            final String template = "{\"msgtype\":\"text\",\"text\":{\"content\":\"Skywaling alarm: %s\"}}";
+            final DingtalkSettings setting = new DingtalkSettings("setting1", AlarmHooksType.dingtalk, true);
+            setting.setWebhooks(webHooks);
+            setting.setTextTemplate(template);
+            rules.getDingtalkSettingsMap().put(setting.getFormattedName(), setting);
+            final DingtalkHookCallback callback = new DingtalkHookCallback(
+                new AlarmRulesWatcher(rules, null, null), HttpClient.newHttpClient(), Duration.ofSeconds(12),
+                new AlarmHttpDeliveryMetrics(new MetricsCreatorNoop()));
+            final List<AlarmMessage> alarmMessages = new ArrayList<>(2);
+            for (int i = 0; i < 2; i++) {
+                final AlarmMessage message = new AlarmMessage();
+                message.setScopeId(DefaultScopeDefine.SERVICE);
+                message.setRuleName("rule_" + i);
+                message.setAlarmMessage("alarm-" + i);
+                message.getHooks().add(setting.getFormattedName());
+                alarmMessages.add(message);
+            }
+            callback.doAlarm(alarmMessages);
+            Assertions.assertEquals(2, posts.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static void respond(final HttpExchange exchange, final int status, final String body) throws IOException {
+        final byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(status, bytes.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(bytes);
+        }
     }
 
     @Test
