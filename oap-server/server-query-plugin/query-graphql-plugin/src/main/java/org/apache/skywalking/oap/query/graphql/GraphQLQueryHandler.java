@@ -74,8 +74,7 @@ public class GraphQLQueryHandler {
             GraphqlService
                 .builder()
                 .schema(schema)
-                // The handler's @Blocking covers only serve(); GraphqlService runs the query when the
-                // request body has been aggregated, which is on the event loop unless this is set.
+                // The handler runs on the event loop; without this, GraphqlService runs the query there too.
                 .useBlockingTaskExecutor(true)
                 .instrumentation(new MaxQueryComplexityInstrumentation(allowedComplexity, info -> {
                     log.warn(

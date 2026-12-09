@@ -73,7 +73,7 @@ public class GraphQLQueryHandlerTest {
     /**
      * GraphqlService aggregates the request body on the event loop and runs the query in that callback,
      * so without the blocking executor nearly every query, whatever its size, ran on the event loop and
-     * stalled every other request it served. A body that arrives late makes that certain.
+     * stalled every other request it served.
      */
     @Test
     public void resolversOfALateBodyRunOffTheEventLoop() throws Exception {
@@ -125,10 +125,12 @@ public class GraphQLQueryHandlerTest {
         final HttpRequestWriter request = streamingQuery();
         final CompletableFuture<AggregatedHttpResponse> response = client().execute(request).aggregate();
 
-        request.write(HttpData.ofUtf8("{\"query\":"));
-
-        assertEquals(HttpStatus.REQUEST_TIMEOUT, response.get(10, TimeUnit.SECONDS).status());
-        request.abort();
+        try {
+            request.write(HttpData.ofUtf8("{\"query\":"));
+            assertEquals(HttpStatus.REQUEST_TIMEOUT, response.get(10, TimeUnit.SECONDS).status());
+        } finally {
+            request.abort();
+        }
     }
 
     private void startServer(final long requestTimeoutMillis) {
