@@ -75,6 +75,9 @@ public class GraphQLQueryHandler {
             GraphqlService
                 .builder()
                 .schema(schema)
+                // The handler's @Blocking covers only serve(); GraphqlService runs the query when the
+                // request body has been aggregated, which is on the event loop unless this is set.
+                .useBlockingTaskExecutor(true)
                 .instrumentation(new MaxQueryComplexityInstrumentation(allowedComplexity, info -> {
                     log.warn(
                         "Aborting query because it's too complex, maximum allowed is [{}] but was [{}]",

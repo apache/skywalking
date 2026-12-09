@@ -1,0 +1,128 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ */
+
+package org.apache.skywalking.oap.query.graphql;
+
+import com.linecorp.armeria.client.WebClient;
+import com.linecorp.armeria.common.AggregatedHttpResponse;
+import com.linecorp.armeria.common.HttpData;
+import com.linecorp.armeria.common.HttpMethod;
+import com.linecorp.armeria.common.HttpRequest;
+import com.linecorp.armeria.common.HttpRequestWriter;
+import com.linecorp.armeria.common.HttpStatus;
+import com.linecorp.armeria.common.MediaType;
+import com.linecorp.armeria.common.RequestHeaders;
+import com.linecorp.armeria.server.Server;
+import graphql.Scalars;
+import graphql.schema.DataFetcher;
+import graphql.schema.FieldCoordinates;
+import graphql.schema.GraphQLCodeRegistry;
+import graphql.schema.GraphQLFieldDefinition;
+import graphql.schema.GraphQLObjectType;
+import graphql.schema.GraphQLSchema;
+import io.netty.util.concurrent.EventExecutor;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.apache.skywalking.oap.server.library.module.ModuleManager;
+import org.apache.skywalking.oap.server.library.module.ModuleProviderHolder;
+import org.apache.skywalking.oap.server.library.module.ModuleServiceHolder;
+import org.apache.skywalking.oap.server.telemetry.TelemetryModule;
+import org.apache.skywalking.oap.server.telemetry.api.MetricsCreator;
+import org.apache.skywalking.oap.server.telemetry.none.MetricsCreatorNoop;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+public class GraphQLQueryHandlerTest {
+    private final AtomicReference<Thread> fetcherThread = new AtomicReference<>();
+    private Server server;
+
+    @BeforeEach
+    public void setUp() {
+        final GraphQLFieldDefinition probe = GraphQLFieldDefinition.newFieldDefinition()
+                                                                   .name("probe")
+                                                                   .type(Scalars.GraphQLString)
+                                                                   .build();
+        final GraphQLSchema schema = GraphQLSchema.newSchema()
+            .query(GraphQLObjectType.newObject().name("Query").field(probe).build())
+            .codeRegistry(GraphQLCodeRegistry.newCodeRegistry()
+                .dataFetcher(FieldCoordinates.coordinates("Query", "probe"), (DataFetcher<String>) env -> {
+                    fetcherThread.set(Thread.currentThread());
+                    return "ok";
+                })
+                .build())
+            .build();
+
+        final ModuleServiceHolder services = mock(ModuleServiceHolder.class);
+        when(services.getService(MetricsCreator.class)).thenReturn(new MetricsCreatorNoop());
+        final ModuleProviderHolder provider = mock(ModuleProviderHolder.class);
+        when(provider.provider()).thenReturn(services);
+        final ModuleManager moduleManager = mock(ModuleManager.class);
+        when(moduleManager.find(TelemetryModule.NAME)).thenReturn(provider);
+
+        server = Server.builder()
+                       .http(0)
+                       .annotatedService(new GraphQLQueryHandler(moduleManager, new GraphQLQueryConfig(), schema))
+                       .build();
+        server.start().join();
+    }
+
+    @AfterEach
+    public void tearDown() {
+        server.stop().join();
+    }
+
+    /**
+     * A body that arrives after the handler has started is aggregated on the event loop. Without
+     * the blocking executor, the resolvers then run on that event loop, which stalls every other
+     * request it serves and keeps the request timeout from firing.
+     */
+    @Test
+    public void resolversOfALateBodyRunOffTheEventLoop() throws Exception {
+        final byte[] body = "{\"query\":\"{ probe }\"}".getBytes(StandardCharsets.UTF_8);
+        final HttpRequestWriter request = HttpRequest.streaming(
+            RequestHeaders.builder(HttpMethod.POST, "/graphql")
+                          .contentType(MediaType.JSON_UTF_8)
+                          .build());
+        final CompletableFuture<AggregatedHttpResponse> response =
+            WebClient.of("http://127.0.0.1:" + server.activeLocalPort()).execute(request).aggregate();
+
+        request.write(HttpData.wrap(body, 0, 5));
+        TimeUnit.MILLISECONDS.sleep(200);
+        request.write(HttpData.wrap(body, 5, body.length - 5));
+        request.close();
+
+        final AggregatedHttpResponse aggregated = response.get(10, TimeUnit.SECONDS);
+        assertEquals(HttpStatus.OK, aggregated.status());
+        assertEquals("{\"data\":{\"probe\":\"ok\"}}", aggregated.contentUtf8());
+
+        final Thread thread = fetcherThread.get();
+        assertNotNull(thread);
+        for (final EventExecutor eventLoop : server.config().workerGroup()) {
+            assertFalse(eventLoop.inEventLoop(thread), "resolver ran on event loop " + thread.getName());
+        }
+    }
+}
