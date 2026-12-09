@@ -18,8 +18,10 @@
 
 package org.apache.skywalking.oap.server.core.query;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -40,56 +42,130 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-public class MetadataQueryServiceTest {
+/**
+ * Services of one name are merged into one result with all their layers, and the merge must not change the cached
+ * services that every later query reads. The cache reloads in the background, without holding up its callers.
+ */
+class MetadataQueryServiceTest {
 
     @Test
-    public void aReloadDoesNotBlockTheCallerThatTripsIt() throws Exception {
+    void mergingByNameLeavesTheCachedServicesUnchanged() throws Exception {
+        final Service real = service("svc", true, "MESH");
+        final Service conjectural = service("svc", false, "GENERAL");
+        final MetadataQueryService query = query(List.of(real, conjectural));
+
+        final List<Service> all = query.listServices(null, null);
+
+        assertEquals(1, all.size());
+        assertEquals(Set.of("MESH", "GENERAL"), all.get(0).getLayers());
+        assertEquals(Set.of("MESH"), real.getLayers());
+        assertEquals(Set.of("GENERAL"), conjectural.getLayers());
+
+        // Before the fix, the real service kept GENERAL from the merge above, so this query matched it as well and
+        // could return its id instead of the conjectural one.
+        final List<Service> general = query.listServices("GENERAL", null);
+        assertEquals(1, general.size());
+        assertEquals(conjectural.getId(), general.get(0).getId());
+        assertEquals(Set.of("GENERAL"), general.get(0).getLayers());
+    }
+
+    @Test
+    void mergingTheLayersOfOneIdLeavesTheCachedServicesUnchanged() throws Exception {
+        final Service mesh = service("svc", true, "MESH");
+        final Service k8s = service("svc", true, "K8S_SERVICE");
+        final MetadataQueryService query = query(List.of(mesh, k8s));
+
+        final Service merged = query.getService(mesh.getId());
+
+        assertEquals(mesh.getId(), merged.getId());
+        assertEquals("svc", merged.getName());
+        assertEquals(Set.of("MESH", "K8S_SERVICE"), merged.getLayers());
+        assertEquals(Set.of("MESH"), mesh.getLayers());
+        assertEquals(Set.of("K8S_SERVICE"), k8s.getLayers());
+    }
+
+    @Test
+    void aLayerQueryReturnsEveryLayerOfTheService() throws Exception {
+        final Service mesh = service("svc", true, "MESH");
+        final Service k8s = service("svc", true, "K8S_SERVICE");
+        final Service other = service("other", true, "K8S_SERVICE");
+        final MetadataQueryService query = query(List.of(mesh, k8s, other));
+
+        // The same answer on a fresh cache and after other queries have merged the service.
+        for (int i = 0; i < 2; i++) {
+            final List<Service> meshServices = query.listServices("MESH", null);
+            assertEquals(1, meshServices.size());
+            assertEquals(mesh.getId(), meshServices.get(0).getId());
+            assertEquals(Set.of("MESH", "K8S_SERVICE"), meshServices.get(0).getLayers());
+            query.listServices(null, null);
+            query.getService(mesh.getId());
+        }
+        assertEquals(Set.of("MESH"), mesh.getLayers());
+        assertEquals(Set.of("K8S_SERVICE"), k8s.getLayers());
+    }
+
+    @Test
+    void aReloadDoesNotBlockTheCallerThatTripsIt() throws Exception {
         final CountDownLatch reloadStarted = new CountDownLatch(1);
         final CountDownLatch releaseReload = new CountDownLatch(1);
         final AtomicInteger loads = new AtomicInteger();
         final IMetadataQueryDAO dao = mock(IMetadataQueryDAO.class);
         when(dao.listServices()).thenAnswer(invocation -> {
             if (loads.getAndIncrement() == 0) {
-                return List.of(service("a"));
+                return List.of(service("a", true, "GENERAL"));
             }
             reloadStarted.countDown();
             releaseReload.await();
-            return List.of(service("a"), service("b"));
+            return List.of(service("a", true, "GENERAL"), service("b", true, "GENERAL"));
         });
-        final ModuleServiceHolder services = mock(ModuleServiceHolder.class);
-        when(services.getService(IMetadataQueryDAO.class)).thenReturn(dao);
-        final ModuleProviderHolder provider = mock(ModuleProviderHolder.class);
-        when(provider.provider()).thenReturn(services);
-        final ModuleManager moduleManager = mock(ModuleManager.class);
-        when(moduleManager.find(StorageModule.NAME)).thenReturn(provider);
         final CoreModuleConfig config = new CoreModuleConfig();
         config.setServiceCacheRefreshInterval(1);
-        final MetadataQueryService service = new MetadataQueryService(moduleManager, config);
+        final MetadataQueryService query = new MetadataQueryService(manager(dao), config);
 
         try {
-            final Map<String, List<Service>> first = service.listAllServices();
+            final Map<String, List<Service>> first = query.listAllServices();
             assertEquals(1, first.size());
 
             TimeUnit.MILLISECONDS.sleep(1100);
             final Map<String, List<Service>> duringReload =
-                CompletableFuture.supplyAsync(service::listAllServices).get(2, TimeUnit.SECONDS);
+                CompletableFuture.supplyAsync(query::listAllServices).get(2, TimeUnit.SECONDS);
             assertSame(first, duringReload);
             assertTrue(reloadStarted.await(5, TimeUnit.SECONDS));
         } finally {
             releaseReload.countDown();
         }
 
+        final String b = IDManager.ServiceID.buildId("b", true);
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!service.listAllServices().containsKey(IDManager.ServiceID.buildId("b", true)) && System.nanoTime() < deadline) {
+        while (!query.listAllServices().containsKey(b) && System.nanoTime() < deadline) {
             TimeUnit.MILLISECONDS.sleep(20);
         }
-        assertEquals(2, service.listAllServices().size());
+        assertEquals(2, query.listAllServices().size());
     }
 
-    private static Service service(final String name) {
+    private static MetadataQueryService query(final List<Service> services) throws Exception {
+        final IMetadataQueryDAO dao = mock(IMetadataQueryDAO.class);
+        when(dao.listServices()).thenReturn(services);
+        return new MetadataQueryService(manager(dao), new CoreModuleConfig());
+    }
+
+    private static ModuleManager manager(final IMetadataQueryDAO dao) {
+        final ModuleManager manager = mock(ModuleManager.class);
+        final ModuleProviderHolder providerHolder = mock(ModuleProviderHolder.class);
+        final ModuleServiceHolder serviceHolder = mock(ModuleServiceHolder.class);
+        when(manager.find(StorageModule.NAME)).thenReturn(providerHolder);
+        when(providerHolder.provider()).thenReturn(serviceHolder);
+        when(serviceHolder.getService(IMetadataQueryDAO.class)).thenReturn(dao);
+        return manager;
+    }
+
+    private static Service service(final String name, final boolean real, final String layer) {
         final Service service = new Service();
-        service.setId(IDManager.ServiceID.buildId(name, true));
+        service.setId(IDManager.ServiceID.buildId(name, real));
         service.setName(name);
+        service.setShortName(name);
+        service.setGroup("");
+        service.setLayers(new HashSet<>(Set.of(layer)));
         return service;
     }
 }

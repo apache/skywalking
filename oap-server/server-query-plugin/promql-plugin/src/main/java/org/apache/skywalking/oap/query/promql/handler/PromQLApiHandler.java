@@ -404,7 +404,7 @@ public class PromQLApiHandler {
                 String layer = parseResult.getLabelMap().get(LabelName.LAYER.getLabel());
                 if (Objects.equals(metricName, ServiceTraffic.INDEX_NAME)) {
                     queryServiceTraffic(parseResult, layer, limitNum).forEach(service -> {
-                        response.getData().add(buildMetricInfoFromTraffic(metricName, service));
+                        response.getData().add(buildMetricInfoFromTraffic(metricName, service, layer));
                     });
                 } else if (Objects.equals(metricName, InstanceTraffic.INDEX_NAME)) {
                     String serviceName = parseResult.getLabelMap().get(LabelName.SERVICE.getLabel());
@@ -753,12 +753,23 @@ public class PromQLApiHandler {
         return metricInfo;
     }
 
-    private MetricInfo buildMetricInfoFromTraffic(String metricName, Service service) {
+    private MetricInfo buildMetricInfoFromTraffic(String metricName, Service service, String layer) {
         MetricInfo metricInfo = new MetricInfo(metricName);
         metricInfo.getLabels().add(new LabelValuePair(LabelName.SERVICE.getLabel(), service.getName()));
         metricInfo.getLabels().add(new LabelValuePair(LabelName.SCOPE.getLabel(), Scope.Service.name()));
-        metricInfo.getLabels().add(new LabelValuePair(LabelName.LAYER.getLabel(), service.getLayers().iterator().next()));
+        metricInfo.getLabels().add(new LabelValuePair(LabelName.LAYER.getLabel(), layerLabel(service, layer)));
         return metricInfo;
+    }
+
+    /**
+     * A service can be stored in several layers. Label it with the layer the query asked for when it has that layer,
+     * otherwise with any one of its layers.
+     */
+    static String layerLabel(Service service, String requestedLayer) {
+        if (requestedLayer != null && service.getLayers().contains(requestedLayer)) {
+            return requestedLayer;
+        }
+        return service.getLayers().iterator().next();
     }
 
     private MetricInfo buildMetricInfoFromTraffic(String metricName, ServiceInstance instance) {
