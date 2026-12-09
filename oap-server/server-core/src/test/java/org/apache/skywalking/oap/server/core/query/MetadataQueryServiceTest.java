@@ -36,8 +36,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Services of one name are merged into one result, and the merge must not change the cached services that every
- * later query reads.
+ * Services of one name are merged into one result with all their layers, and the merge must not change the cached
+ * services that every later query reads.
  */
 class MetadataQueryServiceTest {
 
@@ -73,6 +73,26 @@ class MetadataQueryServiceTest {
         assertEquals(mesh.getId(), merged.getId());
         assertEquals("svc", merged.getName());
         assertEquals(Set.of("MESH", "K8S_SERVICE"), merged.getLayers());
+        assertEquals(Set.of("MESH"), mesh.getLayers());
+        assertEquals(Set.of("K8S_SERVICE"), k8s.getLayers());
+    }
+
+    @Test
+    void aLayerQueryReturnsEveryLayerOfTheService() throws Exception {
+        final Service mesh = service("svc", true, "MESH");
+        final Service k8s = service("svc", true, "K8S_SERVICE");
+        final Service other = service("other", true, "K8S_SERVICE");
+        final MetadataQueryService query = query(List.of(mesh, k8s, other));
+
+        // The same answer on a fresh cache and after other queries have merged the service.
+        for (int i = 0; i < 2; i++) {
+            final List<Service> meshServices = query.listServices("MESH", null);
+            assertEquals(1, meshServices.size());
+            assertEquals(mesh.getId(), meshServices.get(0).getId());
+            assertEquals(Set.of("MESH", "K8S_SERVICE"), meshServices.get(0).getLayers());
+            query.listServices(null, null);
+            query.getService(mesh.getId());
+        }
         assertEquals(Set.of("MESH"), mesh.getLayers());
         assertEquals(Set.of("K8S_SERVICE"), k8s.getLayers());
     }

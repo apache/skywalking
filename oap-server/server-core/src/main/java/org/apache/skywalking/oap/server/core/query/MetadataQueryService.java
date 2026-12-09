@@ -93,15 +93,21 @@ public class MetadataQueryService implements org.apache.skywalking.oap.server.li
         return this.serviceCache.get(true);
     }
 
+    /**
+     * @return the services with a row in the layer and group (either may be empty to match all), each with every
+     * layer it is stored in.
+     */
     @SneakyThrows
     public List<Service> listServices(final String layer, final String group) throws IOException {
-        return this.combineServices(this.serviceCache.get(true).values().stream().flatMap(Collection::stream)
-            .filter(svc -> {
+        return this.combineServices(this.serviceCache.get(true).values().stream()
+            .filter(rows -> rows.stream().anyMatch(svc -> {
                 if (StringUtils.isNotEmpty(layer) && !svc.getLayers().contains(layer)) {
                     return false;
                 }
                 return StringUtils.isEmpty(group) || Objects.equals(svc.getGroup(), group);
-            }).collect(Collectors.toList()));
+            }))
+            .flatMap(Collection::stream)
+            .collect(Collectors.toList()));
     }
 
     @SneakyThrows
