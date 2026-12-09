@@ -25,10 +25,9 @@ import org.apache.skywalking.oap.server.telemetry.api.HistogramMetrics;
 import org.apache.skywalking.oap.server.telemetry.api.MetricsCreator;
 import org.apache.skywalking.oap.server.telemetry.api.MetricsTag;
 
-import com.linecorp.armeria.common.HttpRequest;
+import com.linecorp.armeria.common.AggregatedHttpRequest;
 import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.server.ServiceRequestContext;
-import com.linecorp.armeria.server.annotation.Blocking;
 import com.linecorp.armeria.server.annotation.Post;
 import com.linecorp.armeria.server.graphql.GraphqlService;
 
@@ -88,16 +87,16 @@ public class GraphQLQueryHandler {
                 .build();
     }
 
-    @Blocking
     @Post("/graphql")
     public HttpResponse graphql(
         final ServiceRequestContext ctx,
-        final HttpRequest req) throws Exception {
+        final AggregatedHttpRequest req) throws Exception {
         // Queries used to run on the event loop, where Armeria's request timeout could not fire, so a slow
-        // query completed however long it took. Keep that now that they run on the blocking executor.
+        // query completed however long it took. Keep that now that they run on the blocking executor, but
+        // only once the body has arrived: receiving it stays under the request timeout.
         ctx.clearRequestTimeout();
         try (final var ignored = getQueryHistogram().createTimer()) {
-            return graphqlService.serve(ctx, req);
+            return graphqlService.serve(ctx, req.toHttpRequest());
         } catch (Exception e) {
             getErrorCount().inc();
             throw e;

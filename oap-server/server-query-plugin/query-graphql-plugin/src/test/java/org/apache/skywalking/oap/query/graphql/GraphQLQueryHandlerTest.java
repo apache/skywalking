@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.query.graphql;
 
 import com.linecorp.armeria.client.WebClient;
 import com.linecorp.armeria.common.AggregatedHttpResponse;
+import com.linecorp.armeria.common.Flags;
 import com.linecorp.armeria.common.HttpData;
 import com.linecorp.armeria.common.HttpMethod;
 import com.linecorp.armeria.common.HttpRequest;
@@ -47,7 +48,6 @@ import org.apache.skywalking.oap.server.telemetry.TelemetryModule;
 import org.apache.skywalking.oap.server.telemetry.api.MetricsCreator;
 import org.apache.skywalking.oap.server.telemetry.none.MetricsCreatorNoop;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,14 +57,81 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 public class GraphQLQueryHandlerTest {
-    private static final long REQUEST_TIMEOUT_MILLIS = 500;
+    private static final long SHORT_REQUEST_TIMEOUT_MILLIS = 500;
     private static final long SLOW_QUERY_MILLIS = 1500;
 
     private final AtomicReference<Thread> fetcherThread = new AtomicReference<>();
     private Server server;
 
-    @BeforeEach
-    public void setUp() {
+    @AfterEach
+    public void tearDown() {
+        if (server != null) {
+            server.stop().join();
+        }
+    }
+
+    /**
+     * GraphqlService aggregates the request body on the event loop and runs the query in that callback,
+     * so without the blocking executor nearly every query, whatever its size, ran on the event loop and
+     * stalled every other request it served. A body that arrives late makes that certain.
+     */
+    @Test
+    public void resolversOfALateBodyRunOffTheEventLoop() throws Exception {
+        startServer(Flags.defaultRequestTimeoutMillis());
+        final byte[] body = "{\"query\":\"{ probe }\"}".getBytes(StandardCharsets.UTF_8);
+        final HttpRequestWriter request = streamingQuery();
+        final CompletableFuture<AggregatedHttpResponse> response = client().execute(request).aggregate();
+
+        request.write(HttpData.wrap(body, 0, 5));
+        TimeUnit.MILLISECONDS.sleep(200);
+        request.write(HttpData.wrap(body, 5, body.length - 5));
+        request.close();
+
+        final AggregatedHttpResponse aggregated = response.get(10, TimeUnit.SECONDS);
+        assertEquals(HttpStatus.OK, aggregated.status());
+        assertEquals("{\"data\":{\"probe\":\"ok\"}}", aggregated.contentUtf8());
+
+        final Thread thread = fetcherThread.get();
+        assertNotNull(thread);
+        for (final EventExecutor eventLoop : server.config().workerGroup()) {
+            assertFalse(eventLoop.inEventLoop(thread), "resolver ran on event loop " + thread.getName());
+        }
+    }
+
+    /**
+     * Slow queries completed however long they took while they ran on the event loop, where the request
+     * timeout could not fire. Running them on the blocking executor must not turn them into timeouts.
+     */
+    @Test
+    public void aQuerySlowerThanTheRequestTimeoutStillCompletes() throws Exception {
+        startServer(SHORT_REQUEST_TIMEOUT_MILLIS);
+
+        final AggregatedHttpResponse response =
+            client().execute(HttpRequest.of(HttpMethod.POST, "/graphql", MediaType.JSON_UTF_8,
+                                            "{\"query\":\"{ slow }\"}"))
+                    .aggregate()
+                    .get(10, TimeUnit.SECONDS);
+
+        assertEquals(HttpStatus.OK, response.status());
+        assertEquals("{\"data\":{\"slow\":\"done\"}}", response.contentUtf8());
+    }
+
+    /**
+     * Only the query runs without a deadline: a request whose body never finishes still times out.
+     */
+    @Test
+    public void aBodyThatNeverFinishesStillTimesOut() throws Exception {
+        startServer(SHORT_REQUEST_TIMEOUT_MILLIS);
+        final HttpRequestWriter request = streamingQuery();
+        final CompletableFuture<AggregatedHttpResponse> response = client().execute(request).aggregate();
+
+        request.write(HttpData.ofUtf8("{\"query\":"));
+
+        assertEquals(HttpStatus.REQUEST_TIMEOUT, response.get(10, TimeUnit.SECONDS).status());
+        request.abort();
+    }
+
+    private void startServer(final long requestTimeoutMillis) {
         final GraphQLFieldDefinition probe = GraphQLFieldDefinition.newFieldDefinition()
                                                                    .name("probe")
                                                                    .type(Scalars.GraphQLString)
@@ -96,62 +163,19 @@ public class GraphQLQueryHandlerTest {
 
         server = Server.builder()
                        .http(0)
-                       .requestTimeoutMillis(REQUEST_TIMEOUT_MILLIS)
+                       .requestTimeoutMillis(requestTimeoutMillis)
                        .annotatedService(new GraphQLQueryHandler(moduleManager, new GraphQLQueryConfig(), schema))
                        .build();
         server.start().join();
     }
 
-    @AfterEach
-    public void tearDown() {
-        server.stop().join();
+    private WebClient client() {
+        return WebClient.of("http://127.0.0.1:" + server.activeLocalPort());
     }
 
-    /**
-     * GraphqlService aggregates the request body on the event loop and runs the query in that callback,
-     * so without the blocking executor nearly every query, whatever its size, ran on the event loop and
-     * stalled every other request it served. A body that arrives late makes that certain.
-     */
-    @Test
-    public void resolversOfALateBodyRunOffTheEventLoop() throws Exception {
-        final byte[] body = "{\"query\":\"{ probe }\"}".getBytes(StandardCharsets.UTF_8);
-        final HttpRequestWriter request = HttpRequest.streaming(
-            RequestHeaders.builder(HttpMethod.POST, "/graphql")
-                          .contentType(MediaType.JSON_UTF_8)
-                          .build());
-        final CompletableFuture<AggregatedHttpResponse> response =
-            WebClient.of("http://127.0.0.1:" + server.activeLocalPort()).execute(request).aggregate();
-
-        request.write(HttpData.wrap(body, 0, 5));
-        TimeUnit.MILLISECONDS.sleep(200);
-        request.write(HttpData.wrap(body, 5, body.length - 5));
-        request.close();
-
-        final AggregatedHttpResponse aggregated = response.get(10, TimeUnit.SECONDS);
-        assertEquals(HttpStatus.OK, aggregated.status());
-        assertEquals("{\"data\":{\"probe\":\"ok\"}}", aggregated.contentUtf8());
-
-        final Thread thread = fetcherThread.get();
-        assertNotNull(thread);
-        for (final EventExecutor eventLoop : server.config().workerGroup()) {
-            assertFalse(eventLoop.inEventLoop(thread), "resolver ran on event loop " + thread.getName());
-        }
-    }
-
-    /**
-     * Slow queries completed however long they took while they ran on the event loop, where the request
-     * timeout could not fire. Running them on the blocking executor must not turn them into timeouts.
-     */
-    @Test
-    public void aQuerySlowerThanTheRequestTimeoutStillCompletes() throws Exception {
-        final AggregatedHttpResponse response =
-            WebClient.of("http://127.0.0.1:" + server.activeLocalPort())
-                     .execute(HttpRequest.of(HttpMethod.POST, "/graphql", MediaType.JSON_UTF_8,
-                                             "{\"query\":\"{ slow }\"}"))
-                     .aggregate()
-                     .get(10, TimeUnit.SECONDS);
-
-        assertEquals(HttpStatus.OK, response.status());
-        assertEquals("{\"data\":{\"slow\":\"done\"}}", response.contentUtf8());
+    private static HttpRequestWriter streamingQuery() {
+        return HttpRequest.streaming(RequestHeaders.builder(HttpMethod.POST, "/graphql")
+                                                   .contentType(MediaType.JSON_UTF_8)
+                                                   .build());
     }
 }
