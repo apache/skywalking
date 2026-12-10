@@ -74,7 +74,9 @@ public final class OTLPSpanMatcher {
      *                       A tag condition then fails a span only when no form matches and the copy tells every
      *                       scope the condition may match: it carries the key, or the key is one it keeps, so the
      *                       whole span lacks it too. A key the copy may have dropped is left to the storage, which
-     *                       matched it on the whole span. Null when the spans are whole
+     *                       matched it on the whole span. Null when the spans are whole. A span read in full,
+     *                       stored without a copy, is matched strictly, see
+     *                       {@link #matches(Resource, InstrumentationScope, Span, String, String, String, boolean)}
      */
     public OTLPSpanMatcher(final OTLPTraceQueryCondition condition, final NamingControl namingControl,
                            final Set<String> compactTagKeys) {
@@ -108,6 +110,17 @@ public final class OTLPSpanMatcher {
      */
     public boolean matches(final Resource resource, final InstrumentationScope scope, final Span span,
                            final String storedService, final String storedInstance, final String storedPeer) {
+        return matches(resource, scope, span, storedService, storedInstance, storedPeer, true);
+    }
+
+    /**
+     * @param compact the span is a {@code span_compact} copy, {@code SpanWrapper.compact}; false for a span read in
+     *                full, whose missing attribute proves the span lacks it, so it gets no leniency for the keys the
+     *                copy drops
+     */
+    public boolean matches(final Resource resource, final InstrumentationScope scope, final Span span,
+                           final String storedService, final String storedInstance, final String storedPeer,
+                           final boolean compact) {
         final String serviceName = StringUtil.isNotEmpty(storedService) ? storedService : formatServiceName(
             attribute(resource.getAttributesList(), OTLPSpanRecord.SERVICE_NAME_RESOURCE_KEYS));
         final String instance = StringUtil.isNotEmpty(storedInstance) ? storedInstance
@@ -149,7 +162,7 @@ public final class OTLPSpanMatcher {
         }
         for (final TagCondition tag : tags) {
             if (tag.forms.stream().noneMatch(rendered::contains)
-                && (compactTagKeys == null
+                && (compactTagKeys == null || !compact
                 || tag.scopedKeys.stream().allMatch(key -> carried.contains(key) || compactTagKeys.contains(key)))) {
                 return false;
             }

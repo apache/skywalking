@@ -73,10 +73,12 @@ public class JDBCOTLPTraceQueryDAO implements IOTLPTraceQueryDAO {
         OTLPSpanRecord.TRACE_ID, OTLPSpanRecord.SERVICE_NAME, OTLPSpanRecord.SERVICE_INSTANCE,
         OTLPSpanRecord.PEER_SERVICE);
     /**
-     * The copy, and the whole span only for a row without one: a span stored before {@code span_compact} existed.
+     * The copy, and the whole span only for a row without one: a span stored before {@code span_compact} existed, or
+     * one stored with an empty copy, which {@code HashMapConverter.ToStorage} writes as {@code ''}.
      */
     private static final String COMPACT_COLUMNS = STORED_COLUMNS + ", " + OTLPSpanRecord.SPAN_COMPACT
-        + ", case when " + OTLPSpanRecord.SPAN_COMPACT + " is null then " + OTLPSpanRecord.DATA_BINARY
+        + ", case when " + OTLPSpanRecord.SPAN_COMPACT + " is null or " + OTLPSpanRecord.SPAN_COMPACT
+        + " = '' then " + OTLPSpanRecord.DATA_BINARY
         + " end as " + OTLPSpanRecord.DATA_BINARY + " from ";
     /**
      * For a day table created before {@code span_compact} existed: the boot adds a new column to today's table only,

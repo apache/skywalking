@@ -244,7 +244,7 @@ public class OTLPSpanRecord extends Record implements BanyanDBTrace {
      */
     public SpanWrapper getCompactSpanWrapper() {
         if (spanCompact != null && spanCompact.length > 0) {
-            return wrap(spanCompact);
+            return wrap(spanCompact).toBuilder().setCompact(true).build();
         }
         return wrap(dataBinary == null ? new byte[0] : dataBinary);
     }

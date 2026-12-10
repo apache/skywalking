@@ -586,7 +586,7 @@ public final class OTLPTraceAssembler {
             final String service = services == null || i >= services.size() ? "" : services.get(i);
             for (final ScopeSpans scopeSpans : resourceSpans.getScopeSpansList()) {
                 for (final Span span : scopeSpans.getSpansList()) {
-                    spans.add(new StoredSpan(resourceSpans.getResource(), scopeSpans.getScope(), span, service, "", ""));
+                    spans.add(new StoredSpan(resourceSpans.getResource(), scopeSpans.getScope(), span, service, "", "", false));
                 }
             }
         }
@@ -610,7 +610,7 @@ public final class OTLPTraceAssembler {
                 for (final Span span : scopeSpans.getSpansList()) {
                     spans.add(new StoredSpan(resourceSpans.getResource(), scopeSpans.getScope(), span,
                                              wrapper.getService(), wrapper.getServiceInstance(),
-                                             wrapper.getPeerService()));
+                                             wrapper.getPeerService(), wrapper.getCompact()));
                 }
             }
         }
@@ -665,6 +665,10 @@ public final class OTLPTraceAssembler {
          */
         private final String storedInstance;
         private final String storedPeer;
+        /**
+         * The span is a {@code span_compact} copy; false when it was read in full.
+         */
+        private final boolean compact;
 
         /**
          * The service name the receiver stored: the one the wrapper carries, which a service group may have
@@ -689,7 +693,7 @@ public final class OTLPTraceAssembler {
         }
 
         boolean matches(final OTLPSpanMatcher matcher) {
-            return matcher.matches(resource, scope, span, storedService, storedInstance, storedPeer);
+            return matcher.matches(resource, scope, span, storedService, storedInstance, storedPeer, compact);
         }
 
         /**

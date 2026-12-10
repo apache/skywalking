@@ -23,6 +23,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.otlp.OTLPSpanRecord;
 import org.apache.skywalking.oap.server.core.query.enumeration.Step;
@@ -39,12 +40,13 @@ import org.junit.jupiter.api.TestInstance;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link OTLPTraceQueryEsDAO#queryTraces} returns each span as its {@code span_compact}, empty for a span stored
- * without one, with the stored service, instance and peer service; {@code queryTraceById} still returns the
- * {@code data_binary}. A nested class of an IT names the server and the storage mode.
+ * {@link OTLPTraceQueryEsDAO#queryTraces} returns each span as its {@code span_compact}, with the stored service,
+ * instance and peer service, and a span without a copy as its {@code data_binary}; {@code queryTraceById} still
+ * returns the {@code data_binary}. A nested class of an IT names the server and the storage mode.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public abstract class OTLPSpanCompactEsDAOITBase {
@@ -89,7 +91,16 @@ public abstract class OTLPSpanCompactEsDAOITBase {
         assertEquals("checkout", compact.getService());
         assertEquals("checkout-1", compact.getServiceInstance());
         assertEquals("inventory", compact.getPeerService());
-        assertTrue(spans.get(WITHOUT_COMPACT).getSpan().isEmpty());
+        assertTrue(compact.getCompact());
+    }
+
+    @Test
+    public void readsTheWholeSpanOfASpanWithoutACopy() {
+        final SpanWrapper whole = search().get(WITHOUT_COMPACT);
+
+        assertEquals(WITHOUT_COMPACT, whole.getSpan().toStringUtf8());
+        assertEquals("checkout-1", whole.getServiceInstance());
+        assertFalse(whole.getCompact());
     }
 
     @Test
@@ -101,7 +112,8 @@ public abstract class OTLPSpanCompactEsDAOITBase {
     }
 
     /**
-     * @return each trace's one span, by trace id: of the two, only the span written with a compact copy is not empty
+     * @return each trace's one span, by trace id: a copy is the compact span, a span without one is its payload, the
+     * trace id
      */
     private Map<String, SpanWrapper> search() {
         final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
@@ -110,9 +122,9 @@ public abstract class OTLPSpanCompactEsDAOITBase {
         for (final List<SpanWrapper> trace : dao.queryTraces(condition)) {
             assertEquals(1, trace.size());
             final SpanWrapper span = trace.get(0);
-            spans.put(span.getSpan().isEmpty() ? WITHOUT_COMPACT : WITH_COMPACT, span);
+            spans.put(span.getCompact() ? WITH_COMPACT : span.getSpan().toStringUtf8(), span);
         }
-        assertEquals(2, spans.size());
+        assertEquals(Set.of(WITH_COMPACT, WITHOUT_COMPACT), spans.keySet());
         return spans;
     }
 

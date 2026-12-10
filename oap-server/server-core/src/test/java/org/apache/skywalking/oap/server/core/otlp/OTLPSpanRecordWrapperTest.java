@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OTLPSpanRecordWrapperTest {
 
@@ -54,6 +56,7 @@ class OTLPSpanRecordWrapperTest {
         record.setDataBinary(new byte[] {1, 2, 3});
 
         assertArrayEquals(new byte[] {4, 5}, record.getCompactSpanWrapper().getSpan().toByteArray());
+        assertTrue(record.getCompactSpanWrapper().getCompact());
     }
 
     /**
@@ -66,6 +69,7 @@ class OTLPSpanRecordWrapperTest {
         record.setDataBinary(new byte[] {1, 2, 3});
 
         assertArrayEquals(new byte[] {1, 2, 3}, record.getCompactSpanWrapper().getSpan().toByteArray());
+        assertFalse(record.getCompactSpanWrapper().getCompact());
     }
 
     @Test

@@ -234,7 +234,8 @@ public class BanyanDBOTLPTraceQueryDAO extends AbstractBanyanDBDAO implements IO
             for (final BanyandbModel.Tag tag : span.getTagsList()) {
                 switch (tag.getKey()) {
                     case OTLPSpanRecord.SPAN_COMPACT:
-                        wrapper.setSpan(tag.getValue().getBinaryData());
+                        wrapper.setSpan(tag.getValue().getBinaryData())
+                               .setCompact(!tag.getValue().getBinaryData().isEmpty());
                         break;
                     case OTLPSpanRecord.SERVICE_NAME:
                         wrapper.setService(tag.getValue().getStr().getValue());

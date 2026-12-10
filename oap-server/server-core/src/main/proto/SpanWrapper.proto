@@ -34,6 +34,9 @@ message SpanWrapper {
     // stored before these fields existed.
     string service_instance = 4;
     string peer_service = 5;
+    // OTLP only: the span is the stored span_compact copy, which kept only some attributes, so a missing attribute
+    // doesn't prove the span lacks it. False for a span read in full, data_binary.
+    bool compact = 6;
 }
 
 enum Source {

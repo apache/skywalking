@@ -23,6 +23,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.otlp.OTLPSpanRecord;
@@ -31,6 +32,7 @@ import org.apache.skywalking.oap.server.core.query.input.OTLPTraceQueryCondition
 import org.apache.skywalking.oap.server.core.source.DefaultScopeDefine;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
 import org.apache.skywalking.oap.server.core.storage.query.proto.SpanWrapper;
+import org.apache.skywalking.oap.server.storage.plugin.jdbc.common.TableHelper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -39,17 +41,25 @@ import org.testcontainers.containers.JdbcDatabaseContainer;
 
 import static org.apache.skywalking.oap.server.storage.plugin.jdbc.common.dao.JDBCQueryITSupport.MIDNIGHT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link JDBCOTLPTraceQueryDAO#queryTraces} returns each span as its {@code span_compact}, empty for a span stored
- * without one, with the stored service, instance and peer service; {@code queryTraceById} still returns the
- * {@code data_binary}. A subclass names the server.
+ * {@link JDBCOTLPTraceQueryDAO#queryTraces} returns each span as its {@code span_compact}, with the stored service,
+ * instance and peer service, and a span without a copy, stored as {@code ''} or SQL NULL, as its {@code data_binary};
+ * {@code queryTraceById} still returns the {@code data_binary}. A subclass names the server.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 abstract class JDBCOTLPSpanCompactQueryITBase {
     private static final String WITH_COMPACT = "4bf92f3577b34da6a3ce929d0e0e0c01";
-    private static final String WITHOUT_COMPACT = "4bf92f3577b34da6a3ce929d0e0e0c02";
+    /**
+     * Written without a copy, which {@code HashMapConverter.ToStorage} stores as {@code ''}.
+     */
+    private static final String EMPTY_COMPACT = "4bf92f3577b34da6a3ce929d0e0e0c02";
+    /**
+     * A copy set to SQL NULL after the write, as a row stored before the {@code span_compact} column was added.
+     */
+    private static final String NULL_COMPACT = "4bf92f3577b34da6a3ce929d0e0e0c03";
     private static final byte[] COMPACT = "compact span".getBytes(StandardCharsets.UTF_8);
     private static final long START = MIDNIGHT + 30_000L;
 
@@ -69,7 +79,10 @@ abstract class JDBCOTLPSpanCompactQueryITBase {
         final Model spans = support.install(
             OTLPSpanRecord.class, DefaultScopeDefine.OTLP_SPAN, OTLPSpanRecord.INDEX_NAME, DownSampling.Second);
         support.writeRecords(spans, new OTLPSpanRecord.Builder(), Arrays.asList(
-            span(WITH_COMPACT, COMPACT), span(WITHOUT_COMPACT, null)));
+            span(WITH_COMPACT, COMPACT), span(EMPTY_COMPACT, null), span(NULL_COMPACT, null)));
+        support.getClient().executeUpdate(
+            "update " + TableHelper.getTable(spans, TimeBucket.getRecordTimeBucket(START)) + " set "
+                + OTLPSpanRecord.SPAN_COMPACT + " = null where " + OTLPSpanRecord.TRACE_ID + " = ?", NULL_COMPACT);
         dao = new JDBCOTLPTraceQueryDAO(support.getClient(), support.getTableHelper());
     }
 
@@ -89,7 +102,19 @@ abstract class JDBCOTLPSpanCompactQueryITBase {
         assertEquals("checkout", compact.getService());
         assertEquals("checkout-1", compact.getServiceInstance());
         assertEquals("inventory", compact.getPeerService());
-        assertTrue(spans.get(WITHOUT_COMPACT).getSpan().isEmpty());
+        assertTrue(compact.getCompact());
+    }
+
+    @Test
+    public void readsTheWholeSpanOfASpanWithoutACopy() {
+        final Map<String, SpanWrapper> spans = search();
+
+        for (final String traceId : Arrays.asList(EMPTY_COMPACT, NULL_COMPACT)) {
+            final SpanWrapper whole = spans.get(traceId);
+            assertEquals(traceId, whole.getSpan().toStringUtf8());
+            assertEquals("checkout-1", whole.getServiceInstance());
+            assertFalse(whole.getCompact());
+        }
     }
 
     @Test
@@ -101,7 +126,8 @@ abstract class JDBCOTLPSpanCompactQueryITBase {
     }
 
     /**
-     * @return each trace's one span, by trace id: of the two, only the span written with a compact copy is not empty
+     * @return each trace's one span, by trace id: a copy is the compact span, a span without one is its payload, the
+     * trace id
      */
     private Map<String, SpanWrapper> search() {
         final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
@@ -110,9 +136,9 @@ abstract class JDBCOTLPSpanCompactQueryITBase {
         for (final List<SpanWrapper> trace : dao.queryTraces(condition)) {
             assertEquals(1, trace.size());
             final SpanWrapper span = trace.get(0);
-            spans.put(span.getSpan().isEmpty() ? WITHOUT_COMPACT : WITH_COMPACT, span);
+            spans.put(span.getCompact() ? WITH_COMPACT : span.getSpan().toStringUtf8(), span);
         }
-        assertEquals(2, spans.size());
+        assertEquals(Set.of(WITH_COMPACT, EMPTY_COMPACT, NULL_COMPACT), spans.keySet());
         return spans;
     }
 

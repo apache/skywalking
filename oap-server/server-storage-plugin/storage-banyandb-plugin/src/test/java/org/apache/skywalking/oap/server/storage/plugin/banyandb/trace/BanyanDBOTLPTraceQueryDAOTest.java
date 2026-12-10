@@ -52,6 +52,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -102,6 +103,7 @@ public class BanyanDBOTLPTraceQueryDAOTest {
 
         assertEquals("whole span", trace.get(0).getSpan().toStringUtf8());
         assertEquals("checkout", trace.get(0).getService());
+        assertFalse(trace.get(0).getCompact());
     }
 
     @Test
@@ -114,6 +116,7 @@ public class BanyanDBOTLPTraceQueryDAOTest {
             .build());
 
         assertEquals("copy", trace.get(0).getSpan().toStringUtf8());
+        assertTrue(trace.get(0).getCompact());
     }
 
     private static List<SpanWrapper> search(final BanyandbTrace.Span span) throws IOException {

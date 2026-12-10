@@ -80,6 +80,7 @@ class OTLPTraceQLSpanCompactTest {
                        .setService("checkout")
                        .setServiceInstance("checkout-1")
                        .setPeerService("inventory")
+                       .setCompact(true)
                        .build())));
         final ModuleManager moduleManager = mock(ModuleManager.class);
         final ModuleProviderHolder coreHolder = mock(ModuleProviderHolder.class);

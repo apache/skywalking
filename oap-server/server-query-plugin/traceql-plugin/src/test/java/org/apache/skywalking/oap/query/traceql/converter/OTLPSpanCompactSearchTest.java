@@ -86,6 +86,22 @@ class OTLPSpanCompactSearchTest {
         assertFalse(new OTLPSpanMatcher(condition, null).matches(COMPACT_RESOURCE, SCOPE, COMPACT_SPAN));
     }
 
+    /**
+     * A span stored without a copy is read in full, so a missing attribute proves the span lacks it, even with the
+     * kept keys given.
+     */
+    @Test
+    void shouldCheckEveryConditionOnASpanReadInFull() {
+        final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
+        condition.getTags().add(new Tag("span.user.id", "u-42"));
+        final OTLPSpanMatcher matcher = new OTLPSpanMatcher(condition, null, KEPT);
+
+        assertTrue(matcher.matches(COMPACT_RESOURCE, SCOPE, COMPACT_SPAN, "checkout", "", "", true));
+        assertFalse(matcher.matches(COMPACT_RESOURCE, SCOPE, COMPACT_SPAN, "checkout", "", "", false));
+        assertTrue(matcher.matches(COMPACT_RESOURCE, SCOPE, COMPACT_SPAN.toBuilder()
+            .addAttributes(string("user.id", "u-42")).build(), "checkout", "", "", false));
+    }
+
     @Test
     void shouldStillCheckAConditionOnAListedAttribute() {
         final OTLPTraceQueryCondition get = new OTLPTraceQueryCondition();
@@ -149,6 +165,7 @@ class OTLPSpanCompactSearchTest {
                                                                      .toByteString())
                                                .setSource(Source.OTLP)
                                                .setService("checkout")
+                                               .setCompact(true)
                                                .build();
 
         final SearchResponse response = OTLPTraceAssembler.toSearchResponseFromCompactSpans(
@@ -180,6 +197,7 @@ class OTLPSpanCompactSearchTest {
                                                .setService("checkout")
                                                .setServiceInstance("checkout-1")
                                                .setPeerService("inventory")
+                                               .setCompact(true)
                                                .build();
         // a span stored before span_compact existed
         final SpanWrapper empty = SpanWrapper.newBuilder().setSource(Source.OTLP).setService("frontend").build();
@@ -195,6 +213,34 @@ class OTLPSpanCompactSearchTest {
             .collect(Collectors.toMap(SearchResponse.Attribute::getKey, a -> a.getValue().getStringValue()));
         assertEquals("POST", attributes.get("http.request.method"));
         assertEquals("checkout", attributes.get("service.name"));
+    }
+
+    @Test
+    void shouldListACopyLackingADroppedKeyButNotASpanReadInFull() throws Exception {
+        final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
+        condition.getTags().add(new Tag("span.user.id", "u-42"));
+        final ByteString span = ResourceSpans.newBuilder()
+                                             .setResource(COMPACT_RESOURCE)
+                                             .addScopeSpans(ScopeSpans.newBuilder().setScope(SCOPE).addSpans(COMPACT_SPAN))
+                                             .build()
+                                             .toByteString();
+        final SpanWrapper copy = SpanWrapper.newBuilder()
+                                            .setSpan(span)
+                                            .setSource(Source.OTLP)
+                                            .setService("checkout")
+                                            .setCompact(true)
+                                            .build();
+        // a span stored before span_compact existed, read in full from data_binary
+        final SpanWrapper whole = SpanWrapper.newBuilder().setSpan(span).setSource(Source.OTLP).setService("frontend").build();
+
+        final SearchResponse response = OTLPTraceAssembler.toSearchResponseFromCompactSpans(
+            List.of(List.of(copy, whole)), new OTLPSpanMatcher(condition, null, KEPT), 0);
+
+        assertEquals(1, response.getTraces().size());
+        final List<SearchResponse.Span> spans = response.getTraces().get(0).getSpanSets().get(0).getSpans();
+        assertEquals(1, spans.size());
+        assertTrue(spans.get(0).getAttributes().stream().anyMatch(
+            a -> "service.name".equals(a.getKey()) && "checkout".equals(a.getValue().getStringValue())));
     }
 
     @Test

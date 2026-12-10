@@ -872,7 +872,8 @@ the copy only when it keeps or carries the key in both scopes. The kept keys are
 names now: after a key is added to either setting, a span stored before the change has a copy without it, so a
 condition on that key fails the span and leaves its trace out until those spans pass the record TTL. A span
 stored before `span_compact` existed has no compact copy. On Elasticsearch and JDBC the search reads its whole span
-in its place, so it is listed with every attribute and matched on all of them; Elasticsearch reads those whole spans
+in its place, so it is listed with every attribute and matched on all of them, a condition on a key the copy drops
+included; Elasticsearch reads those whole spans
 in a second request and JDBC reads them only for the rows without a copy, so neither reads `data_binary` once such
 spans are past the record TTL. On a BanyanDB older than API version 0.12, which returns every whole span with the
 search anyway, such a span is read the same way. On BanyanDB 0.12 or later it is not listed, as the search asks for no
