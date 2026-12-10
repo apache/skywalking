@@ -103,8 +103,8 @@ public class GraphQLQueryHandler {
         } else if (queryTimeoutMillis > 0) {
             ctx.setRequestTimeoutMillis(TimeoutMode.SET_FROM_START, queryTimeoutMillis);
         }
-        // A body that finished after the deadline would otherwise still run its query: the timeout fires on the
-        // event loop, and nothing stops a query already handed to the blocking executor.
+        // GraphqlService hands the query to the blocking executor without checking whether the request has timed
+        // out, so a body that finished after the deadline would still run its query.
         if (deadlinePassed(ctx)) {
             ctx.timeoutNow();
             return HttpResponse.ofFailure(RequestTimeoutException.get());

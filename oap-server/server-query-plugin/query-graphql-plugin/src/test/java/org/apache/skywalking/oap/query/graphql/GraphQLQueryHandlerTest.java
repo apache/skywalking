@@ -179,8 +179,8 @@ public class GraphQLQueryHandlerTest {
     }
 
     /**
-     * The handler runs once the whole body is in. When that is already past the deadline, the timeout is only
-     * scheduled on the event loop, so without a check the query could still reach the blocking executor and run.
+     * The handler runs once the whole body is in. When that is already past the deadline, GraphqlService would
+     * still hand the query to the blocking executor, which runs it whether or not the request has timed out.
      */
     @Test
     public void aRequestAlreadyPastItsDeadlineNeverRunsItsQuery() throws Exception {
