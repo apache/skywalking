@@ -78,6 +78,9 @@ public class DataTable implements StorageDataComplexObject<DataTable>, ToJson {
         return i >= 0 ? e.values[i] : null;
     }
 
+    /**
+     * A key the table doesn't hold yet costs a copy of the table, so load many keys with {@link #putAll} instead.
+     */
     public void put(String key, Long value) {
         Objects.requireNonNull(key, "DataTable key");
         final long v = value;
@@ -97,6 +100,9 @@ public class DataTable implements StorageDataComplexObject<DataTable>, ToJson {
     /**
      * Put many entries at once, sorting them once; a key given twice keeps its last value. Use it instead of a loop
      * of {@link #put(String, Long)} for tables that can hold thousands of keys.
+     *
+     * @throws NullPointerException     if a key is null; the table is left unchanged
+     * @throws IllegalArgumentException if the arrays differ in length; the table is left unchanged
      */
     public void putAll(String[] keys, long[] values) {
         if (keys.length != values.length) {
@@ -170,11 +176,10 @@ public class DataTable implements StorageDataComplexObject<DataTable>, ToJson {
     }
 
     /**
-     * @return a read-only view of the keys in key order. Each iterator walks the keys the table held when it was
-     * created.
+     * @return a read-only snapshot of the keys in key order, as the table held them when this was called
      */
     public Set<String> keys() {
-        return new KeyView();
+        return new KeyView(entries);
     }
 
     public boolean hasData() {
@@ -369,27 +374,25 @@ public class DataTable implements StorageDataComplexObject<DataTable>, ToJson {
     }
 
     /**
-     * Merge sorted entries into this table in one pass. A key both hold gets {@code op} of the two values; a key only
+     * Merge sorted entries into this table. A key both hold gets {@code op} of the two values; a key only
      * {@code in} holds is added, in key order, while this table has fewer than {@code maxDataSize} keys.
      */
     private void merge(Entries in, int maxDataSize, MergeOp op) {
         final Entries e = entries;
         int added = 0;
-        int i = 0;
-        int j = 0;
-        while (j < in.size) {
-            final int c = i < e.size ? e.keys[i].compareTo(in.keys[j]) : 1;
-            if (c < 0) {
-                i++;
-            } else if (c == 0) {
+        // A binary search per incoming key, from where the previous one landed: L1 merges a one-entry table per span
+        // or log line into a row's table, which must not cost a walk of the whole row.
+        int from = 0;
+        for (int j = 0; j < in.size; j++) {
+            final int i = Arrays.binarySearch(e.keys, from, e.size, in.keys[j]);
+            if (i >= 0) {
                 e.values[i] = op.apply(e.values[i], in.values[j]);
-                i++;
-                j++;
+                from = i + 1;
             } else {
+                from = -i - 1;
                 if (maxDataSize <= 0 || e.size + added < maxDataSize) {
                     added++;
                 }
-                j++;
             }
         }
         if (added == 0) {
@@ -400,8 +403,8 @@ public class DataTable implements StorageDataComplexObject<DataTable>, ToJson {
         final long[] values = new long[size];
         int toAdd = added;
         int k = 0;
-        i = 0;
-        j = 0;
+        int i = 0;
+        int j = 0;
         while (i < e.size || j < in.size) {
             final int c = i >= e.size ? 1 : j >= in.size ? -1 : e.keys[i].compareTo(in.keys[j]);
             if (c <= 0) {
@@ -514,10 +517,15 @@ public class DataTable implements StorageDataComplexObject<DataTable>, ToJson {
         }
     }
 
-    private final class KeyView extends AbstractSet<String> {
+    private static final class KeyView extends AbstractSet<String> {
+        private final Entries e;
+
+        private KeyView(Entries e) {
+            this.e = e;
+        }
+
         @Override
         public Iterator<String> iterator() {
-            final Entries e = entries;
             return new Iterator<String>() {
                 private int next;
 
@@ -538,12 +546,12 @@ public class DataTable implements StorageDataComplexObject<DataTable>, ToJson {
 
         @Override
         public int size() {
-            return entries.size;
+            return e.size;
         }
 
         @Override
         public boolean contains(Object o) {
-            return o instanceof String && hasKey((String) o);
+            return o instanceof String && e.indexOf((String) o) >= 0;
         }
     }
 }

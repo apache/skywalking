@@ -316,4 +316,58 @@ public class DataTableCompactTest {
         assertEquals(5L, table.get("{pod=new}"));
         expected.forEach((key, value) -> assertEquals(value, table.get(key)));
     }
+
+    @Test
+    public void anInsertWithRoomToSpareLeavesAHeldSnapshotAsItWas() {
+        final DataTable table = new DataTable(8);
+        table.put("a", 1L);
+        table.put("c", 3L);
+        final Set<String> keys = table.keys();
+        final Iterator<String> walk = keys.iterator();
+
+        table.put("b", 2L);
+
+        final List<String> walked = new ArrayList<>();
+        walk.forEachRemaining(walked::add);
+        assertEquals(List.of("a", "c"), walked);
+        assertEquals(List.of("a", "c"), new ArrayList<>(keys));
+        assertEquals(2, keys.size());
+        assertFalse(keys.contains("b"));
+        assertEquals("a,1|b,2|c,3", table.toStorageData());
+    }
+
+    @Test
+    public void aKeyGivenTwiceInARowKeepsItsLastValue() {
+        assertEquals("a,2", new DataTable("a,1|a,2").toStorageData());
+        assertEquals("a,2|b,3", new DataTable("a,1|a,2|b,3").toStorageData());
+
+        final DataTable table = new DataTable();
+        table.putAll(new String[] {"a", "a", "b"}, new long[] {1, 2, 3});
+        assertEquals("a,2|b,3", table.toStorageData());
+    }
+
+    @Test
+    public void mergingOneKeyIntoALargeTableUpdatesOrAddsJustThatKey() {
+        final String[] keys = new String[5_000];
+        final long[] values = new long[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            keys[i] = String.format("{route=r%05d}", i * 2);
+            values[i] = i;
+        }
+        final DataTable table = new DataTable();
+        table.putAll(keys, values);
+
+        final DataTable existing = new DataTable();
+        existing.put("{route=r04000}", 10L);
+        table.append(existing);
+        table.setMaxValue(existing);
+        assertEquals(2_000L + 10L, table.get("{route=r04000}"));
+
+        final DataTable added = new DataTable();
+        added.put("{route=r04001}", 7L);
+        table.setMinValue(added);
+        assertEquals(5_001, table.size());
+        assertEquals(7L, table.get("{route=r04001}"));
+        assertEquals(2_001L, table.get("{route=r04002}"));
+    }
 }
