@@ -54,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -176,11 +177,14 @@ public class GraphQLQueryHandlerTest {
     public void aBodyThatNeverFinishesTimesOutUnderTheServersTimeout() throws Exception {
         startServer(SHORT_TIMEOUT_MILLIS, SLOW_QUERY_MILLIS * 4);
         final HttpRequestWriter request = streamingQuery();
+        final long start = System.nanoTime();
         final CompletableFuture<AggregatedHttpResponse> response = client().execute(request).aggregate();
 
         try {
             request.write(HttpData.ofUtf8("{\"query\":"));
             assertEquals(HttpStatus.REQUEST_TIMEOUT, response.get(10, TimeUnit.SECONDS).status());
+            final long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            assertTrue(elapsedMillis < SLOW_QUERY_MILLIS * 2, "timed out after " + elapsedMillis + " ms");
         } finally {
             request.abort();
         }

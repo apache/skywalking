@@ -93,8 +93,8 @@ public class GraphQLQueryHandler {
     public HttpResponse graphql(
         final ServiceRequestContext ctx,
         final AggregatedHttpRequest req) throws Exception {
-        // The body is received under the server's request timeout. The query then gets queryTimeout, counted
-        // from the start of the request as the server's timeout is.
+        // The body is received under the server's request timeout. Then a positive queryTimeout replaces it,
+        // counted from the start of the request as the server's timeout is; 0 removes it; a negative value keeps it.
         if (queryTimeoutMillis == 0) {
             ctx.clearRequestTimeout();
         } else if (queryTimeoutMillis > 0) {
