@@ -46,4 +46,30 @@ class OTLPSpanRecordWrapperTest {
 
         assertEquals("", record.getSpanWrapper().getService());
     }
+
+    @Test
+    void theCompactWrapperCarriesTheCopy() {
+        final OTLPSpanRecord record = new OTLPSpanRecord();
+        record.setSpanCompact(new byte[] {4, 5});
+        record.setDataBinary(new byte[] {1, 2, 3});
+
+        assertArrayEquals(new byte[] {4, 5}, record.getCompactSpanWrapper().getSpan().toByteArray());
+    }
+
+    /**
+     * A span stored before span_compact existed: the whole span the DAO read stands in for the copy.
+     */
+    @Test
+    void theCompactWrapperFallsBackToTheWholeSpan() {
+        final OTLPSpanRecord record = new OTLPSpanRecord();
+        record.setSpanCompact(new byte[0]);
+        record.setDataBinary(new byte[] {1, 2, 3});
+
+        assertArrayEquals(new byte[] {1, 2, 3}, record.getCompactSpanWrapper().getSpan().toByteArray());
+    }
+
+    @Test
+    void theCompactWrapperIsEmptyWithNeitherSpan() {
+        assertEquals(0, new OTLPSpanRecord().getCompactSpanWrapper().getSpan().size());
+    }
 }

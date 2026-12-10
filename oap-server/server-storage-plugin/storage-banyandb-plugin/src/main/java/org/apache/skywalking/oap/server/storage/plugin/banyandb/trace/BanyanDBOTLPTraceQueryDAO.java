@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import javax.annotation.Nullable;
+import org.apache.skywalking.banyandb.model.v1.BanyandbModel;
 import org.apache.skywalking.banyandb.trace.v1.BanyandbTrace;
 import org.apache.skywalking.library.banyandb.v1.client.DataPoint;
 import org.apache.skywalking.library.banyandb.v1.client.MeasureQueryResponse;
@@ -39,6 +40,7 @@ import org.apache.skywalking.oap.server.core.query.input.Duration;
 import org.apache.skywalking.oap.server.core.query.input.OTLPTraceQueryCondition;
 import org.apache.skywalking.oap.server.core.query.type.QueryOrder;
 import org.apache.skywalking.oap.server.core.storage.query.IOTLPTraceQueryDAO;
+import org.apache.skywalking.oap.server.core.storage.query.proto.Source;
 import org.apache.skywalking.oap.server.core.storage.query.proto.SpanWrapper;
 import org.apache.skywalking.oap.server.library.util.CollectionUtils;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
@@ -53,6 +55,14 @@ import org.apache.skywalking.oap.server.storage.plugin.banyandb.stream.Condition
  * grouped, and the three name catalogs through their index-mode measures.
  */
 public class BanyanDBOTLPTraceQueryDAO extends AbstractBanyanDBDAO implements IOTLPTraceQueryDAO {
+    /**
+     * Every field of a compact span's {@link SpanWrapper}, so the search builds it from tags alone and never needs
+     * the payload, the whole span.
+     */
+    private static final List<String> COMPACT_TAGS = List.of(
+        OTLPSpanRecord.SPAN_COMPACT, OTLPSpanRecord.SERVICE_NAME, OTLPSpanRecord.SERVICE_INSTANCE,
+        OTLPSpanRecord.PEER_SERVICE);
+
     private static final int QUERY_MAX_SIZE = Integer.MAX_VALUE;
     private static final Set<String> SERVICE_TRAFFIC_TAGS = ImmutableSet.of(
         OTLPServiceTraffic.SERVICE_NAME, OTLPServiceTraffic.LAYER);
@@ -199,13 +209,52 @@ public class BanyanDBOTLPTraceQueryDAO extends AbstractBanyanDBDAO implements IO
         }
         where.limit(condition.getLimit());
 
+        // The search reads only the projected tags, so it asks for no span payload, data_binary. A server older
+        // than API version 0.12 still returns it with every span; the compact read then saves only its decoding.
         final TraceQueryResponse resp = queryTraceDebuggable(
-            isColdStage, OTLPSpanRecord.INDEX_NAME, getTimestampRange(duration), where);
+            isColdStage, OTLPSpanRecord.INDEX_NAME, getTimestampRange(duration), where, COMPACT_TAGS, true);
         final List<List<SpanWrapper>> traces = new ArrayList<>(resp.getTraces().size());
         for (final var trace : resp.getTraces()) {
-            traces.add(unwrap(trace.getSpansList()));
+            traces.add(unwrapCompact(trace.getSpansList()));
         }
         return traces;
+    }
+
+    /**
+     * Each span's {@link SpanWrapper} built from its {@link #COMPACT_TAGS}, as {@link OTLPSpanRecord#getSpanWrapper}
+     * builds the payload, with the {@code span_compact} copy as the span. A span stored before the tag existed has
+     * none: a server older than API version 0.12 returned its payload anyway, as {@code EXCLUDE_SPAN} is not sent to
+     * it, so the whole span stands in, see {@link OTLPSpanRecord#getCompactSpanWrapper}; a newer server returned no
+     * payload, and the span is empty.
+     */
+    private static List<SpanWrapper> unwrapCompact(final List<BanyandbTrace.Span> spans) throws IOException {
+        final List<SpanWrapper> trace = new ArrayList<>(spans.size());
+        for (final var span : spans) {
+            final SpanWrapper.Builder wrapper = SpanWrapper.newBuilder().setSource(Source.OTLP);
+            for (final BanyandbModel.Tag tag : span.getTagsList()) {
+                switch (tag.getKey()) {
+                    case OTLPSpanRecord.SPAN_COMPACT:
+                        wrapper.setSpan(tag.getValue().getBinaryData());
+                        break;
+                    case OTLPSpanRecord.SERVICE_NAME:
+                        wrapper.setService(tag.getValue().getStr().getValue());
+                        break;
+                    case OTLPSpanRecord.SERVICE_INSTANCE:
+                        wrapper.setServiceInstance(tag.getValue().getStr().getValue());
+                        break;
+                    case OTLPSpanRecord.PEER_SERVICE:
+                        wrapper.setPeerService(tag.getValue().getStr().getValue());
+                        break;
+                    default:
+                        break;
+                }
+            }
+            if (wrapper.getSpan().isEmpty() && !span.getSpan().isEmpty()) {
+                wrapper.setSpan(SpanWrapper.parseFrom(span.getSpan()).getSpan());
+            }
+            trace.add(wrapper.build());
+        }
+        return trace;
     }
 
     private static List<SpanWrapper> unwrap(final List<BanyandbTrace.Span> spans) throws IOException {

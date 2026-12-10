@@ -18,24 +18,133 @@
 
 package org.apache.skywalking.oap.server.storage.plugin.banyandb.trace;
 
+import com.google.protobuf.ByteString;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import org.apache.skywalking.banyandb.model.v1.BanyandbModel;
+import org.apache.skywalking.banyandb.trace.v1.BanyandbTrace;
+import org.apache.skywalking.library.banyandb.v1.client.BanyanDBAPIVersion;
 import org.apache.skywalking.library.banyandb.v1.client.MeasureQueryResponse;
 import org.apache.skywalking.library.banyandb.v1.client.TimestampRange;
+import org.apache.skywalking.library.banyandb.v1.client.TraceQueryResponse;
+import org.apache.skywalking.library.banyandb.v1.client.metadata.Serializable;
+import org.apache.skywalking.oap.server.core.analysis.DownSampling;
+import org.apache.skywalking.oap.server.core.otlp.OTLPSpanRecord;
+import org.apache.skywalking.oap.server.core.query.input.OTLPTraceQueryCondition;
+import org.apache.skywalking.oap.server.core.source.DefaultScopeDefine;
+import org.apache.skywalking.oap.server.core.storage.annotation.Storage;
+import org.apache.skywalking.oap.server.core.storage.model.Model;
+import org.apache.skywalking.oap.server.core.storage.model.StorageManipulationOpt;
+import org.apache.skywalking.oap.server.core.storage.model.StorageModels;
+import org.apache.skywalking.oap.server.core.storage.query.proto.SpanWrapper;
+import org.apache.skywalking.oap.server.library.module.ModuleDefine;
+import org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBConfigLoader;
 import org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageClient;
+import org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageProvider;
 import org.apache.skywalking.oap.server.storage.plugin.banyandb.MetadataRegistry;
 import org.apache.skywalking.oap.server.storage.plugin.banyandb.stream.Conditions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 public class BanyanDBOTLPTraceQueryDAOTest {
+    @BeforeAll
+    static void registerTheSpanModel() throws Exception {
+        final BanyanDBStorageProvider provider = mock(BanyanDBStorageProvider.class);
+        when(provider.getModule()).thenReturn(mock(ModuleDefine.class));
+        try (MockedStatic<DefaultScopeDefine> ignored = mockStatic(DefaultScopeDefine.class)) {
+            final Model model = new StorageModels().add(
+                OTLPSpanRecord.class, DefaultScopeDefine.OTLP_SPAN,
+                new Storage(OTLPSpanRecord.INDEX_NAME, false, DownSampling.Second), StorageManipulationOpt.runtimeApply());
+            MetadataRegistry.INSTANCE.registerTraceModel(model, new BanyanDBConfigLoader(provider).loadConfig());
+        }
+    }
+
+    @Test
+    public void shouldSearchWithoutTheSpanPayloadOnAServerThatParsesExcludeSpan() throws IOException {
+        assertTrue(searchQl(true).endsWith(" ORDER BY start_time DESC WITH EXCLUDE_SPAN LIMIT ?"), searchQl(true));
+    }
+
+    /**
+     * A server older than API version 0.12 fails a query carrying {@code EXCLUDE_SPAN}, so it gets the old query.
+     */
+    @Test
+    public void shouldSearchWithTheSpanPayloadOnAnOlderServer() throws IOException {
+        assertTrue(searchQl(false).endsWith(" ORDER BY start_time DESC LIMIT ?"), searchQl(false));
+    }
+
+    /**
+     * A span stored before span_compact existed, read from a server older than API version 0.12, which returned its
+     * payload: the whole span stands in for the copy, beside the stored service the tags carry.
+     */
+    @Test
+    public void shouldUseThePayloadOfASpanWithoutACopyFromAnOlderServer() throws IOException {
+        final SpanWrapper payload = SpanWrapper.newBuilder().setSpan(ByteString.copyFromUtf8("whole span")).build();
+        final List<SpanWrapper> trace = search(BanyandbTrace.Span.newBuilder()
+            .setSpan(payload.toByteString())
+            .addTags(BanyandbModel.Tag.newBuilder().setKey(OTLPSpanRecord.SERVICE_NAME).setValue(
+                BanyandbModel.TagValue.newBuilder().setStr(BanyandbModel.Str.newBuilder().setValue("checkout"))))
+            .build());
+
+        assertEquals("whole span", trace.get(0).getSpan().toStringUtf8());
+        assertEquals("checkout", trace.get(0).getService());
+    }
+
+    @Test
+    public void shouldPreferTheCopyToThePayload() throws IOException {
+        final SpanWrapper payload = SpanWrapper.newBuilder().setSpan(ByteString.copyFromUtf8("whole span")).build();
+        final List<SpanWrapper> trace = search(BanyandbTrace.Span.newBuilder()
+            .setSpan(payload.toByteString())
+            .addTags(BanyandbModel.Tag.newBuilder().setKey(OTLPSpanRecord.SPAN_COMPACT).setValue(
+                BanyandbModel.TagValue.newBuilder().setBinaryData(ByteString.copyFromUtf8("copy"))))
+            .build());
+
+        assertEquals("copy", trace.get(0).getSpan().toStringUtf8());
+    }
+
+    private static List<SpanWrapper> search(final BanyandbTrace.Span span) throws IOException {
+        final BanyanDBStorageClient client = mock(BanyanDBStorageClient.class);
+        final TraceQueryResponse response = mock(TraceQueryResponse.class);
+        when(response.getTraces()).thenReturn(List.of(BanyandbTrace.Trace.newBuilder().addSpans(span).build()));
+        when(client.queryTrace(anyString(), any(Serializable[].class))).thenReturn(response);
+        final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
+        condition.setTraceId("trace-1");
+
+        final List<List<SpanWrapper>> traces = new BanyanDBOTLPTraceQueryDAO(client).queryTraces(condition);
+        assertEquals(1, traces.size());
+        return traces.get(0);
+    }
+
+    private static String searchQl(final boolean serverParsesExcludeSpan) throws IOException {
+        final BanyanDBStorageClient client = mock(BanyanDBStorageClient.class);
+        when(client.isServerCompatibleWith(BanyanDBAPIVersion.V0_12)).thenReturn(serverParsesExcludeSpan);
+        final TraceQueryResponse response = mock(TraceQueryResponse.class);
+        when(response.getTraces()).thenReturn(Collections.emptyList());
+        when(client.queryTrace(anyString(), any(Serializable[].class))).thenReturn(response);
+        final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
+        condition.setTraceId("trace-1");
+
+        new BanyanDBOTLPTraceQueryDAO(client).queryTraces(condition);
+
+        final ArgumentCaptor<String> ql = ArgumentCaptor.forClass(String.class);
+        verify(client).queryTrace(ql.capture(), any(Serializable[].class));
+        return ql.getValue();
+    }
+
     /**
      * The catalog rows keep the minute their name was first seen, so a bounded read would hide every name older
      * than the window; every catalog must be read over all time.

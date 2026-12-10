@@ -66,6 +66,7 @@ receiver-otel:
     enabledHandlers: otlp-traces
     otlpTraceStorage: otlp
     otlpTraceSearchableTags: resource.deployment.environment.name,resource.deployment.environment,resource.service.namespace,resource.service.version,resource.k8s.namespace.name,resource.k8s.cluster.name,span.http.request.method,span.http.response.status_code,span.url.path,span.rpc.method,span.rpc.grpc.status_code,span.db.system.name,span.db.namespace,span.messaging.system,span.messaging.destination.name,span.peer.service
+    otlpTracesListResultTags: span.http.request.method,span.http.response.status_code
     otlpTraceSampleRate: 10000
     otlpTraceMaxSpansPerSecond: 0
 
@@ -74,7 +75,6 @@ traceQL:
   default:
     enableDatasourceOTLP: true
     restContextPathOTLP: /otlp
-    otlpTracesListResultTags: http.request.method,http.response.status_code
 ```
 
 The Zipkin receiver and query modules are not needed in this mode.
@@ -83,6 +83,7 @@ The Zipkin receiver and query modules are not needed in this mode.
 |------------------------------|--------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `otlpTraceStorage`           | `SW_OTEL_TRACE_STORAGE`              | `otlp`, the default, stores the native span. `zipkin` converts to Zipkin v2 as earlier releases did. Any other value fails the boot.                                               |
 | `otlpTraceSearchableTags`    | `SW_OTEL_TRACE_SEARCHABLE_TAG_KEYS`  | Attribute keys offered by tag autocomplete (`/api/v2/search/tags`), each written with its TraceQL scope, `resource.<key>` or `span.<key>`, and listed under that scope; an entry without a scope fails the boot. List low-cardinality attributes only: every distinct value is stored once per day. Every resource and span attribute is indexed for equality search regardless of this list.                        |
+| `otlpTracesListResultTags`   | `SW_TRACEQL_OTLP_TRACES_LIST_RESULT_TAGS` | Attribute keys that the compact copy of each stored span keeps besides the `otlpTraceSearchableTags` ones, each written with its TraceQL scope, `resource.<key>` or `span.<key>`; an entry without a scope fails the boot. Besides `data_binary`, the span exactly as received, `otlp_span` stores `span_compact`: the same single-span `ResourceSpans` with only the resource and span attributes this list or `otlpTraceSearchableTags` names, and without the span's events and links and its scope's attributes. The TraceQL trace list reads this copy and shows every attribute it kept, so it shows the `otlpTraceSearchableTags` attributes too, not only the ones listed here. |
 | `otlpTraceSampleRate`        | `SW_OTEL_TRACE_SAMPLE_RATE`          | Head sampling by trace id, precision 1/10000. `10000` keeps every trace.                                                                                                              |
 | `otlpTraceMaxSpansPerSecond` | `SW_OTEL_TRACE_MAX_SPANS_PER_SECOND` | Spans per second accepted before the receiver drops the rest. `0` means no limit. Dropped spans are counted in `spans_dropped_count` with `reason=rate_limited`, see [Self-observability](#self-observability). |
 
@@ -152,6 +153,14 @@ module's naming rules first, the length limits and the endpoint grouping rules S
 services and endpoints, so a TraceQL `name` matches the grouped name while the stored span keeps the original. Every resource attribute is indexed as a
 `resource.<key>=<value>` tag and every span attribute as a `span.<key>=<value>` tag, so a scoped TraceQL attribute
 matches its own scope only and an unscoped `.<key>` matches either.
+
+Beside the whole span, each span is stored a second time as `span_compact`: the same message with only the resource and
+span attributes `otlpTracesListResultTags` or `otlpTraceSearchableTags` names, plus the resource's `service.layer`
+that the receiver sets, and without the span's events and links and its scope's attributes. The TraceQL search reads this copy to build its trace list, see
+[TraceQL Service](../../api/traceql-service.md#search-results), and so do the tag name and value lookups narrowed by a
+`q` filter, see [Tag Names and Values](../../api/traceql-service.md#tag-names-and-values). The searchable keys are kept
+so that a filtered lookup offers the keys the unfiltered one offers from autocomplete; as a result the trace list
+shows them too. Opening a trace reads the whole span.
 
 The BanyanDB storage keeps the spans in the `otlpTrace` group, see [BanyanDB TTL](../../banyandb/ttl.md)
 for its default retention and [BanyanDB storage](./storages/banyandb.md) for the group settings.

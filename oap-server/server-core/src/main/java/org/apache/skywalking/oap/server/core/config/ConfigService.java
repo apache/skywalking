@@ -42,6 +42,7 @@ public class ConfigService implements Service {
     private final int recordDataTTL;
     private final int persistentPeriod;
     private final Set<String> searchableLogsTagKeys = ConcurrentHashMap.newKeySet();
+    private final Set<String> otlpSpanCompactTagKeys = ConcurrentHashMap.newKeySet();
 
     public ConfigService(CoreModuleConfig moduleConfig, ModuleProvider provider) {
         this.gRPCHost = moduleConfig.getGRPCHost();
@@ -95,5 +96,26 @@ public class ConfigService implements Service {
      */
     public void addSearchableLogsTagKeys(final Collection<String> keys) {
         searchableLogsTagKeys.addAll(keys);
+    }
+
+    /**
+     * The scoped attribute keys, {@code resource.<key>} or {@code span.<key>}, the {@code span_compact} copy of a
+     * natively stored OTLP span keeps, as {@code receiver-otel} registered them through
+     * {@link #addOtlpSpanCompactTagKeys}. A key outside them may have been dropped from a copy; empty on an OAP whose
+     * {@code receiver-otel} stores no OTLP span.
+     *
+     * @return a live, read-only view
+     */
+    public Set<String> getOtlpSpanCompactTagKeys() {
+        return Collections.unmodifiableSet(otlpSpanCompactTagKeys);
+    }
+
+    /**
+     * Register the scoped attribute keys the {@code span_compact} copies this OAP writes keep.
+     *
+     * @param keys {@code receiver-otel}'s {@code otlpTracesListResultTags} plus {@code otlpTraceSearchableTags}
+     */
+    public void addOtlpSpanCompactTagKeys(final Collection<String> keys) {
+        otlpSpanCompactTagKeys.addAll(keys);
     }
 }

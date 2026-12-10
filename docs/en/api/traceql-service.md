@@ -850,11 +850,34 @@ and are rejected with 400 rather than ignored.
 As on every datasource, a span set holds only the spans that matched, capped at `spss`, and `serviceStats` counts the
 spans and errors per service. Every returned trace has at least one matching span: when the storage matched a trace
 but no single span of it satisfies every condition of the query, the trace is left out rather than listed with spans
-the query excluded. The listed attributes are `service.name`, `span.kind` and the keys configured by
-`otlpTracesListResultTags`. A key keeps its OTLP type only when every listed span of the whole response carries it
+the query excluded. The listed attributes are `service.name`, `span.kind`, `status` and
+every attribute of the span's compact copy, listed without its scope, the span's value winning when the resource
+carries the same key. A key keeps its OTLP type only when every listed span of the whole response carries it
 with the same type; a key that a span lacks, or that mixes types across spans, is rendered as a string on every span,
 because Grafana types the column from the first span and rejects a value of another type on the next, and its spans
 table is one column set over every trace.
+
+The search reads each span's compact copy, `span_compact`, not the whole span: the copy `receiver-otel` stores with
+only the resource and span attributes its `otlpTracesListResultTags` or `otlpTraceSearchableTags` names, plus the
+resource's `service.layer` (see
+[OTLP trace](../setup/backend/otlp-trace.md)), so those two settings decide the listed attributes; this datasource has
+no list of its own. The list therefore shows the searchable attributes too, not only `otlpTracesListResultTags`: the
+copy keeps them for the filtered tag lookups, see [Tag Names and Values](#tag-names-and-values). Several things
+follow from reading the copy. A condition on a key the copy keeps is checked on it: a span whose copy lacks the key
+lacks it in full, so `{ span.http.request.method = "GET" }` lists the trace's GET spans and not its database spans. A
+condition on a key the copy drops, such as `{ span.user.id = "u-42" }`, selects the traces through the storage, which
+indexes every attribute and matched it on the whole span, but a span set may then also list the trace's other spans
+that satisfy the remaining conditions, since the copy cannot show that attribute. An unscoped condition is checked on
+the copy only when it keeps or carries the key in both scopes. The kept keys are the ones this OAP's `receiver-otel`
+names now: after a key is added to either setting, a span stored before the change has a copy without it, so a
+condition on that key fails the span and leaves its trace out until those spans pass the record TTL. A span
+stored before `span_compact` existed has no compact copy. On Elasticsearch and JDBC the search reads its whole span
+in its place, so it is listed with every attribute and matched on all of them; Elasticsearch reads those whole spans
+in a second request and JDBC reads them only for the rows without a copy, so neither reads `data_binary` once such
+spans are past the record TTL. On a BanyanDB older than API version 0.12, which returns every whole span with the
+search anyway, such a span is read the same way. On BanyanDB 0.12 or later it is not listed, as the search asks for no
+whole spans there: a trace made only of such spans is left out of the results. Opening any trace by its id still
+returns every span in full.
 
 ### Tag Names and Values
 `/api/v2/search/tags` returns `service.name`, `service.instance.id` and `remote.service` under the `resource` scope,
@@ -880,8 +903,12 @@ answered from the sample below. Without a layer condition every service is liste
 `q` narrower than a service name, for
 instance `{ resource.service.name = "frontend" && kind = client }`, switches both endpoints to a sample: the newest 50
 matching traces are read and the names or values are taken from the spans in them that match the filter, which is
-how Grafana's dependent dropdowns narrow down. Every attribute is indexed, so every key such a sample offers is
-filterable. `status` and `kind` are exempt: their dropdowns always list the full enum, so `error` stays selectable
+how Grafana's dependent dropdowns narrow down. The sample reads the same compact copies as the search, so it offers
+the attributes `receiver-otel` keeps in them, `otlpTraceSearchableTags` and `otlpTracesListResultTags`, plus the stored
+`service.name` and `service.instance.id`: the keys the unfiltered list offers, narrowed to the matching spans. An
+attribute outside both settings is still a search filter but is not offered, and its value list is empty; a condition
+on such an attribute is matched by the storage, so the sample may also take names and values from other spans of the
+matched traces. Every attribute is indexed, so every key such a sample offers is filterable. `status` and `kind` are exempt: their dropdowns always list the full enum, so `error` stays selectable
 when the newest traces happen to have none.
 
 ### Trace by ID
@@ -920,7 +947,6 @@ each trace) are always included regardless of this setting.
 |----------------------------------|--------------------------------------------------|--------------------------------------------------------------------------------------|
 | `zipkinTracesListResultTags`     | `SW_TRACEQL_ZIPKIN_TRACES_LIST_RESULT_TAGS`      | `http.method,error`                                                                  |
 | `skywalkingTracesListResultTags` | `SW_TRACEQL_SKYWALKING_TRACES_LIST_RESULT_TAGS`  | `http.method,http.status_code,rpc.status_code,db.type,db.instance,mq.queue,mq.topic,mq.broker` |
-| `otlpTracesListResultTags`       | `SW_TRACEQL_OTLP_TRACES_LIST_RESULT_TAGS`        | `http.request.method,http.response.status_code`                                      |
 
 ### Other Settings
 
@@ -950,7 +976,6 @@ traceQL:
     lookback: ${SW_TRACEQL_LOOKBACK:86400000}
     zipkinTracesListResultTags: ${SW_TRACEQL_ZIPKIN_TRACES_LIST_RESULT_TAGS:http.method,error}
     skywalkingTracesListResultTags: ${SW_TRACEQL_SKYWALKING_TRACES_LIST_RESULT_TAGS:http.method,http.status_code,rpc.status_code,db.type,db.instance,mq.queue,mq.topic,mq.broker}
-    otlpTracesListResultTags: ${SW_TRACEQL_OTLP_TRACES_LIST_RESULT_TAGS:http.request.method,http.response.status_code}
 ```
 
 ## Integration with Grafana

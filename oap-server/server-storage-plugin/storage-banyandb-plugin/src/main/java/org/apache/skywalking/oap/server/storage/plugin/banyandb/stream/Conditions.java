@@ -39,7 +39,7 @@ public final class Conditions {
     /**
      * Offset in {@link #ql} where the {@code LIMIT}/{@code OFFSET} tail begins, or {@code -1} if there is none.
      * Recorded when the first of {@code limit()}/{@code offset()} is appended so {@link #buildQl(boolean)} can
-     * position {@code WITH QUERY_TRACE} ahead of pagination without scanning the generated text.
+     * position the {@code WITH} clause ahead of pagination without scanning the generated text.
      */
     private int paginationStart = -1;
     /**
@@ -238,11 +238,30 @@ public final class Conditions {
      * @return the QL body, with the trace marker inserted ahead of pagination when requested
      */
     public String buildQl(boolean withQueryTrace) {
-        if (!withQueryTrace) {
+        return buildQl(withQueryTrace, false);
+    }
+
+    /**
+     * {@link #buildQl(boolean)} that can also put {@code EXCLUDE_SPAN} in the {@code WITH} clause, which only a trace
+     * query on a BanyanDB of API version 0.12 or later accepts.
+     *
+     * @param withQueryTrace whether to inject {@code WITH QUERY_TRACE}
+     * @param excludeSpan    whether to inject {@code EXCLUDE_SPAN}, so the server returns no span bytes
+     * @return the QL body, with the {@code WITH} clause inserted ahead of pagination when either option is set
+     */
+    public String buildQl(boolean withQueryTrace, boolean excludeSpan) {
+        if (!withQueryTrace && !excludeSpan) {
             return ql.toString();
         }
+        final StringBuilder with = new StringBuilder(" WITH ");
+        if (withQueryTrace) {
+            with.append("QUERY_TRACE");
+        }
+        if (excludeSpan) {
+            with.append(withQueryTrace ? ", " : "").append("EXCLUDE_SPAN");
+        }
         final int pos = paginationStart < 0 ? ql.length() : paginationStart;
-        return ql.substring(0, pos) + " WITH QUERY_TRACE" + ql.substring(pos);
+        return ql.substring(0, pos) + with + ql.substring(pos);
     }
 
     /**

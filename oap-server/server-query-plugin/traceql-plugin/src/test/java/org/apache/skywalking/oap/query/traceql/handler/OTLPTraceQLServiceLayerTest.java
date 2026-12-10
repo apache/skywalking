@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Optional;
 import org.apache.skywalking.oap.query.traceql.TraceQLConfig;
 import org.apache.skywalking.oap.server.core.CoreModule;
+import org.apache.skywalking.oap.server.core.config.ConfigService;
 import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.otlp.OTLPServiceTraffic;
 import org.apache.skywalking.oap.server.core.query.TagAutoCompleteQueryService;
@@ -68,6 +69,7 @@ public class OTLPTraceQLServiceLayerTest {
         when(moduleManager.find(CoreModule.NAME)).thenReturn(coreHolder);
         when(coreHolder.provider()).thenReturn(coreServices);
         when(coreServices.getService(NamingControl.class)).thenReturn(mock(NamingControl.class));
+        when(coreServices.getService(ConfigService.class)).thenReturn(mock(ConfigService.class));
         when(coreServices.getService(TagAutoCompleteQueryService.class)).thenReturn(mock(TagAutoCompleteQueryService.class));
         final ModuleProviderHolder storageHolder = mock(ModuleProviderHolder.class);
         final ModuleServiceHolder storageServices = mock(ModuleServiceHolder.class);

@@ -94,6 +94,7 @@ public class OTLPSpanRecord extends Record implements BanyanDBTrace {
     public static final String RESOURCE_TAG_PREFIX = "resource.";
     public static final String SPAN_TAG_PREFIX = "span.";
     public static final String DATA_BINARY = "data_binary";
+    public static final String SPAN_COMPACT = "span_compact";
     /**
      * Resource attribute keys {@link #SERVICE_NAME} is resolved from, first present wins. The receiver fills the
      * column with it and the TraceQL datasource re-resolves it the same way when it matches spans in memory.
@@ -144,6 +145,7 @@ public class OTLPSpanRecord extends Record implements BanyanDBTrace {
     @Setter
     @Getter
     @Column(name = PARENT_SPAN_ID, storageOnly = true)
+    @BanyanDB.Trace.InSpanPayloadOnly
     private String parentSpanId;
     @Setter
     @Getter
@@ -211,8 +213,19 @@ public class OTLPSpanRecord extends Record implements BanyanDBTrace {
      */
     @Setter
     @Getter
+    @BanyanDB.Trace.DataBinary
     @Column(name = DATA_BINARY, storageOnly = true)
     private byte[] dataBinary;
+    /**
+     * {@link #dataBinary} reduced to the attributes the TraceQL search and its filtered tag lookups read: the
+     * resource and span keep only the keys {@code receiver-otel} names in {@code otlpTracesListResultTags} or
+     * {@code otlpTraceSearchableTags}, the scope drops its attributes, and the span drops its events and links.
+     * BanyanDB keeps it as a trace tag with no index, the search reading it in place of the payload.
+     */
+    @Setter
+    @Getter
+    @Column(name = SPAN_COMPACT, storageOnly = true)
+    private byte[] spanCompact;
 
     @Override
     public StorageID id() {
@@ -221,13 +234,35 @@ public class OTLPSpanRecord extends Record implements BanyanDBTrace {
 
     @Override
     public SpanWrapper getSpanWrapper() {
+        return wrap(dataBinary);
+    }
+
+    /**
+     * The wrapper of {@link #spanCompact}. A span stored before the column existed has none: its {@link #dataBinary}
+     * stands in when the DAO read it, the whole span being a superset of the copy, and otherwise the span is empty,
+     * which the search leaves out.
+     */
+    public SpanWrapper getCompactSpanWrapper() {
+        if (spanCompact != null && spanCompact.length > 0) {
+            return wrap(spanCompact);
+        }
+        return wrap(dataBinary == null ? new byte[0] : dataBinary);
+    }
+
+    private SpanWrapper wrap(final byte[] span) {
         final SpanWrapper.Builder wrapper = SpanWrapper.newBuilder()
-                                                       .setSpan(ByteString.copyFrom(dataBinary))
+                                                       .setSpan(ByteString.copyFrom(span))
                                                        .setSource(Source.OTLP);
         // The service the search matched; the span's own service.name may differ, see receiver-otel's
         // otlpServiceGroupKeys.
         if (serviceName != null) {
             wrapper.setService(serviceName);
+        }
+        if (serviceInstance != null) {
+            wrapper.setServiceInstance(serviceInstance);
+        }
+        if (peerService != null) {
+            wrapper.setPeerService(peerService);
         }
         return wrapper.build();
     }
@@ -254,6 +289,7 @@ public class OTLPSpanRecord extends Record implements BanyanDBTrace {
             record.setDuration(((Number) converter.get(DURATION)).longValue());
             record.setTimeBucket(((Number) converter.get(TIME_BUCKET)).longValue());
             record.setDataBinary(converter.getBytes(DATA_BINARY));
+            record.setSpanCompact(converter.getBytes(SPAN_COMPACT));
             // tags are the index only: every attribute is inside dataBinary already.
             return record;
         }
@@ -275,6 +311,7 @@ public class OTLPSpanRecord extends Record implements BanyanDBTrace {
             converter.accept(TIME_BUCKET, storageData.getTimeBucket());
             converter.accept(TAGS, storageData.getTags());
             converter.accept(DATA_BINARY, storageData.getDataBinary());
+            converter.accept(SPAN_COMPACT, storageData.getSpanCompact());
         }
     }
 }

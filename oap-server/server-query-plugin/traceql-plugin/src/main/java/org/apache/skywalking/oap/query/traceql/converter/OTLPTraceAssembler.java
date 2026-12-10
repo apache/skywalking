@@ -55,6 +55,7 @@ import org.apache.skywalking.oap.server.core.otlp.OTLPSpanRecord;
 import org.apache.skywalking.oap.server.receiver.otel.otlp.OTLPValues;
 import org.apache.skywalking.oap.server.core.storage.query.proto.Source;
 import org.apache.skywalking.oap.server.core.storage.query.proto.SpanWrapper;
+import org.apache.skywalking.oap.server.library.util.StringUtil;
 
 import static org.apache.skywalking.oap.query.traceql.handler.TraceQLApiHandler.SCOPE_RESOURCE;
 import static org.apache.skywalking.oap.query.traceql.handler.TraceQLApiHandler.SERVICE_NAME;
@@ -96,20 +97,31 @@ public final class OTLPTraceAssembler {
     public static List<String> tagNames(final List<List<ResourceSpans>> traces,
                                         final OTLPSpanMatcher matcher,
                                         final String scope) {
-        return tagNames(traces, null, matcher, scope);
+        return tagNames(matched(traces, matcher), scope);
     }
 
     /**
-     * @param services per trace, the services its spans were stored under, aligned with the trace as
-     *                 {@link #storedServices} gives them; null resolves every service from the resource
+     * {@link #tagNames} over the {@code span_compact} copies the search reads. A copy keeps only the keys
+     * {@code receiver-otel} names in {@code otlpTracesListResultTags} or {@code otlpTraceSearchableTags}, so the
+     * names are the ones the unfiltered lookup offers from autocomplete, narrowed to the matching spans; the stored
+     * service and instance, whose resource attributes the copy may have dropped, are listed when known.
      */
-    public static List<String> tagNames(final List<List<ResourceSpans>> traces,
-                                        final List<List<String>> services,
-                                        final OTLPSpanMatcher matcher,
-                                        final String scope) {
+    public static List<String> tagNamesOfCompactSpans(final List<List<SpanWrapper>> traces,
+                                                      final OTLPSpanMatcher matcher,
+                                                      final String scope) throws InvalidProtocolBufferException {
+        return tagNames(matchedCompact(traces, matcher), scope);
+    }
+
+    private static List<String> tagNames(final List<StoredSpan> matched, final String scope) {
         final Set<String> keys = new LinkedHashSet<>();
-        for (final StoredSpan stored : matched(traces, services, matcher)) {
+        for (final StoredSpan stored : matched) {
             if (SCOPE_RESOURCE.equals(scope)) {
+                if (StringUtil.isNotEmpty(stored.serviceName())) {
+                    keys.add(SERVICE_NAME);
+                }
+                if (StringUtil.isNotEmpty(stored.storedInstance)) {
+                    keys.add(TraceQLApiHandler.SERVICE_INSTANCE_ID);
+                }
                 for (final KeyValue attribute : stored.resource.getAttributesList()) {
                     keys.add(attribute.getKey());
                 }
@@ -132,20 +144,22 @@ public final class OTLPTraceAssembler {
     public static List<String> tagValues(final List<List<ResourceSpans>> traces,
                                          final OTLPSpanMatcher matcher,
                                          final String tag) {
-        return tagValues(traces, null, matcher, tag);
+        return tagValues(matched(traces, matcher), tag);
     }
 
     /**
-     * @param services per trace, the services its spans were stored under, see {@link #storedServices}; null
-     *                 resolves every service from the resource
+     * {@link #tagValues} over the {@code span_compact} copies the search reads: a key the copies do not keep has no
+     * values, see {@link #tagNamesOfCompactSpans}.
      */
-    public static List<String> tagValues(final List<List<ResourceSpans>> traces,
-                                         final List<List<String>> services,
-                                         final OTLPSpanMatcher matcher,
-                                         final String tag) {
-        final List<StoredSpan> spans = matched(traces, services, matcher);
+    public static List<String> tagValuesOfCompactSpans(final List<List<SpanWrapper>> traces,
+                                                       final OTLPSpanMatcher matcher,
+                                                       final String tag) throws InvalidProtocolBufferException {
+        return tagValues(matchedCompact(traces, matcher), tag);
+    }
+
+    private static List<String> tagValues(final List<StoredSpan> matched, final String tag) {
         final Set<String> values = new LinkedHashSet<>();
-        for (final StoredSpan stored : spans) {
+        for (final StoredSpan stored : matched) {
             final String value = tagValue(stored, tag);
             if (value != null && !value.isEmpty()) {
                 values.add(value);
@@ -169,9 +183,9 @@ public final class OTLPTraceAssembler {
                 return stored.serviceName();
             case TraceQLApiHandler.RESOURCE_INSTANCE:
             case SCOPE_RESOURCE + "." + TraceQLApiHandler.SERVICE_INSTANCE_ID:
-                return OTLPSpanMatcher.attribute(stored.resource.getAttributesList(), OTLPSpanRecord.SERVICE_INSTANCE_RESOURCE_KEYS);
+                return stored.instance();
             case TraceQLApiHandler.RESOURCE_REMOTE_SERVICE:
-                return OTLPSpanMatcher.attribute(stored.span.getAttributesList(), List.of(OTLPSpanRecord.PEER_SERVICE_ATTRIBUTE));
+                return stored.peer();
             case TraceQLApiHandler.NAME:
                 return stored.span.getName();
             case TraceQLApiHandler.STATUS:
@@ -194,18 +208,28 @@ public final class OTLPTraceAssembler {
         }
     }
 
-    private static List<StoredSpan> matched(final List<List<ResourceSpans>> traces,
-                                            final List<List<String>> services,
-                                            final OTLPSpanMatcher matcher) {
+    private static List<StoredSpan> matched(final List<List<ResourceSpans>> traces, final OTLPSpanMatcher matcher) {
         final List<StoredSpan> spans = new ArrayList<>();
-        for (int i = 0; i < traces.size(); i++) {
-            for (final StoredSpan stored : flatten(traces.get(i), services == null ? null : services.get(i))) {
-                if (matcher == null || stored.matches(matcher)) {
-                    spans.add(stored);
-                }
-            }
+        for (final List<ResourceSpans> trace : traces) {
+            spans.addAll(flatten(trace, null));
         }
-        return spans;
+        return accepted(spans, matcher);
+    }
+
+    private static List<StoredSpan> matchedCompact(final List<List<SpanWrapper>> traces,
+                                                   final OTLPSpanMatcher matcher) throws InvalidProtocolBufferException {
+        final List<StoredSpan> spans = new ArrayList<>();
+        for (final List<SpanWrapper> trace : traces) {
+            spans.addAll(flattenCompact(trace));
+        }
+        return accepted(spans, matcher);
+    }
+
+    private static List<StoredSpan> accepted(final List<StoredSpan> spans, final OTLPSpanMatcher matcher) {
+        if (matcher == null) {
+            return spans;
+        }
+        return spans.stream().filter(stored -> stored.matches(matcher)).collect(Collectors.toList());
     }
 
     /**
@@ -363,11 +387,42 @@ public final class OTLPTraceAssembler {
                                                   final Set<String> allowedTags,
                                                   final OTLPSpanMatcher matcher,
                                                   final int spansPerSpanSet) {
+        final List<List<StoredSpan>> flattened = new ArrayList<>(traces.size());
+        for (int i = 0; i < traces.size(); i++) {
+            flattened.add(flatten(traces.get(i), services == null ? null : services.get(i)));
+        }
+        return searchResponse(flattened, allowedTags, matcher, spansPerSpanSet);
+    }
+
+    /**
+     * The Tempo search result for traces of {@code span_compact} copies as the storage returned them. Each span
+     * lists every attribute its copy kept: the keys {@code receiver-otel} names in {@code otlpTracesListResultTags}
+     * and, because the filtered tag lookups read the same copy, in {@code otlpTraceSearchableTags}. It is matched
+     * with the service, instance and peer service it was stored under, see {@link #flattenCompact}. A wrapper with
+     * an empty span, a span stored before {@code span_compact} existed, is left out.
+     */
+    public static SearchResponse toSearchResponseFromCompactSpans(final List<List<SpanWrapper>> traces,
+                                                                  final OTLPSpanMatcher matcher,
+                                                                  final int spansPerSpanSet)
+        throws InvalidProtocolBufferException {
+        final List<List<StoredSpan>> flattened = new ArrayList<>(traces.size());
+        for (final List<SpanWrapper> trace : traces) {
+            flattened.add(flattenCompact(trace));
+        }
+        return searchResponse(flattened, null, matcher, spansPerSpanSet);
+    }
+
+    /**
+     * @param allowedTags the attribute keys listed per span; null lists every attribute a span carries
+     */
+    private static SearchResponse searchResponse(final List<List<StoredSpan>> traces,
+                                                 final Set<String> allowedTags,
+                                                 final OTLPSpanMatcher matcher,
+                                                 final int spansPerSpanSet) {
         final SearchResponse response = new SearchResponse();
         final List<List<StoredSpan>> all = new ArrayList<>();
         final List<List<StoredSpan>> matched = new ArrayList<>();
-        for (int i = 0; i < traces.size(); i++) {
-            final List<StoredSpan> spans = flatten(traces.get(i), services == null ? null : services.get(i));
+        for (final List<StoredSpan> spans : traces) {
             if (spans.isEmpty()) {
                 continue;
             }
@@ -402,12 +457,18 @@ public final class OTLPTraceAssembler {
      */
     private static Set<String> keysToRenderAsText(final List<List<StoredSpan>> listed, final Set<String> allowedTags) {
         final Set<String> asText = new HashSet<>();
-        for (final String key : allowedTags) {
+        final Set<String> listedKeys = new HashSet<>();
+        for (final List<StoredSpan> spans : listed) {
+            for (final StoredSpan stored : spans) {
+                listedKeys.addAll(stored.listedAttributes(allowedTags).keySet());
+            }
+        }
+        for (final String key : listedKeys) {
             AnyValue.ValueCase seen = null;
             outer:
             for (final List<StoredSpan> spans : listed) {
                 for (final StoredSpan stored : spans) {
-                    final AnyValue value = stored.attributes().get(key);
+                    final AnyValue value = stored.listedAttributes(allowedTags).get(key);
                     if (value == null || (seen != null && seen != value.getValueCase())) {
                         asText.add(key);
                         break outer;
@@ -458,9 +519,8 @@ public final class OTLPTraceAssembler {
         // appends "" to a []*string field when a key is absent and panics on nil.
         final Set<String> keys = new LinkedHashSet<>();
         for (final StoredSpan stored : listed) {
-            keys.addAll(stored.attributes().keySet());
+            keys.addAll(stored.listedAttributes(allowedTags).keySet());
         }
-        keys.retainAll(allowedTags);
         keys.add(SERVICE_NAME);
         keys.add(SPAN_KIND);
         keys.add(STATUS);
@@ -471,7 +531,7 @@ public final class OTLPTraceAssembler {
             span.setSpanID(hex(stored.span.getSpanId().toByteArray()));
             span.setStartTimeUnixNano(String.valueOf(stored.span.getStartTimeUnixNano()));
             span.setDurationNanos(String.valueOf(stored.span.getEndTimeUnixNano() - stored.span.getStartTimeUnixNano()));
-            final Map<String, AnyValue> attributes = stored.attributes();
+            final Map<String, AnyValue> attributes = stored.listedAttributes(allowedTags);
             for (final String key : keys) {
                 final SearchResponse.Attribute attribute = new SearchResponse.Attribute();
                 attribute.setKey(key);
@@ -526,7 +586,31 @@ public final class OTLPTraceAssembler {
             final String service = services == null || i >= services.size() ? "" : services.get(i);
             for (final ScopeSpans scopeSpans : resourceSpans.getScopeSpansList()) {
                 for (final Span span : scopeSpans.getSpansList()) {
-                    spans.add(new StoredSpan(resourceSpans.getResource(), scopeSpans.getScope(), span, service));
+                    spans.add(new StoredSpan(resourceSpans.getResource(), scopeSpans.getScope(), span, service, "", ""));
+                }
+            }
+        }
+        return spans;
+    }
+
+    /**
+     * The spans of one trace of {@code span_compact} wrappers, each with the service, instance and peer service it
+     * was stored under, so a copy, which may keep none of the attributes they were resolved from, matches and
+     * answers as its whole span would. A wrapper with an empty span, stored before {@code span_compact} existed,
+     * parses to no span and is left out.
+     */
+    private static List<StoredSpan> flattenCompact(final List<SpanWrapper> trace) throws InvalidProtocolBufferException {
+        final List<StoredSpan> spans = new ArrayList<>();
+        for (final SpanWrapper wrapper : trace) {
+            if (wrapper.getSource() != Source.OTLP) {
+                continue;
+            }
+            final ResourceSpans resourceSpans = ResourceSpans.parseFrom(wrapper.getSpan());
+            for (final ScopeSpans scopeSpans : resourceSpans.getScopeSpansList()) {
+                for (final Span span : scopeSpans.getSpansList()) {
+                    spans.add(new StoredSpan(resourceSpans.getResource(), scopeSpans.getScope(), span,
+                                             wrapper.getService(), wrapper.getServiceInstance(),
+                                             wrapper.getPeerService()));
                 }
             }
         }
@@ -576,6 +660,11 @@ public final class OTLPTraceAssembler {
          * The service the span was stored under; empty when the wrapper carried none.
          */
         private final String storedService;
+        /**
+         * The stored {@code service_instance} and {@code peer_service}; empty when the wrapper carried none.
+         */
+        private final String storedInstance;
+        private final String storedPeer;
 
         /**
          * The service name the receiver stored: the one the wrapper carries, which a service group may have
@@ -587,21 +676,37 @@ public final class OTLPTraceAssembler {
                 : storedService;
         }
 
+        String instance() {
+            return storedInstance.isEmpty()
+                ? OTLPSpanMatcher.attribute(resource.getAttributesList(), OTLPSpanRecord.SERVICE_INSTANCE_RESOURCE_KEYS)
+                : storedInstance;
+        }
+
+        String peer() {
+            return storedPeer.isEmpty()
+                ? OTLPSpanMatcher.attribute(span.getAttributesList(), List.of(OTLPSpanRecord.PEER_SERVICE_ATTRIBUTE))
+                : storedPeer;
+        }
+
         boolean matches(final OTLPSpanMatcher matcher) {
-            return matcher.matches(resource, scope, span, storedService);
+            return matcher.matches(resource, scope, span, storedService, storedInstance, storedPeer);
         }
 
         /**
-         * Resource and span attributes as one map, the span winning a duplicated key, the view the search list
-         * filters and pads.
+         * The resource and span attributes the search list shows, as one map, the span winning a duplicated key.
+         *
+         * @param allowedTags the keys shown; null shows every attribute
          */
-        Map<String, AnyValue> attributes() {
+        Map<String, AnyValue> listedAttributes(final Set<String> allowedTags) {
             final Map<String, AnyValue> attributes = new LinkedHashMap<>();
             for (final KeyValue attribute : resource.getAttributesList()) {
                 attributes.put(attribute.getKey(), attribute.getValue());
             }
             for (final KeyValue attribute : span.getAttributesList()) {
                 attributes.put(attribute.getKey(), attribute.getValue());
+            }
+            if (allowedTags != null) {
+                attributes.keySet().retainAll(allowedTags);
             }
             return attributes;
         }
