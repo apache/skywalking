@@ -25,10 +25,13 @@ import com.linecorp.armeria.common.HttpData;
 import com.linecorp.armeria.common.HttpMethod;
 import com.linecorp.armeria.common.HttpRequest;
 import com.linecorp.armeria.common.HttpRequestWriter;
+import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.common.RequestHeaders;
+import com.linecorp.armeria.server.RequestTimeoutException;
 import com.linecorp.armeria.server.Server;
+import com.linecorp.armeria.server.ServiceRequestContext;
 import graphql.Scalars;
 import graphql.schema.DataFetcher;
 import graphql.schema.FieldCoordinates;
@@ -39,6 +42,7 @@ import graphql.schema.GraphQLSchema;
 import io.netty.util.concurrent.EventExecutor;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
@@ -54,6 +58,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -173,6 +178,29 @@ public class GraphQLQueryHandlerTest {
         assertNull(fetcherThread.get());
     }
 
+    /**
+     * The handler runs once the whole body is in. When that is already past the deadline, the timeout is only
+     * scheduled on the event loop, so without a check the query could still reach the blocking executor and run.
+     */
+    @Test
+    public void aRequestAlreadyPastItsDeadlineNeverRunsItsQuery() throws Exception {
+        final GraphQLQueryHandler handler = newHandler(300);
+        final HttpRequest request = HttpRequest.of(HttpMethod.POST, "/graphql", MediaType.JSON_UTF_8,
+                                                   "{\"query\":\"{ probe }\"}");
+        final ServiceRequestContext ctx = ServiceRequestContext.builder(request)
+            .requestStartTime(System.nanoTime() - TimeUnit.MILLISECONDS.toNanos(600),
+                              TimeUnit.MILLISECONDS.toMicros(System.currentTimeMillis() - 600))
+            .build();
+
+        final HttpResponse response = handler.graphql(ctx, request.aggregate().join());
+
+        final CompletionException failure = assertThrows(CompletionException.class, () -> response.aggregate().join());
+        assertTrue(failure.getCause() instanceof RequestTimeoutException, String.valueOf(failure.getCause()));
+        assertTrue(ctx.isTimedOut());
+        TimeUnit.MILLISECONDS.sleep(300);
+        assertNull(fetcherThread.get());
+    }
+
     @Test
     public void aBodyThatNeverFinishesTimesOutUnderTheServersTimeout() throws Exception {
         startServer(SHORT_TIMEOUT_MILLIS, SLOW_QUERY_MILLIS * 4);
@@ -215,6 +243,15 @@ public class GraphQLQueryHandlerTest {
     }
 
     private void startServer(final long requestTimeoutMillis, final long queryTimeoutMillis) {
+        server = Server.builder()
+                       .http(0)
+                       .requestTimeoutMillis(requestTimeoutMillis)
+                       .annotatedService(newHandler(queryTimeoutMillis))
+                       .build();
+        server.start().join();
+    }
+
+    private GraphQLQueryHandler newHandler(final long queryTimeoutMillis) {
         final GraphQLObjectType queryType = GraphQLObjectType.newObject()
             .name("Query")
             .field(stringField("probe"))
@@ -253,13 +290,7 @@ public class GraphQLQueryHandlerTest {
         when(moduleManager.find(TelemetryModule.NAME)).thenReturn(provider);
         final GraphQLQueryConfig config = new GraphQLQueryConfig();
         config.setQueryTimeout(queryTimeoutMillis);
-
-        server = Server.builder()
-                       .http(0)
-                       .requestTimeoutMillis(requestTimeoutMillis)
-                       .annotatedService(new GraphQLQueryHandler(moduleManager, config, schema))
-                       .build();
-        server.start().join();
+        return new GraphQLQueryHandler(moduleManager, config, schema);
     }
 
     private static GraphQLFieldDefinition stringField(final String name) {

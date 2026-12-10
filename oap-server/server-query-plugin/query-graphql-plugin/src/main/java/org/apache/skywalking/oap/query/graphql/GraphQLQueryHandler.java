@@ -27,13 +27,16 @@ import org.apache.skywalking.oap.server.telemetry.api.MetricsTag;
 
 import com.linecorp.armeria.common.AggregatedHttpRequest;
 import com.linecorp.armeria.common.HttpResponse;
+import com.linecorp.armeria.common.logging.RequestLogProperty;
 import com.linecorp.armeria.common.util.TimeoutMode;
+import com.linecorp.armeria.server.RequestTimeoutException;
 import com.linecorp.armeria.server.ServiceRequestContext;
 import com.linecorp.armeria.server.annotation.Post;
 import com.linecorp.armeria.server.graphql.GraphqlService;
 
 import graphql.analysis.MaxQueryComplexityInstrumentation;
 import graphql.schema.GraphQLSchema;
+import java.util.concurrent.TimeUnit;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -100,11 +103,26 @@ public class GraphQLQueryHandler {
         } else if (queryTimeoutMillis > 0) {
             ctx.setRequestTimeoutMillis(TimeoutMode.SET_FROM_START, queryTimeoutMillis);
         }
+        // A body that finished after the deadline would otherwise still run its query: the timeout fires on the
+        // event loop, and nothing stops a query already handed to the blocking executor.
+        if (deadlinePassed(ctx)) {
+            ctx.timeoutNow();
+            return HttpResponse.ofFailure(RequestTimeoutException.get());
+        }
         try (final var ignored = getQueryHistogram().createTimer()) {
             return graphqlService.serve(ctx, req.toHttpRequest());
         } catch (Exception e) {
             getErrorCount().inc();
             throw e;
         }
+    }
+
+    private static boolean deadlinePassed(final ServiceRequestContext ctx) {
+        final long timeoutMillis = ctx.requestTimeoutMillis();
+        if (timeoutMillis <= 0) {
+            return false;
+        }
+        final long startNanos = ctx.log().ensureAvailable(RequestLogProperty.REQUEST_START_TIME).requestStartTimeNanos();
+        return System.nanoTime() - startNanos >= TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
     }
 }
