@@ -102,7 +102,7 @@ unchanged.
 | r/s | `meter_banyandb_cluster_query_rate` | Cluster query rate |
 | c/m | `meter_banyandb_cluster_error_rate` | Cluster error rate (counts/min) |
 | Count | `meter_banyandb_reporting_instances` | Live container count by role |
-| Count | `meter_banyandb_total_cpu_cores` | Cluster CPU capacity |
+| Count | `meter_banyandb_total_cpu_cores` | Cluster CPU capacity: the sum of the containers' CPU limits in cores, which BanyanDB reports as `cpu_limit_cores` since apache/skywalking-banyandb#1498; empty for a BanyanDB that reports only the older `cpu_num` |
 | Bytes | `meter_banyandb_total_memory_used` | Cluster memory used |
 | Bytes | `meter_banyandb_total_disk_used` | Cluster disk used |
 
