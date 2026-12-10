@@ -30,7 +30,6 @@ import org.apache.skywalking.oap.server.core.storage.annotation.BanyanDB;
 import org.apache.skywalking.oap.server.core.storage.annotation.Column;
 import org.apache.skywalking.oap.server.core.storage.annotation.ElasticSearch;
 
-
 /**
  * Replace the deprecated {@link PercentileMetrics}.
  * Calculate the multiple P50/75/90/95/99 values once for all

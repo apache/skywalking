@@ -110,6 +110,21 @@ public class DataTableKeysTest {
         assertSame(key(first.getDataset(), "12"), key(second.getDataset(), "12"));
     }
 
+    @Test
+    public void histogramRowsShareTheirBucketKeys() {
+        final Histogram first = new Histogram();
+        final Histogram second = new Histogram();
+        first.combine(250, 100, 20);
+        second.combine(5000, 100, 20);
+        assertEquals(21, first.getDataset().keys().size());
+        assertEquals(Long.valueOf(1), first.getDataset().get("200"));
+        assertEquals(Long.valueOf(1), second.getDataset().get("2000"));
+        assertSame(key(first.getDataset(), "200"), key(second.getDataset(), "200"));
+        assertSame(key(first.getDataset(), "1000"), key(second.getDataset(), "1000"));
+        // Buckets from 1024 up get a string per row, as before.
+        assertNotSame(key(first.getDataset(), "2000"), key(second.getDataset(), "2000"));
+    }
+
     private static String key(DataTable table, String key) {
         for (String k : table.keys()) {
             if (k.equals(key)) {
@@ -120,6 +135,37 @@ public class DataTableKeysTest {
     }
 
     private static class Percentile2 extends PercentileMetrics2 {
+        @Override
+        protected StorageID id0() {
+            return null;
+        }
+
+        @Override
+        public Metrics toHour() {
+            return null;
+        }
+
+        @Override
+        public Metrics toDay() {
+            return null;
+        }
+
+        @Override
+        public int remoteHashCode() {
+            return 0;
+        }
+
+        @Override
+        public void deserialize(RemoteData remoteData) {
+        }
+
+        @Override
+        public RemoteData.Builder serialize() {
+            return null;
+        }
+    }
+
+    private static class Histogram extends HistogramMetrics {
         @Override
         protected StorageID id0() {
             return null;
