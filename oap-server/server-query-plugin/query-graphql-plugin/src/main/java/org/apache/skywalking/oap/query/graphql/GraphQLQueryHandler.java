@@ -27,12 +27,14 @@ import org.apache.skywalking.oap.server.telemetry.api.MetricsTag;
 
 import com.linecorp.armeria.common.AggregatedHttpRequest;
 import com.linecorp.armeria.common.HttpResponse;
+import com.linecorp.armeria.common.util.TimeoutMode;
 import com.linecorp.armeria.server.ServiceRequestContext;
 import com.linecorp.armeria.server.annotation.Post;
 import com.linecorp.armeria.server.graphql.GraphqlService;
 
 import graphql.analysis.MaxQueryComplexityInstrumentation;
 import graphql.schema.GraphQLSchema;
+import java.time.Duration;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -40,6 +42,7 @@ import lombok.extern.slf4j.Slf4j;
 public class GraphQLQueryHandler {
     private final ModuleManager moduleManager;
     private final GraphqlService graphqlService;
+    private final long queryTimeoutMillis;
 
     @Getter(lazy = true)
     private final HistogramMetrics queryHistogram =
@@ -69,6 +72,7 @@ public class GraphQLQueryHandler {
         final int allowedComplexity = config.getMaxQueryComplexity();
 
         this.moduleManager = moduleManager;
+        this.queryTimeoutMillis = config.getQueryTimeout();
 
         graphqlService =
             GraphqlService
@@ -90,10 +94,13 @@ public class GraphQLQueryHandler {
     public HttpResponse graphql(
         final ServiceRequestContext ctx,
         final AggregatedHttpRequest req) throws Exception {
-        // Queries used to run on the event loop, where Armeria's request timeout could not fire, so a slow
-        // query completed however long it took. Keep that now that they run on the blocking executor, but
-        // only once the body has arrived: receiving it stays under the request timeout.
-        ctx.clearRequestTimeout();
+        // The body is received under the server's request timeout. The query then gets queryTimeout, counted
+        // from the start of the request as the server's timeout is.
+        if (queryTimeoutMillis > 0) {
+            ctx.setRequestTimeout(TimeoutMode.SET_FROM_START, Duration.ofMillis(queryTimeoutMillis));
+        } else {
+            ctx.clearRequestTimeout();
+        }
         try (final var ignored = getQueryHistogram().createTimer()) {
             return graphqlService.serve(ctx, req.toHttpRequest());
         } catch (Exception e) {

@@ -57,7 +57,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 public class GraphQLQueryHandlerTest {
-    private static final long SHORT_REQUEST_TIMEOUT_MILLIS = 500;
+    private static final long SHORT_TIMEOUT_MILLIS = 500;
     private static final long SLOW_QUERY_MILLIS = 1500;
 
     private final AtomicReference<Thread> fetcherThread = new AtomicReference<>();
@@ -77,7 +77,7 @@ public class GraphQLQueryHandlerTest {
      */
     @Test
     public void resolversOfALateBodyRunOffTheEventLoop() throws Exception {
-        startServer(Flags.defaultRequestTimeoutMillis());
+        startServer(Flags.defaultRequestTimeoutMillis(), new GraphQLQueryConfig().getQueryTimeout());
         final byte[] body = "{\"query\":\"{ probe }\"}".getBytes(StandardCharsets.UTF_8);
         final HttpRequestWriter request = streamingQuery();
         final CompletableFuture<AggregatedHttpResponse> response = client().execute(request).aggregate();
@@ -99,29 +99,58 @@ public class GraphQLQueryHandlerTest {
     }
 
     /**
-     * Slow queries completed however long they took while they ran on the event loop, where the request
-     * timeout could not fire. Running them on the blocking executor must not turn them into timeouts.
+     * Synchronous resolvers used to run on the event loop, where the timeout could not fire; asynchronous ones
+     * (AsyncQueryUtils.queryAsync: MQE, logs, traces, topology) were already cut off. Both now get queryTimeout.
      */
     @Test
-    public void aQuerySlowerThanTheRequestTimeoutStillCompletes() throws Exception {
-        startServer(SHORT_REQUEST_TIMEOUT_MILLIS);
+    public void queriesSlowerThanTheQueryTimeoutAreCutOff() throws Exception {
+        startServer(Flags.defaultRequestTimeoutMillis(), SHORT_TIMEOUT_MILLIS);
 
-        final AggregatedHttpResponse response =
-            client().execute(HttpRequest.of(HttpMethod.POST, "/graphql", MediaType.JSON_UTF_8,
-                                            "{\"query\":\"{ slow }\"}"))
-                    .aggregate()
-                    .get(10, TimeUnit.SECONDS);
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, query("{ slow }").status());
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, query("{ slowAsync }").status());
+        assertEquals(HttpStatus.OK, query("{ probe }").status());
+    }
 
-        assertEquals(HttpStatus.OK, response.status());
-        assertEquals("{\"data\":{\"slow\":\"done\"}}", response.contentUtf8());
+    @Test
+    public void aZeroQueryTimeoutLetsQueriesFinish() throws Exception {
+        startServer(SHORT_TIMEOUT_MILLIS, 0);
+
+        assertEquals("{\"data\":{\"slow\":\"done\"}}", query("{ slow }").contentUtf8());
+        assertEquals("{\"data\":{\"slowAsync\":\"done\"}}", query("{ slowAsync }").contentUtf8());
+    }
+
+    @Test
+    public void aQueryTimeoutLongerThanTheServersExtendsIt() throws Exception {
+        startServer(SHORT_TIMEOUT_MILLIS, SLOW_QUERY_MILLIS * 4);
+
+        assertEquals(HttpStatus.OK, query("{ slowAsync }").status());
     }
 
     /**
-     * Only the query runs without a deadline: a request whose body never finishes still times out.
+     * The query timeout counts from the start of the request, as the server's own timeout does: a slow body
+     * leaves the query less time.
+     */
+    @Test
+    public void theQueryTimeoutCountsFromTheStartOfTheRequest() throws Exception {
+        startServer(Flags.defaultRequestTimeoutMillis(), 1_000);
+        final byte[] body = "{\"query\":\"{ medium }\"}".getBytes(StandardCharsets.UTF_8);
+        final HttpRequestWriter request = streamingQuery();
+        final CompletableFuture<AggregatedHttpResponse> response = client().execute(request).aggregate();
+
+        request.write(HttpData.wrap(body, 0, 5));
+        TimeUnit.MILLISECONDS.sleep(800);
+        request.write(HttpData.wrap(body, 5, body.length - 5));
+        request.close();
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, response.get(10, TimeUnit.SECONDS).status());
+    }
+
+    /**
+     * Without a query timeout, a request whose body never finishes still times out.
      */
     @Test
     public void aBodyThatNeverFinishesStillTimesOut() throws Exception {
-        startServer(SHORT_REQUEST_TIMEOUT_MILLIS);
+        startServer(SHORT_TIMEOUT_MILLIS, 0);
         final HttpRequestWriter request = streamingQuery();
         final CompletableFuture<AggregatedHttpResponse> response = client().execute(request).aggregate();
 
@@ -133,17 +162,23 @@ public class GraphQLQueryHandlerTest {
         }
     }
 
-    private void startServer(final long requestTimeoutMillis) {
-        final GraphQLFieldDefinition probe = GraphQLFieldDefinition.newFieldDefinition()
-                                                                   .name("probe")
-                                                                   .type(Scalars.GraphQLString)
-                                                                   .build();
-        final GraphQLFieldDefinition slow = GraphQLFieldDefinition.newFieldDefinition()
-                                                                  .name("slow")
-                                                                  .type(Scalars.GraphQLString)
-                                                                  .build();
+    private AggregatedHttpResponse query(final String query) throws Exception {
+        return client().execute(HttpRequest.of(HttpMethod.POST, "/graphql", MediaType.JSON_UTF_8,
+                                               "{\"query\":\"" + query + "\"}"))
+                       .aggregate()
+                       .get(10, TimeUnit.SECONDS);
+    }
+
+    private void startServer(final long requestTimeoutMillis, final long queryTimeoutMillis) {
+        final GraphQLObjectType queryType = GraphQLObjectType.newObject()
+            .name("Query")
+            .field(stringField("probe"))
+            .field(stringField("slow"))
+            .field(stringField("slowAsync"))
+            .field(stringField("medium"))
+            .build();
         final GraphQLSchema schema = GraphQLSchema.newSchema()
-            .query(GraphQLObjectType.newObject().name("Query").field(probe).field(slow).build())
+            .query(queryType)
             .codeRegistry(GraphQLCodeRegistry.newCodeRegistry()
                 .dataFetcher(FieldCoordinates.coordinates("Query", "probe"), (DataFetcher<String>) env -> {
                     fetcherThread.set(Thread.currentThread());
@@ -151,6 +186,15 @@ public class GraphQLQueryHandlerTest {
                 })
                 .dataFetcher(FieldCoordinates.coordinates("Query", "slow"), (DataFetcher<String>) env -> {
                     TimeUnit.MILLISECONDS.sleep(SLOW_QUERY_MILLIS);
+                    return "done";
+                })
+                .dataFetcher(FieldCoordinates.coordinates("Query", "slowAsync"),
+                             (DataFetcher<CompletableFuture<String>>) env -> AsyncQueryUtils.queryAsync(() -> {
+                                 TimeUnit.MILLISECONDS.sleep(SLOW_QUERY_MILLIS);
+                                 return "done";
+                             }))
+                .dataFetcher(FieldCoordinates.coordinates("Query", "medium"), (DataFetcher<String>) env -> {
+                    TimeUnit.MILLISECONDS.sleep(600);
                     return "done";
                 })
                 .build())
@@ -162,13 +206,19 @@ public class GraphQLQueryHandlerTest {
         when(provider.provider()).thenReturn(services);
         final ModuleManager moduleManager = mock(ModuleManager.class);
         when(moduleManager.find(TelemetryModule.NAME)).thenReturn(provider);
+        final GraphQLQueryConfig config = new GraphQLQueryConfig();
+        config.setQueryTimeout(queryTimeoutMillis);
 
         server = Server.builder()
                        .http(0)
                        .requestTimeoutMillis(requestTimeoutMillis)
-                       .annotatedService(new GraphQLQueryHandler(moduleManager, new GraphQLQueryConfig(), schema))
+                       .annotatedService(new GraphQLQueryHandler(moduleManager, config, schema))
                        .build();
         server.start().join();
+    }
+
+    private static GraphQLFieldDefinition stringField(final String name) {
+        return GraphQLFieldDefinition.newFieldDefinition().name(name).type(Scalars.GraphQLString).build();
     }
 
     private WebClient client() {

@@ -31,4 +31,9 @@ public class GraphQLQueryConfig extends ModuleConfig {
     private boolean enableLogTestTool;
     private int maxQueryComplexity = 1000;
     private boolean enableOnDemandPodLog = false;
+    /**
+     * How long a query may take, in milliseconds, counted from the start of the request. 0 means no limit. The
+     * default is Armeria's request timeout, which is what limited queries before they left the event loop.
+     */
+    private long queryTimeout = 10_000;
 }

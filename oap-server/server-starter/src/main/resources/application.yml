@@ -591,6 +591,8 @@ query:
     # because this might expose secrets in the logs (if any), users need
     # to enable this manually, and add permissions to OAP cluster role.
     enableOnDemandPodLog: ${SW_ENABLE_ON_DEMAND_POD_LOG:false}
+    # How long a GraphQL query may take, in milliseconds, from the start of the request. 0 means no limit.
+    queryTimeout: ${SW_QUERY_GRAPHQL_QUERY_TIMEOUT:10000}
 
 # This module is for Zipkin query API and support zipkin-lens UI
 query-zipkin:
