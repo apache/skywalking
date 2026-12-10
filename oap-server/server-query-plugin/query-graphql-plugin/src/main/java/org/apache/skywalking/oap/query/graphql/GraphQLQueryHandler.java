@@ -34,7 +34,6 @@ import com.linecorp.armeria.server.graphql.GraphqlService;
 
 import graphql.analysis.MaxQueryComplexityInstrumentation;
 import graphql.schema.GraphQLSchema;
-import java.time.Duration;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -96,10 +95,10 @@ public class GraphQLQueryHandler {
         final AggregatedHttpRequest req) throws Exception {
         // The body is received under the server's request timeout. The query then gets queryTimeout, counted
         // from the start of the request as the server's timeout is.
-        if (queryTimeoutMillis > 0) {
-            ctx.setRequestTimeout(TimeoutMode.SET_FROM_START, Duration.ofMillis(queryTimeoutMillis));
-        } else {
+        if (queryTimeoutMillis == 0) {
             ctx.clearRequestTimeout();
+        } else if (queryTimeoutMillis > 0) {
+            ctx.setRequestTimeoutMillis(TimeoutMode.SET_FROM_START, queryTimeoutMillis);
         }
         try (final var ignored = getQueryHistogram().createTimer()) {
             return graphqlService.serve(ctx, req.toHttpRequest());

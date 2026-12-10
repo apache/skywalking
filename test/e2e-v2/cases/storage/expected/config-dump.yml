@@ -189,6 +189,7 @@
   "query.graphql.enableLogTestTool": "false",
   "query.graphql.enableOnDemandPodLog": "false",
   "query.graphql.maxQueryComplexity": "3000",
+  "query.graphql.queryTimeout": "-1",
   "query.provider": "graphql",
   "receiver-async-profiler.default.jfrMaxSize": "31457280",
   "receiver-async-profiler.default.memoryParserEnabled": "true",

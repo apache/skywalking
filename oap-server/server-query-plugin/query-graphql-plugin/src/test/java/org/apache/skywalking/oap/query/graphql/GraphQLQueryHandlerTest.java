@@ -53,6 +53,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -112,6 +113,15 @@ public class GraphQLQueryHandlerTest {
     }
 
     @Test
+    public void byDefaultQueriesGetTheServersRequestTimeout() throws Exception {
+        startServer(SHORT_TIMEOUT_MILLIS, new GraphQLQueryConfig().getQueryTimeout());
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, query("{ slow }").status());
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, query("{ slowAsync }").status());
+        assertEquals(HttpStatus.OK, query("{ probe }").status());
+    }
+
+    @Test
     public void aZeroQueryTimeoutLetsQueriesFinish() throws Exception {
         startServer(SHORT_TIMEOUT_MILLIS, 0);
 
@@ -143,6 +153,37 @@ public class GraphQLQueryHandlerTest {
         request.close();
 
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, response.get(10, TimeUnit.SECONDS).status());
+    }
+
+    @Test
+    public void aBodyThatArrivesAfterTheDeadlineDoesNotRunItsQuery() throws Exception {
+        startServer(Flags.defaultRequestTimeoutMillis(), 300);
+        final byte[] body = "{\"query\":\"{ probe }\"}".getBytes(StandardCharsets.UTF_8);
+        final HttpRequestWriter request = streamingQuery();
+        final CompletableFuture<AggregatedHttpResponse> response = client().execute(request).aggregate();
+
+        request.write(HttpData.wrap(body, 0, 5));
+        TimeUnit.MILLISECONDS.sleep(600);
+        request.write(HttpData.wrap(body, 5, body.length - 5));
+        request.close();
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, response.get(10, TimeUnit.SECONDS).status());
+        TimeUnit.MILLISECONDS.sleep(200);
+        assertNull(fetcherThread.get());
+    }
+
+    @Test
+    public void aBodyThatNeverFinishesTimesOutUnderTheServersTimeout() throws Exception {
+        startServer(SHORT_TIMEOUT_MILLIS, SLOW_QUERY_MILLIS * 4);
+        final HttpRequestWriter request = streamingQuery();
+        final CompletableFuture<AggregatedHttpResponse> response = client().execute(request).aggregate();
+
+        try {
+            request.write(HttpData.ofUtf8("{\"query\":"));
+            assertEquals(HttpStatus.REQUEST_TIMEOUT, response.get(10, TimeUnit.SECONDS).status());
+        } finally {
+            request.abort();
+        }
     }
 
     /**
