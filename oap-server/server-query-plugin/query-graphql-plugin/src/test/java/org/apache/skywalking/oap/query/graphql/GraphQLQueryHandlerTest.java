@@ -44,6 +44,7 @@ import io.netty.util.concurrent.EventExecutor;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
@@ -69,6 +70,7 @@ public class GraphQLQueryHandlerTest {
     private static final long SLOW_QUERY_MILLIS = 1500;
 
     private final AtomicReference<Thread> fetcherThread = new AtomicReference<>();
+    private final CountDownLatch slowStarted = new CountDownLatch(1);
     private Server server;
 
     @AfterEach
@@ -211,7 +213,7 @@ public class GraphQLQueryHandlerTest {
         startServer(Flags.defaultRequestTimeoutMillis(), SHORT_TIMEOUT_MILLIS, 1);
         final CompletableFuture<AggregatedHttpResponse> slow = client().execute(
             HttpRequest.of(HttpMethod.POST, "/graphql", MediaType.JSON_UTF_8, "{\"query\":\"{ slow }\"}")).aggregate();
-        TimeUnit.MILLISECONDS.sleep(200);
+        assertTrue(slowStarted.await(10, TimeUnit.SECONDS));
 
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, query("{ probe }").status());
         slow.get(10, TimeUnit.SECONDS);
@@ -297,6 +299,7 @@ public class GraphQLQueryHandlerTest {
                     return "ok";
                 })
                 .dataFetcher(FieldCoordinates.coordinates("Query", "slow"), (DataFetcher<String>) env -> {
+                    slowStarted.countDown();
                     TimeUnit.MILLISECONDS.sleep(SLOW_QUERY_MILLIS);
                     return "done";
                 })

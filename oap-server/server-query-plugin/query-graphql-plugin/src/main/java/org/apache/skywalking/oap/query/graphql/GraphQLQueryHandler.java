@@ -134,7 +134,15 @@ public class GraphQLQueryHandler {
             final InstrumentationExecutionParameters parameters,
             final InstrumentationState state) {
             final ServiceRequestContext ctx = ServiceRequestContext.currentOrNull();
-            if (ctx != null && (ctx.isCancelled() || deadlinePassed(ctx))) {
+            if (ctx == null) {
+                return SimpleInstrumentationContext.noOp();
+            }
+            // Armeria's timer can fire a little after deadlinePassed turns true; time out now so the client gets
+            // the timeout response rather than this abort as a 200 with errors.
+            if (deadlinePassed(ctx)) {
+                ctx.timeoutNow();
+            }
+            if (ctx.isCancelled()) {
                 throw new AbortExecutionException("The request timed out before its query started");
             }
             return SimpleInstrumentationContext.noOp();
