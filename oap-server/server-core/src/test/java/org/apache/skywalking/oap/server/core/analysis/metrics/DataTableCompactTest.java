@@ -223,6 +223,9 @@ public class DataTableCompactTest {
 
         assertEquals("a,10|b,20|c,3", table.toStorageData());
         assertThrows(NullPointerException.class, () -> table.putAll(new String[] {"d", null}, new long[] {1, 2}));
+        final DataTable empty = new DataTable();
+        assertThrows(NullPointerException.class, () -> empty.putAll(new String[] {null}, new long[] {1}));
+        assertFalse(empty.hasData());
         assertThrows(IllegalArgumentException.class, () -> table.putAll(new String[] {"d"}, new long[] {1, 2}));
         assertEquals("a,10|b,20|c,3", table.toStorageData());
     }
