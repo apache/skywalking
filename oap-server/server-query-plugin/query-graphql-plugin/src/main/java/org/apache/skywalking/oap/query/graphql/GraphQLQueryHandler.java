@@ -34,7 +34,14 @@ import com.linecorp.armeria.server.ServiceRequestContext;
 import com.linecorp.armeria.server.annotation.Post;
 import com.linecorp.armeria.server.graphql.GraphqlService;
 
+import graphql.ExecutionResult;
 import graphql.analysis.MaxQueryComplexityInstrumentation;
+import graphql.execution.AbortExecutionException;
+import graphql.execution.instrumentation.Instrumentation;
+import graphql.execution.instrumentation.InstrumentationContext;
+import graphql.execution.instrumentation.InstrumentationState;
+import graphql.execution.instrumentation.SimpleInstrumentationContext;
+import graphql.execution.instrumentation.parameters.InstrumentationExecutionParameters;
 import graphql.schema.GraphQLSchema;
 import java.util.concurrent.TimeUnit;
 import lombok.Getter;
@@ -82,7 +89,7 @@ public class GraphQLQueryHandler {
                 .schema(schema)
                 // The handler runs on the event loop; without this, GraphqlService runs the query there too.
                 .useBlockingTaskExecutor(true)
-                .instrumentation(new MaxQueryComplexityInstrumentation(allowedComplexity, info -> {
+                .instrumentation(new SkipTimedOutQueries(), new MaxQueryComplexityInstrumentation(allowedComplexity, info -> {
                     log.warn(
                         "Aborting query because it's too complex, maximum allowed is [{}] but was [{}]",
                         allowedComplexity,
@@ -114,6 +121,23 @@ public class GraphQLQueryHandler {
         } catch (Exception e) {
             getErrorCount().inc();
             throw e;
+        }
+    }
+
+    /**
+     * A query waits for a free blocking thread, and GraphqlService runs it once it gets one whether or not its
+     * request has timed out in the meantime; skip it before parsing.
+     */
+    private static final class SkipTimedOutQueries implements Instrumentation {
+        @Override
+        public InstrumentationContext<ExecutionResult> beginExecution(
+            final InstrumentationExecutionParameters parameters,
+            final InstrumentationState state) {
+            final ServiceRequestContext ctx = ServiceRequestContext.currentOrNull();
+            if (ctx != null && (ctx.isCancelled() || deadlinePassed(ctx))) {
+                throw new AbortExecutionException("The request timed out before its query started");
+            }
+            return SimpleInstrumentationContext.noOp();
         }
     }
 

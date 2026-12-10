@@ -31,6 +31,7 @@ import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.common.RequestHeaders;
 import com.linecorp.armeria.server.RequestTimeoutException;
 import com.linecorp.armeria.server.Server;
+import com.linecorp.armeria.server.ServerBuilder;
 import com.linecorp.armeria.server.ServiceRequestContext;
 import graphql.Scalars;
 import graphql.schema.DataFetcher;
@@ -201,6 +202,23 @@ public class GraphQLQueryHandlerTest {
         assertNull(fetcherThread.get());
     }
 
+    /**
+     * With every blocking thread busy, a query waits; if its request times out meanwhile, it must not run once a
+     * thread frees up.
+     */
+    @Test
+    public void aQueryThatTimesOutWhileWaitingForAThreadNeverRuns() throws Exception {
+        startServer(Flags.defaultRequestTimeoutMillis(), SHORT_TIMEOUT_MILLIS, 1);
+        final CompletableFuture<AggregatedHttpResponse> slow = client().execute(
+            HttpRequest.of(HttpMethod.POST, "/graphql", MediaType.JSON_UTF_8, "{\"query\":\"{ slow }\"}")).aggregate();
+        TimeUnit.MILLISECONDS.sleep(200);
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, query("{ probe }").status());
+        slow.get(10, TimeUnit.SECONDS);
+        TimeUnit.MILLISECONDS.sleep(SLOW_QUERY_MILLIS);
+        assertNull(fetcherThread.get());
+    }
+
     @Test
     public void aBodyThatNeverFinishesTimesOutUnderTheServersTimeout() throws Exception {
         startServer(SHORT_TIMEOUT_MILLIS, SLOW_QUERY_MILLIS * 4);
@@ -243,11 +261,23 @@ public class GraphQLQueryHandlerTest {
     }
 
     private void startServer(final long requestTimeoutMillis, final long queryTimeoutMillis) {
-        server = Server.builder()
-                       .http(0)
-                       .requestTimeoutMillis(requestTimeoutMillis)
-                       .annotatedService(newHandler(queryTimeoutMillis))
-                       .build();
+        start(serverBuilder(requestTimeoutMillis, queryTimeoutMillis));
+    }
+
+    private void startServer(final long requestTimeoutMillis, final long queryTimeoutMillis,
+                             final int blockingThreads) {
+        start(serverBuilder(requestTimeoutMillis, queryTimeoutMillis).blockingTaskExecutor(blockingThreads));
+    }
+
+    private ServerBuilder serverBuilder(final long requestTimeoutMillis, final long queryTimeoutMillis) {
+        return Server.builder()
+                     .http(0)
+                     .requestTimeoutMillis(requestTimeoutMillis)
+                     .annotatedService(newHandler(queryTimeoutMillis));
+    }
+
+    private void start(final ServerBuilder builder) {
+        server = builder.build();
         server.start().join();
     }
 
