@@ -21,6 +21,7 @@ package org.apache.skywalking.oap.server.core.storage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,10 +38,22 @@ public class StorageIDCompactTest {
     /**
      * One append, applied to both classes.
      */
-    private interface Step {
-        void apply(StorageID id);
+    private static final class Step {
+        private final Consumer<StorageID> now;
+        private final Consumer<LegacyStorageID> old;
 
-        void apply(LegacyStorageID id);
+        private Step(Consumer<StorageID> now, Consumer<LegacyStorageID> old) {
+            this.now = now;
+            this.old = old;
+        }
+
+        void apply(StorageID id) {
+            now.accept(id);
+        }
+
+        void apply(LegacyStorageID id) {
+            old.accept(id);
+        }
     }
 
     @Test
@@ -112,6 +125,31 @@ public class StorageIDCompactTest {
         assertThrows(IllegalArgumentException.class, () -> new StorageID().append(" ", "x"));
     }
 
+    @Test
+    public void buildingOrReadingAnIdDoesNotChangeItsEquality() {
+        final StorageID fresh = new StorageID().append("time_bucket", 202612100700L).append("entity_id", "x");
+        final StorageID built = new StorageID().append("time_bucket", 202612100700L).append("entity_id", "x");
+        final StorageID read = new StorageID().append("time_bucket", 202612100700L).append("entity_id", "x");
+        final int hash = fresh.hashCode();
+        built.build();
+        read.read();
+        assertEquals(fresh, built);
+        assertEquals(fresh, read);
+        assertEquals(hash, built.hashCode());
+        assertEquals(hash, read.hashCode());
+    }
+
+    @Test
+    public void aNullStringValueReadsAndFailsToBuildAsBefore() {
+        final StorageID id = new StorageID().append("time_bucket", 202612100700L).append("entity_id", (String) null);
+        final LegacyStorageID old = new LegacyStorageID().append("time_bucket", 202612100700L)
+                                                         .append("entity_id", (String) null);
+        assertEquals(old.read(), id.read());
+        assertThrows(NullPointerException.class, old::build);
+        assertThrows(NullPointerException.class, id::build);
+        assertEquals(new StorageID().append("time_bucket", 202612100700L).append("entity_id", (String) null), id);
+    }
+
     private static List<Step> randomSteps(Random random) {
         final List<Step> steps = new ArrayList<>();
         final int count = random.nextInt(5);
@@ -121,37 +159,23 @@ public class StorageIDCompactTest {
             final long number = random.nextInt(4) == 0 ? 5 : 202612100700L + random.nextInt(3);
             switch (random.nextInt(5)) {
                 case 0:
-                    steps.add(step(id -> id.append(name, string), id -> id.append(name, string)));
+                    steps.add(new Step(id -> id.append(name, string), id -> id.append(name, string)));
                     break;
                 case 1:
-                    steps.add(step(id -> id.append(name, number), id -> id.append(name, number)));
+                    steps.add(new Step(id -> id.append(name, number), id -> id.append(name, number)));
                     break;
                 case 2:
-                    steps.add(step(id -> id.append(name, (int) number), id -> id.append(name, (int) number)));
+                    steps.add(new Step(id -> id.append(name, (int) number), id -> id.append(name, (int) number)));
                     break;
                 case 3:
-                    steps.add(step(id -> id.append(string), id -> id.append(string)));
+                    steps.add(new Step(id -> id.append(string), id -> id.append(string)));
                     break;
                 default:
-                    steps.add(step(id -> id.append(number), id -> id.append(number)));
+                    steps.add(new Step(id -> id.append(number), id -> id.append(number)));
                     break;
             }
         }
         return steps;
     }
 
-    private static Step step(java.util.function.Consumer<StorageID> now,
-                             java.util.function.Consumer<LegacyStorageID> old) {
-        return new Step() {
-            @Override
-            public void apply(StorageID id) {
-                now.accept(id);
-            }
-
-            @Override
-            public void apply(LegacyStorageID id) {
-                old.accept(id);
-            }
-        };
-    }
 }

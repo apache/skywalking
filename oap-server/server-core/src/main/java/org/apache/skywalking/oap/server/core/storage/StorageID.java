@@ -48,9 +48,9 @@ public class StorageID {
     private static final byte INT = 3;
 
     /*
-     * Every metrics ID is two fragments: the time bucket and the entity ID. OAP holds one ID per metrics row, so the
-     * first two fragments live in these fields rather than in a list of Fragment objects with a boxed Long; that keeps
-     * an ID at one object (56 bytes) instead of six (144 bytes). Any further fragments go to the overflow list.
+     * Most metrics IDs are two fragments, the time bucket and the entity ID, and OAP holds one ID per metrics row. So
+     * the first two fragments live in these fields rather than in a list of Fragment objects with a boxed Long: an
+     * ID is one object (56 bytes) instead of six (about 140). Any further fragments go to the overflow list.
      */
     private String name0;
     private String string0;
@@ -129,6 +129,9 @@ public class StorageID {
         return this;
     }
 
+    /**
+     * @return the string ID concatenating the values of the fragments by the underline(_).
+     */
     public String build() {
         sealed = true;
         if (builtID == null) {
@@ -192,7 +195,11 @@ public class StorageID {
 
     @Override
     public int hashCode() {
-        int result = Objects.hash(name0, string0, name1, string1, overflow);
+        int result = Objects.hashCode(name0);
+        result = 31 * result + Objects.hashCode(string0);
+        result = 31 * result + Objects.hashCode(name1);
+        result = 31 * result + Objects.hashCode(string1);
+        result = 31 * result + Objects.hashCode(overflow);
         result = 31 * result + Long.hashCode(number0);
         result = 31 * result + Long.hashCode(number1);
         return 31 * result + kind0 * 4 + kind1;
