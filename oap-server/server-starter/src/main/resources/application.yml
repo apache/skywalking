@@ -511,10 +511,11 @@ receiver-otel:
     # whose `searchableTracesTags` decides autocomplete there.
     otlpTraceSearchableTags: ${SW_OTEL_TRACE_SEARCHABLE_TAG_KEYS:resource.deployment.environment.name,resource.deployment.environment,resource.service.namespace,resource.service.version,resource.k8s.namespace.name,resource.k8s.cluster.name,span.http.request.method,span.http.response.status_code,span.url.path,span.rpc.method,span.rpc.grpc.status_code,span.db.system.name,span.db.namespace,span.messaging.system,span.messaging.destination.name,span.peer.service}
     # `otlp` mode only. Attribute keys that the compact copy of a stored span (`span_compact`) keeps besides the
-    # `otlpTraceSearchableTags` ones, each written with its TraceQL scope, `resource.<key>` or `span.<key>`; an entry
-    # without a scope fails the boot. The copy also drops the span's events and links and its scope's attributes. The
-    # TraceQL OTLP datasource's trace list reads this copy and shows every attribute it kept, used by Grafana for
-    # grouping, so it shows the searchable attributes too; its tag lookups narrowed by a filter read the copy as well.
+    # `otlpTraceSearchableTags` ones, each written with its TraceQL scope, `resource.<key>` or `span.<key>`; with the
+    # `otlp-traces` handler enabled, an entry without a scope fails the boot. The copy also drops the span's events and
+    # links and its scope's attributes. The TraceQL OTLP datasource's trace list reads this copy and shows every
+    # attribute it kept, used by Grafana for grouping, so it shows the searchable attributes too; its tag lookups
+    # narrowed by a filter read the copy as well.
     otlpTracesListResultTags: ${SW_TRACEQL_OTLP_TRACES_LIST_RESULT_TAGS:span.http.request.method,span.http.response.status_code}
     # `otlp` mode only. Head sampling by trace id, precision 1/10000.
     otlpTraceSampleRate: ${SW_OTEL_TRACE_SAMPLE_RATE:10000}

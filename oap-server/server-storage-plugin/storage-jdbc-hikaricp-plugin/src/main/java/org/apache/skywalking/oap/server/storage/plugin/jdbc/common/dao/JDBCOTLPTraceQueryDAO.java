@@ -81,8 +81,10 @@ public class JDBCOTLPTraceQueryDAO implements IOTLPTraceQueryDAO {
         + " = '' then " + OTLPSpanRecord.DATA_BINARY
         + " end as " + OTLPSpanRecord.DATA_BINARY + " from ";
     /**
-     * For a day table created before {@code span_compact} existed: the boot adds a new column to today's table only,
-     * see {@code JDBCTableInstaller#isExists}, so such a table never gains it.
+     * For a day table created before {@code span_compact} existed that never gained it: the boot adds a new column to
+     * the day tables within the TTL only when today's table exists and lacks it, see
+     * {@code JDBCTableInstaller#createTable(Model, StorageManipulationOpt)}, so an upgrade booting before today's
+     * table was created leaves the older ones as they are.
      */
     private static final String WHOLE_SPAN_COLUMNS = STORED_COLUMNS + ", " + OTLPSpanRecord.DATA_BINARY + " from ";
 

@@ -226,7 +226,8 @@ public class OTLPTraceQueryEsDAO extends EsDAO implements IOTLPTraceQueryDAO {
                                            ? Aggregation.max(orderAggregation).field(OTLPSpanRecord.DURATION)
                                            : Aggregation.min(orderAggregation).field(OTLPSpanRecord.START_TIME))
                        .order(BucketOrder.aggregation(orderAggregation, false));
-        final SearchBuilder search = Search.builder().query(query).aggregation(traceIdAggregation);
+        // Only the aggregation is read: no hit, so no span document, leaves Elasticsearch.
+        final SearchBuilder search = Search.builder().query(query).size(0).aggregation(traceIdAggregation);
         final SearchResponse traceIdResponse;
         if (duration != null && duration.getStartTimestamp() > 0 && duration.getEndTimestamp() > 0) {
             traceIdResponse = searchDebuggable(IndexNames.rangeIndicesBetweenTimestamps(

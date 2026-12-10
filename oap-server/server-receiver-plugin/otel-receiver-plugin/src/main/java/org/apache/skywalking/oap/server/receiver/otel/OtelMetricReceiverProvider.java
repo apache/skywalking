@@ -86,7 +86,10 @@ public class OtelMetricReceiverProvider extends ModuleProvider {
                 "receiver-otel.default.otlpTraceSearchableTags entries must name their scope, `resource.<key>` or "
                     + "`span.<key>`, got " + config.getUnscopedOtlpTraceSearchableTags());
         }
-        if (config.isOtlpTraceStorageNative() && !config.getUnscopedOtlpTracesListResultTags().isEmpty()) {
+        // Read only by the otlp-traces handler, see start(), so a metrics-only deployment keeping an old unscoped value
+        // still boots.
+        if (config.getEnabledHandlers().contains(OpenTelemetryTraceHandler.TYPE) && config.isOtlpTraceStorageNative()
+            && !config.getUnscopedOtlpTracesListResultTags().isEmpty()) {
             throw new ModuleStartException(
                 "receiver-otel.default.otlpTracesListResultTags entries must name their scope, `resource.<key>` or "
                     + "`span.<key>`, got " + config.getUnscopedOtlpTracesListResultTags());

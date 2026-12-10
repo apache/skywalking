@@ -21,6 +21,7 @@ package org.apache.skywalking.oap.server.receiver.otel;
 import java.util.List;
 import java.util.Set;
 import org.apache.skywalking.oap.server.library.module.ModuleStartException;
+import org.apache.skywalking.oap.server.receiver.otel.otlp.OpenTelemetryTraceHandler;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -35,6 +36,7 @@ class OtelMetricReceiverListResultTagsTest {
     @Test
     void shouldRefuseListResultTagsWithoutAScope() {
         final OtelMetricReceiverConfig config = new OtelMetricReceiverConfig();
+        config.setEnabledHandlers(OpenTelemetryTraceHandler.TYPE);
         config.setOtlpTracesListResultTags("span.http.request.method,http.response.status_code,resource.");
         final OtelMetricReceiverProvider provider = new OtelMetricReceiverProvider();
         provider.newConfigCreator().onInitialized(config);
@@ -52,9 +54,24 @@ class OtelMetricReceiverListResultTagsTest {
         assertEquals(List.of(), config.getUnscopedOtlpTracesListResultTags());
     }
 
+    /**
+     * Only the otlp-traces handler reads the list, so a metrics-only deployment keeping an old unscoped value boots.
+     */
+    @Test
+    void shouldNotCheckListResultTagsWithoutTheTraceHandler() {
+        final OtelMetricReceiverConfig config = new OtelMetricReceiverConfig();
+        config.setEnabledHandlers("otlp-metrics");
+        config.setOtlpTracesListResultTags("http.request.method");
+        final OtelMetricReceiverProvider provider = new OtelMetricReceiverProvider();
+        provider.newConfigCreator().onInitialized(config);
+
+        assertDoesNotThrow(provider::prepare);
+    }
+
     @Test
     void shouldNotCheckListResultTagsInZipkinMode() {
         final OtelMetricReceiverConfig config = new OtelMetricReceiverConfig();
+        config.setEnabledHandlers(OpenTelemetryTraceHandler.TYPE);
         config.setOtlpTraceStorage(OtelMetricReceiverConfig.OTLP_TRACE_STORAGE_ZIPKIN);
         config.setOtlpTracesListResultTags("http.request.method");
         final OtelMetricReceiverProvider provider = new OtelMetricReceiverProvider();
