@@ -19,6 +19,8 @@ package org.apache.skywalking.oap.server.core.analysis.metrics;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.Iterator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,8 +75,14 @@ public class DataTableCompactTest {
     }
 
     @Test
-    public void refusesANullValue() {
-        assertThrows(NullPointerException.class, () -> new DataTable().put("a", null));
+    public void refusesANullValueOrKey() {
+        final DataTable table = new DataTable("a,1");
+        assertThrows(NullPointerException.class, () -> table.put("b", null));
+        assertThrows(NullPointerException.class, () -> table.put("a", null));
+        assertThrows(NullPointerException.class, () -> table.valueAccumulation("a", null));
+        assertThrows(NullPointerException.class, () -> new DataTable().put((String) null, 1L));
+        assertThrows(NullPointerException.class, () -> new DataTable().valueAccumulation(null, 1L));
+        assertEquals("a,1", table.toStorageData());
     }
 
     @Test
@@ -152,8 +160,8 @@ public class DataTableCompactTest {
     public void sortedValuesFollowTheComparatorNotTheStorageOrder() {
         final DataTable table = new DataTable("10,1|2,2|1,3");
 
-        assertEquals(List.of("1", "2", "10"), table.sortedKeys(java.util.Comparator.comparingInt(Integer::parseInt)));
-        assertEquals(List.of(3L, 2L, 1L), table.sortedValues(java.util.Comparator.comparingInt(Integer::parseInt)));
+        assertEquals(List.of("1", "2", "10"), table.sortedKeys(Comparator.comparingInt(Integer::parseInt)));
+        assertEquals(List.of(3L, 2L, 1L), table.sortedValues(Comparator.comparingInt(Integer::parseInt)));
     }
 
     @Test
@@ -191,5 +199,118 @@ public class DataTableCompactTest {
         Collections.sort(sorted);
         assertEquals(sorted, new ArrayList<>(table.keys()));
         assertEquals(table, new DataTable(table.toStorageData()));
+    }
+
+    @Test
+    public void readingSkipsMalformedEntriesSplitsOnTheLastCommaAndKeepsTheLastOfADuplicate() {
+        final DataTable table = new DataTable("b,1|a|,5|c,|x,y,7|b,9");
+
+        assertEquals("b,9|x,y,7", table.toStorageData());
+    }
+
+    @Test
+    public void readingIntoATableThatHoldsEntriesReplacesTheirValues() {
+        final DataTable table = new DataTable("a,1|c,3");
+        table.toObject("c,30|b,20");
+
+        assertEquals("a,1|b,20|c,30", table.toStorageData());
+    }
+
+    @Test
+    public void putAllSortsOnceAndKeepsTheLastValueOfAKeyGivenTwice() {
+        final DataTable table = new DataTable("b,2");
+        table.putAll(new String[] {"c", "a", "b", "a"}, new long[] {3, 1, 20, 10});
+
+        assertEquals("a,10|b,20|c,3", table.toStorageData());
+        assertThrows(NullPointerException.class, () -> table.putAll(new String[] {"d", null}, new long[] {1, 2}));
+        assertThrows(IllegalArgumentException.class, () -> table.putAll(new String[] {"d"}, new long[] {1, 2}));
+        assertEquals("a,10|b,20|c,3", table.toStorageData());
+    }
+
+    @Test
+    public void anIteratorWalksTheKeysTheTableHeldWhenItWasCreated() {
+        final DataTable table = new DataTable("a,1|c,3");
+        final Iterator<String> keys = table.keys().iterator();
+        final Long before = table.get("c");
+
+        table.put("b", 2L);
+        table.put("d", 4L);
+
+        final List<String> walked = new ArrayList<>();
+        keys.forEachRemaining(walked::add);
+        assertEquals(List.of("a", "c"), walked);
+        assertEquals(3L, before);
+        assertEquals(List.of("a", "b", "c", "d"), new ArrayList<>(table.keys()));
+    }
+
+    @Test
+    public void copyFromAddsIntoATableThatHoldsEntriesAndAppendingItselfDoublesIt() {
+        final DataTable table = new DataTable("a,1|b,2");
+        table.copyFrom(new DataTable("b,3|c,4"));
+        assertEquals("a,1|b,5|c,4", table.toStorageData());
+
+        table.append(table);
+        assertEquals("a,2|b,10|c,8", table.toStorageData());
+    }
+
+    @Test
+    public void aMergeAddsNewKeysInKeyOrderUntilTheLimit() {
+        final DataTable table = new DataTable("b,1|d,1");
+        table.append(new DataTable("e,1|a,1|c,1|d,1"), 3);
+
+        assertEquals("a,1|b,1|d,2", table.toStorageData());
+    }
+
+    @Test
+    public void theCapacityHintNeverChangesWhatTheTableHolds() {
+        for (final int hint : new int[] {-1, 0, 1, 8, 9, 30}) {
+            final DataTable table = new DataTable(hint);
+            table.put("b", 2L);
+            table.put("a", 1L);
+            table.put("c", 3L);
+            assertEquals("a,1|b,2|c,3", table.toStorageData(), "hint " + hint);
+        }
+    }
+
+    @Test
+    public void toStringToJsonAndTheLabelIndexListEveryEntry() {
+        final DataTable table = new DataTable("{status=500,method=GET},2|{status=200,method=GET},1|p99,7");
+
+        assertEquals("DataTable(data={p99=7, {status=200,method=GET}=1, {status=500,method=GET}=2})", table.toString());
+        assertEquals("{\"p99\":7,\"{status=200,method=GET}\":1,\"{status=500,method=GET}\":2}", table.toJson());
+        final Map<String, Set<String>> index = table.buildLabelIndex();
+        assertEquals(Set.of("{status=200,method=GET}", "{status=500,method=GET}"), index.get("method=GET"));
+        assertEquals(Set.of("{status=500,method=GET}"), index.get("status=500"));
+        assertEquals(Set.of("p99"), index.get(DataLabel.GENERAL_LABEL_NAME + "=p99"));
+    }
+
+    @Test
+    public void largeTablesReadAndMergeInAnyOrderLikeAMap() {
+        final List<String> keys = new ArrayList<>();
+        for (int i = 0; i < 20_000; i++) {
+            keys.add("{pod=p" + i + "}");
+        }
+        Collections.shuffle(keys, new Random(7));
+        final StringBuilder unsorted = new StringBuilder();
+        final Map<String, Long> expected = new HashMap<>();
+        for (int i = 0; i < keys.size(); i++) {
+            if (i > 0) {
+                unsorted.append('|');
+            }
+            unsorted.append(keys.get(i)).append(',').append(i);
+            expected.put(keys.get(i), (long) i);
+        }
+
+        final DataTable table = new DataTable(unsorted.toString());
+        assertEquals(expected.size(), table.size());
+        expected.forEach((key, value) -> assertEquals(value, table.get(key)));
+
+        final DataTable other = new DataTable();
+        other.putAll(keys.subList(0, 10_000).toArray(new String[0]), new long[10_000]);
+        other.put("{pod=new}", 5L);
+        table.append(other);
+        assertEquals(expected.size() + 1, table.size());
+        assertEquals(5L, table.get("{pod=new}"));
+        expected.forEach((key, value) -> assertEquals(value, table.get(key)));
     }
 }
