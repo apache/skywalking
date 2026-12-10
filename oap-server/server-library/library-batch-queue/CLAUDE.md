@@ -6,7 +6,7 @@ A partitioned, self-draining queue with type-based dispatch. Replaces the legacy
 
 1. **Describe workload, not threads.** Callers declare intent (`cpuCores(1.0)`, `adaptive()`) and the queue resolves concrete thread/partition counts at runtime.
 2. **One queue per concern, many types per queue.** Metrics aggregation, persistence, and export each get one shared queue. Individual metric types register handlers and share the queue's thread pool.
-3. **Partition-level isolation.** Each partition is an independent `ArrayBlockingQueue`. The default `typeHash` selector routes all items of the same class to the same partition, so drain-loop dispatch grouping is effectively free.
+3. **Partition-level isolation.** Each partition is an independent `ArrayBlockingQueue`. The default `typeHash` selector routes all items of the same class to the same partition, so drain-loop dispatch grouping is effectively free. Each partition is drained by exactly one task at a time, so a type's handler never runs on two threads at once.
 4. **Adaptive backoff.** Idle drain loops double their sleep interval (`minIdleMs * 2^idleCount`, capped at `maxIdleMs`), resetting on first non-empty drain. No busy-waiting.
 
 ## Architecture
@@ -133,6 +133,13 @@ amounts to the partition count. The adaptive formula uses the weighted sum inste
 handler count. Partition assignment remains hash-based (`typeHash()`) — weight only affects
 how many partitions exist, not which partition a type lands on.
 
+Growth changes the modulus of the type hash. A handler-map queue with more than one task therefore
+keeps each registered type on the partition it was **first produced to**: otherwise rows already queued for a type would
+stay on its old partition while new rows went to another, drained by another task, and its handler
+(the L1 merge cache, for example) would run on two threads at once. Pinning happens on first produce,
+not at registration, so a type spreads over the partition count at its first produce; types registered at boot,
+before traffic, spread over the whole grown count. `removeHandler()` forgets the pin, and a late row of a removed type does not pin it again.
+
 L1 uses weight 0.05 for MAL metrics (vs 1.0 for OAL). Rationale: MAL emits ~500 items/type
 per scrape interval. With 20,000-slot buffers, ~40 MAL types can safely share one partition
 (20,000 / 500 = 40). Weight 0.05 ≈ 1/20 gives 2x headroom.
@@ -168,18 +175,19 @@ Silently ignored for single-thread queues (nothing to rebalance).
 
 1. **Throughput counters** — `produce()` increments a per-partition `AtomicLong` counter before `put/offer`.
 2. **LPT assignment** — The rebalancer snapshots and resets counters, sorts partitions by throughput descending, assigns each to the least-loaded thread (Longest Processing Time heuristic).
-3. **Two-phase handoff** — Moved partitions go through revoke (UNOWNED) → wait for old owner's drain cycle to finish (cycleCount fence) → assign to new owner. This prevents concurrent handler invocations.
+3. **Handoff under the dispatch write lock** — The rebalancer takes the WRITE side of the dispatch lock (every drain pass holds the READ side), so no pass runs anywhere when owners change: the old owner has returned from every callback of a moved partition, and every task's next pass reads the new assignment. The wait for the lock is bounded at 1 s; if a callback is still running then, the tick is skipped and nothing changes. While the rebalancer waits, new passes do not start, so a move pauses the whole queue for as long as the longest running pass (normally milliseconds, at most 1 s). Once it holds the write lock the rebalancer does not wait again: if a handler registration or a type's first produce holds the layout lock at that moment, the tick is skipped. A plan computed before a growth is dropped.
 4. **Skip threshold** — Rebalancing is skipped when max/min thread load ratio < 1.15 (BLOCKING backpressure compresses observed ratios).
 
 ### Safety guarantees
 
 | Property | Mechanism |
 |----------|-----------|
-| No concurrent handler calls | Two-phase handoff: revoke + cycle-count fence + assign |
-| No data loss | Items stay in `ArrayBlockingQueue` during the UNOWNED gap |
+| One task per partition | Owners change only under the dispatch write lock; growth keeps every existing owner |
+| One task per type | On an adaptive handler-map queue with more than one task routing by type hash, a registered type stays on the partition it first used, so growth never splits it across tasks. A custom selector gets no such guarantee |
+| Every partition drained | Each pass re-reads the layout (owners, task lists, buffers), so a task that never idles still picks up new partitions |
+| No data loss from rebalancing | No partition is ever left without an owner; a move that cannot complete changes nothing |
 | No data duplication | `drainTo` atomically moves items out of the queue |
-| Lock-free hot path | Only `AtomicIntegerArray.get()` added to drain loop |
-| Lock-free produce path | Only `AtomicLongArray.incrementAndGet()` added |
+| Lock-free produce path | Only `AtomicLongArray.incrementAndGet()` added, plus one map lookup per item on pinned queues; a type's first produce takes a short lock to pin it |
 
 ### Benchmark results (4 drain threads, 16 producers, 100 types, skewed load)
 
@@ -275,7 +283,7 @@ mode:       single consumer (JDBC batch flush)
 ```
 CAS shutdownStarted          winner runs the sequence; losers await its completion latch
 running = false              reject produce(); drain chains stop re-queueing
-rebalanceFuture.cancel(true) the periodic task does not read `running`
+rebalanceFuture.cancel(true) the scheduler re-runs the periodic task regardless of `running`
 scheduler.shutdown()
 awaitTermination(config)     COURTESY wait for orderly exit; may time out or be interrupted
 dispatchLock.writeLock()     THIS is the guarantee — waits out any in-flight consume()
@@ -289,15 +297,13 @@ The order is load-bearing:
   submission whose loop exits only on interrupt, and `shutdown()` does not interrupt. Without the
   cancel, termination can never be observed. (A `ScheduledThreadPoolExecutor` cancels periodic
   tasks itself, so the platform path worked by relying on that default.)
-- **`running = false` before cancel** -- the rebalance fence spins on
-  `cycleCount.get(t) <= snap && running`, and `LockSupport.parkNanos` *returns* on interrupt
-  without throwing, leaving the flag set. The fence exits via `running`, not the interrupt.
+- **`running = false` before cancel** -- the cancel interrupts a rebalance waiting for the dispatch
+  write lock; one that already holds it re-checks `running` before it commits.
 - **wait before the final drain** -- draining on the caller's thread while a drain loop is still
   inside `consume()` invokes the same handler concurrently, breaking the single-drain-thread
   invariant workers such as `MetricsAggregateWorker` depend on.
 
-The final drain deliberately ignores partition ownership, so partitions left `UNOWNED` by an
-interrupted rebalance are still flushed.
+The final drain empties every partition at once, regardless of which task owns it.
 
 **`awaitTermination` is not the safety mechanism -- the dispatch lock is.** The wait is a courtesy
 for orderly exit and can time out or be interrupted, and on either path a drain loop may still be
@@ -311,8 +317,8 @@ older one, which is then dispatched out of order after `shutdown()` has returned
 outside it runs `onIdle()` concurrently with the final dispatch, and implementations such as
 `MetricsAggregateWorker` flush the same worker state from `onIdle()`; and the loop's `running` test
 can pass just as shutdown completes. Read locks are shared, so drain loops still run concurrently
-with one another -- correct, since the partition selector routes a type to one partition and
-therefore one task. Nothing sleeps inside the body (backoff is applied by `scheduleDrain` after the
+with one another -- correct, since a type's rows go to one partition and a partition belongs to one
+task. The same span is what makes a rebalance safe: it commits under the WRITE lock. Nothing sleeps inside the body (backoff is applied by `scheduleDrain` after the
 loop exits), so the lock is held only for as long as the consumer runs. Blocking there is bounded by that consumer's
 own work and is preferable to interrupting it: no consumer is written to tolerate interruption
 mid-batch, and a truncated `executeBatch` or stream send is worse than the race being fixed, which

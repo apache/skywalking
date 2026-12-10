@@ -51,6 +51,15 @@ public class PartitionPolicy {
     }
 
     /**
+     * Whether the partition count grows as handlers are registered.
+     *
+     * @return true for {@link #adaptive()} policies
+     */
+    boolean isAdaptive() {
+        return adaptive;
+    }
+
+    /**
      * Fixed number of partitions.
      *
      * @param count the exact number of partitions

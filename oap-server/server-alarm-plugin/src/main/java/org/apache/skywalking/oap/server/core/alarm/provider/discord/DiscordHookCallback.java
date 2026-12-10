@@ -71,7 +71,11 @@ public class DiscordHookCallback extends HttpAlarmCallback {
             for (final var webHookUrl : setting.getWebhooks()) {
                 for (final var alarmMessage : messages) {
                     final var content = String.format(template, alarmMessage.getAlarmMessage());
-                    sendAlarmMessage(webHookUrl, content);
+                    try {
+                        sendAlarmMessage(webHookUrl, content);
+                    } catch (Exception e) {
+                        log.error("Failed to send alarm message to Discord: {}", webHookUrl.getUrl(), e);
+                    }
                 }
             }
         }

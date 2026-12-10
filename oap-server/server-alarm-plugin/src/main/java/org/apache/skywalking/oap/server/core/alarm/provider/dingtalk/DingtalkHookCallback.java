@@ -121,7 +121,11 @@ public class DingtalkHookCallback extends HttpAlarmCallback {
                 final var url = getUrl(webHookUrl);
                 for (final var alarmMessage : messages) {
                     final var requestBody = String.format(template, alarmMessage.getAlarmMessage());
-                    post(URI.create(url), requestBody, Map.of());
+                    try {
+                        post(URI.create(url), requestBody, Map.of());
+                    } catch (Exception e) {
+                        log.error("Failed to send alarm message to DingTalk: {}", url, e);
+                    }
                 }
             }
         }

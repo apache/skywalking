@@ -86,6 +86,8 @@ public class MetricsQueryEsDAO extends EsDAO implements IMetricsQueryDAO {
             String id = pointOfTime.id(condition.getEntity().buildId());
             if (mergedTable) {
                 id = IndexController.INSTANCE.generateDocId(condition.getName(), id);
+            } else {
+                id = IndexController.limitDocIdLength(id);
             }
             String indexName = IndexNames.pointIndex(family, pointOfTime.getPoint(), duration.getStep());
             indexIdsGroup.computeIfAbsent(indexName, v -> new ArrayList<>()).add(id);
@@ -148,6 +150,8 @@ public class MetricsQueryEsDAO extends EsDAO implements IMetricsQueryDAO {
             String id = pointOfTime.id(condition.getEntity().buildId());
             if (aggregationMode) {
                 id = IndexController.INSTANCE.generateDocId(condition.getName(), id);
+            } else {
+                id = IndexController.limitDocIdLength(id);
             }
             ids.add(id);
             String indexName = IndexNames.pointIndex(family, pointOfTime.getPoint(), duration.getStep());
@@ -282,6 +286,8 @@ public class MetricsQueryEsDAO extends EsDAO implements IMetricsQueryDAO {
             String id = pointOfTime.id(condition.getEntity().buildId());
             if (aggregationMode) {
                 id = IndexController.INSTANCE.generateDocId(condition.getName(), id);
+            } else {
+                id = IndexController.limitDocIdLength(id);
             }
             ids.add(id);
             String indexName = IndexNames.pointIndex(family, pointOfTime.getPoint(), duration.getStep());

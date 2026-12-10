@@ -40,7 +40,7 @@ metricsRules:
   - name: instance_memory_max_bytes
     exp: redis_memory_max_bytes
   - name: instance_memory_usage
-    exp: redis_memory_used_bytes * 100 / redis_memory_max_bytes
+    exp: (redis_memory_used_bytes * 100).safeDiv(redis_memory_max_bytes.valueGreater(0))
   - name: instance_total_commands_rate
     exp: redis_commands_total.sum(['cmd','host_name','service_instance_id']).rate('PT1M')
   - name: instance_hit_rate

@@ -247,6 +247,56 @@ public class WeLinkHookCallbackTest {
     }
 
     @Test
+    public void continuesSendingAfterEarlierPostFails() throws Exception {
+        final AtomicInteger messagePosts = new AtomicInteger();
+        final String token = "welink-test-token";
+        final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/token", exchange -> {
+            respond(exchange, 200, "{\"code\":\"0\",\"access_token\":\"" + token + "\"}");
+        });
+        server.createContext("/message", exchange -> {
+            try (InputStream in = exchange.getRequestBody()) {
+                in.readAllBytes();
+            }
+            final int n = messagePosts.incrementAndGet();
+            if (n == 1) {
+                exchange.close();
+                return;
+            }
+            respond(exchange, 200, "{\"code\":\"0\",\"message\":\"ok\"}");
+        });
+        server.start();
+        try {
+            final int port = server.getAddress().getPort();
+            final String base = "http://127.0.0.1:" + port;
+            final List<WeLinkSettings.WebHookUrl> webHooks = new ArrayList<>();
+            webHooks.add(new WeLinkSettings.WebHookUrl(
+                "clientId", "clientSecret", base + "/token", base + "/message", "robot", "1"));
+            final Rules rules = new Rules();
+            final WeLinkSettings setting = new WeLinkSettings("setting1", AlarmHooksType.welink, true);
+            setting.setWebhooks(webHooks);
+            setting.setTextTemplate("Apache SkyWalking Alarm: %s.");
+            rules.getWeLinkSettingsMap().put(setting.getFormattedName(), setting);
+            final WeLinkHookCallback callback = new WeLinkHookCallback(
+                new AlarmRulesWatcher(rules, null, null), HttpClient.newHttpClient(), Duration.ofSeconds(12),
+                new AlarmHttpDeliveryMetrics(new MetricsCreatorNoop()));
+            final List<AlarmMessage> alarmMessages = new ArrayList<>(2);
+            for (int i = 0; i < 2; i++) {
+                final AlarmMessage message = new AlarmMessage();
+                message.setScopeId(DefaultScopeDefine.SERVICE);
+                message.setRuleName("rule_" + i);
+                message.setAlarmMessage("alarm-" + i);
+                message.getHooks().add(setting.getFormattedName());
+                alarmMessages.add(message);
+            }
+            callback.doAlarm(alarmMessages);
+            Assertions.assertEquals(2, messagePosts.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     public void errorCodesInMessageResponseAreClassified() {
         final WeLinkHookCallback callback = new WeLinkHookCallback(
             new AlarmRulesWatcher(new Rules(), null, null), HttpClient.newHttpClient(), Duration.ofSeconds(12),

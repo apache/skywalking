@@ -20,6 +20,9 @@ package org.apache.skywalking.oap.server.receiver.ebpf.provider.handler;
 
 import org.apache.skywalking.apm.network.ebpf.accesslog.v3.AccessLogConnection;
 import org.apache.skywalking.apm.network.ebpf.accesslog.v3.AccessLogConnectionTLSMode;
+import org.apache.skywalking.apm.network.ebpf.accesslog.v3.AccessLogHTTPProtocol;
+import org.apache.skywalking.apm.network.ebpf.accesslog.v3.AccessLogHTTPProtocolRequest;
+import org.apache.skywalking.apm.network.ebpf.accesslog.v3.AccessLogHTTPProtocolRequestMethod;
 import org.apache.skywalking.apm.network.ebpf.accesslog.v3.AccessLogProtocolType;
 import org.apache.skywalking.apm.network.ebpf.accesslog.v3.ConnectionAddress;
 import org.apache.skywalking.apm.network.ebpf.accesslog.v3.EBPFAccessLogNodeInfo;
@@ -137,6 +140,27 @@ public class AccessLogServiceHandlerTest {
         assertEquals("svc-a.default", resolved.getLocal().getServiceName());
         assertEquals("svc-b.default", resolved.getRemote().getServiceName());
         assertTrue(resolved.isValid());
+    }
+
+    @Test
+    public void theHTTPEndpointNameExcludesTheQueryString() {
+        when(namingControl.formatEndpointName(any(), anyString())).thenAnswer(i -> i.getArgument(1));
+        readMetadata.put("10.0.0.1", address("svc-a.default"));
+        readMetadata.put("10.0.0.2", address("svc-b.default"));
+        final AccessLogServiceHandler.ConnectionInfo connection = handler.new ConnectionInfo(
+            namingControl, node, connection("10.0.0.1", "10.0.0.2"));
+
+        assertEquals("GET:/api/v1/query_range",
+                     handler.buildHTTPProtocolEndpointName(connection, http("/api/v1/query_range?query=up&step=15")));
+        assertEquals("GET:/api/v1/write", handler.buildHTTPProtocolEndpointName(connection, http("/api/v1/write")));
+    }
+
+    private static AccessLogHTTPProtocol http(final String path) {
+        return AccessLogHTTPProtocol.newBuilder()
+                                    .setRequest(AccessLogHTTPProtocolRequest.newBuilder()
+                                                                            .setMethod(AccessLogHTTPProtocolRequestMethod.Get)
+                                                                            .setPath(path))
+                                    .build();
     }
 
     private static AccessLogConnection connection(final String localIP, final String remoteIP) {

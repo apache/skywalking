@@ -21,7 +21,9 @@ package org.apache.skywalking.oap.server.receiver.envoy.als;
 import com.google.protobuf.Duration;
 import com.google.protobuf.Timestamp;
 import io.envoyproxy.envoy.data.accesslog.v3.AccessLogCommon;
+import io.envoyproxy.envoy.config.core.v3.RequestMethod;
 import io.envoyproxy.envoy.data.accesslog.v3.HTTPAccessLogEntry;
+import io.envoyproxy.envoy.data.accesslog.v3.HTTPRequestProperties;
 import io.envoyproxy.envoy.data.accesslog.v3.HTTPResponseProperties;
 import io.envoyproxy.envoy.data.accesslog.v3.TCPAccessLogEntry;
 import org.apache.skywalking.apm.network.servicemesh.v3.HTTPServiceMeshMetric;
@@ -181,6 +183,28 @@ public class LogEntry2MetricsAdapterTest {
 
         assertEquals(UNKNOWN_INTERNAL_LATENCY, metrics.getInternalRequestLatencyNanos());
         assertEquals(UNKNOWN_INTERNAL_LATENCY, metrics.getInternalResponseLatencyNanos());
+    }
+
+    @Test
+    public void testHTTPEndpointExcludesQueryString() {
+        final HTTPAccessLogEntry entry = HTTPAccessLogEntry.newBuilder()
+            .setRequest(HTTPRequestProperties.newBuilder()
+                .setRequestMethod(RequestMethod.GET)
+                .setPath("/api/v1/query_range?query=up&start=1700000000"))
+            .build();
+
+        assertEquals("GET:/api/v1/query_range", new LogEntry2MetricsAdapter(entry, null, null).endpoint());
+    }
+
+    @Test
+    public void testHTTPEndpointWithoutQueryString() {
+        final HTTPAccessLogEntry entry = HTTPAccessLogEntry.newBuilder()
+            .setRequest(HTTPRequestProperties.newBuilder()
+                .setRequestMethod(RequestMethod.POST)
+                .setPath("/api/v1/write"))
+            .build();
+
+        assertEquals("POST:/api/v1/write", new LogEntry2MetricsAdapter(entry, null, null).endpoint());
     }
 
     @Test

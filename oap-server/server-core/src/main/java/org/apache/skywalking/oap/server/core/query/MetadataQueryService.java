@@ -23,10 +23,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -62,15 +65,22 @@ public class MetadataQueryService implements org.apache.skywalking.oap.server.li
     public MetadataQueryService(ModuleManager moduleManager, CoreModuleConfig moduleConfig) {
         this.moduleManager = moduleManager;
 
+        // Reload in the background: a synchronous refresh runs in whichever query thread trips it, and
+        // listing every service from storage can take seconds on a large mesh.
+        final ExecutorService refresher = Executors.newSingleThreadExecutor(runnable -> {
+            final Thread thread = new Thread(runnable, "service-cache-refresh");
+            thread.setDaemon(true);
+            return thread;
+        });
         this.serviceCache = CacheBuilder.newBuilder()
             .maximumSize(1)
             .refreshAfterWrite(moduleConfig.getServiceCacheRefreshInterval(), TimeUnit.SECONDS)
-            .build(new CacheLoader<>() {
+            .build(CacheLoader.asyncReloading(new CacheLoader<>() {
                 @Override
                 public Map<String, List<Service>> load(Boolean key) throws Exception {
                     return mapAllServices();
                 }
-            });
+            }, refresher));
     }
 
     private IMetadataQueryDAO getMetadataQueryDAO() {
@@ -92,15 +102,21 @@ public class MetadataQueryService implements org.apache.skywalking.oap.server.li
         return this.serviceCache.get(true);
     }
 
+    /**
+     * @return the services with a row in the layer and group (either may be empty to match all), each with every
+     * layer it is stored in.
+     */
     @SneakyThrows
     public List<Service> listServices(final String layer, final String group) throws IOException {
-        return this.combineServices(this.serviceCache.get(true).values().stream().flatMap(Collection::stream)
-            .filter(svc -> {
+        return this.combineServices(this.serviceCache.get(true).values().stream()
+            .filter(rows -> rows.stream().anyMatch(svc -> {
                 if (StringUtils.isNotEmpty(layer) && !svc.getLayers().contains(layer)) {
                     return false;
                 }
                 return StringUtils.isEmpty(group) || Objects.equals(svc.getGroup(), group);
-            }).collect(Collectors.toList()));
+            }))
+            .flatMap(Collection::stream)
+            .collect(Collectors.toList()));
     }
 
     @SneakyThrows
@@ -182,16 +198,30 @@ public class MetadataQueryService implements org.apache.skywalking.oap.server.li
         }));
     }
 
+    /**
+     * Merges services of the same name into one, with the union of their layers. The services come from
+     * {@link #serviceCache} and are shared by every query, so a merge builds a new {@link Service} instead of adding
+     * layers to a cached one.
+     */
     private List<Service> combineServices(List<Service> services) {
         if (CollectionUtils.isEmpty(services)) {
             return Collections.emptyList();
         }
         return new ArrayList<>(services.stream()
                                        .collect(Collectors.toMap(Service::getName, service -> service,
-                                                                 (s1, s2) -> {
-                                                                     s1.getLayers().addAll(s2.getLayers());
-                                                                     return s1;
-                                                                 }
+                                                                 MetadataQueryService::mergeLayers
                                        )).values());
+    }
+
+    private static Service mergeLayers(final Service first, final Service second) {
+        final Service merged = new Service();
+        merged.setId(first.getId());
+        merged.setName(first.getName());
+        merged.setShortName(first.getShortName());
+        merged.setGroup(first.getGroup());
+        final Set<String> layers = new HashSet<>(first.getLayers());
+        layers.addAll(second.getLayers());
+        merged.setLayers(layers);
+        return merged;
     }
 }
