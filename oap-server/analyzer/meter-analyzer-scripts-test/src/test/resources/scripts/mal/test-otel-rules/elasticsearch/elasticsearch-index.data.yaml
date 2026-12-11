@@ -534,7 +534,7 @@ expected:
       - labels:
           cluster: 'elasticsearch::test-cluster'
           index: test-value
-        value: 1.0
+        value: 1000.0
   meter_elasticsearch_index_search_query_avg_time:
     entities:
       - scope: ENDPOINT
@@ -545,7 +545,7 @@ expected:
       - labels:
           cluster: 'elasticsearch::test-cluster'
           index: test-value
-        value: 1.0
+        value: 1000.0
   meter_elasticsearch_index_search_scroll_avg_time:
     entities:
       - scope: ENDPOINT
@@ -556,7 +556,7 @@ expected:
       - labels:
           cluster: 'elasticsearch::test-cluster'
           index: test-value
-        value: 1.0
+        value: 1000.0
   meter_elasticsearch_index_search_suggest_avg_time:
     entities:
       - scope: ENDPOINT
@@ -567,7 +567,7 @@ expected:
       - labels:
           cluster: 'elasticsearch::test-cluster'
           index: test-value
-        value: 1.0
+        value: 1000.0
   meter_elasticsearch_index_indices_docs_primary:
     entities:
       - scope: ENDPOINT
