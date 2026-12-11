@@ -19,7 +19,7 @@ name: CI
 on:
   pull_request:
   schedule:
-    - cron: "0 18 * * *" # TimeZone: UTC 0
+    - cron: "17 18 * * *" # TimeZone: UTC 0
 
 concurrency:
   group: skywalking-${{ github.event.pull_request.number || github.ref }}
@@ -61,7 +61,7 @@ jobs:
   dependency-license:
     if: |
       ( always() && ! cancelled() ) &&
-      ((github.event_name == 'schedule' && github.repository == 'apache/skywalking') || needs.changes.outputs.pom == 'true')
+      ((github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || needs.changes.outputs.pom == 'true')
     name: Dependency licenses
     needs: [changes]
     runs-on: ubuntu-24.04
@@ -92,9 +92,9 @@ jobs:
           fi
 
   sanity-check:
-    if: ( always() && ! cancelled() ) && (github.event_name == 'schedule' && github.repository == 'apache/skywalking') || (github.event_name != 'schedule')
+    if: ( always() && ! cancelled() ) && (github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || (github.event_name != 'schedule')
     name: Sanity check results
-    needs: [license-header, code-style, dependency-license]
+    needs: [license-header, code-style, dependency-license, changes]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -108,20 +108,44 @@ jobs:
     # Check if anything related to Actual code / CI(functional testing) is changed
     # set outputs for other jobs to access for if conditions
     runs-on: ubuntu-24.04
-    # To prevent error when there's no base branch
-    if: github.event_name != 'schedule'
+    # On schedule, only decides whether the nightly runs (see the nightly step)
+    if: github.event_name != 'schedule' || github.repository == 'apache/skywalking'
     timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
     outputs:
       oap: ${{ steps.filter.outputs.oap }}
       pom: ${{ steps.filter.outputs.pom }}
+      nightly: ${{ steps.nightly.outputs.run }}
     steps:
+      # Skip the nightly when master hasn't moved since the last scheduled run that
+      # passed, so an unchanged tree isn't re-tested. Only a pass counts: a failed
+      # run may have stopped before any test job ran, and a real test failure on an
+      # unchanged tree is worth repeating. Runs anyway if the lookup fails.
+      - name: Check whether master moved since the last nightly
+        id: nightly
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last_sha=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/skywalking.yaml/runs?event=schedule&branch=master&status=completed&per_page=20" \
+            --jq '[.workflow_runs[] | select(.conclusion == "success")][0].head_sha // ""' || true)
+          if [[ -n "${last_sha}" && "${last_sha}" == "${GITHUB_SHA}" ]]; then
+            echo "master is still at ${GITHUB_SHA}, which the last nightly already passed on; skipping."
+            echo "run=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+          fi
       - uses: actions/checkout@v7 # required for push event
+        if: github.event_name != 'schedule'
         with:
           fetch-depth: 0
           submodules: true
           persist-credentials: false
       - name: Filter
         id: filter
+        if: github.event_name != 'schedule'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           list-files: 'shell'
@@ -156,7 +180,7 @@ jobs:
   dist-tar:
     if: |
       ( always() && ! cancelled() ) &&
-      ((github.event_name == 'schedule' && github.repository == 'apache/skywalking') || needs.changes.outputs.oap == 'true')
+      ((github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || needs.changes.outputs.oap == 'true')
     name: Build dist tar
     needs: [changes]
     runs-on: ubuntu-24.04
@@ -188,7 +212,7 @@ jobs:
   docker:
     if: |
       ( always() && ! cancelled() ) &&
-      ((github.event_name == 'schedule' && github.repository == 'apache/skywalking') || needs.changes.outputs.oap == 'true')
+      ((github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || needs.changes.outputs.oap == 'true')
     name: Docker images
     needs: [sanity-check, dist-tar, changes]
     runs-on: ubuntu-24.04
@@ -226,7 +250,7 @@ jobs:
   unit-test:
     if: |
       ( always() && ! cancelled() ) &&
-      ((github.event_name == 'schedule' && github.repository == 'apache/skywalking') || needs.changes.outputs.oap == 'true')
+      ((github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || needs.changes.outputs.oap == 'true')
     name: Unit test
     needs: [sanity-check, changes]
     runs-on: ${{ matrix.os }}
@@ -270,7 +294,7 @@ jobs:
   integration-test:
     if: |
       ( always() && ! cancelled() ) &&
-      ((github.event_name == 'schedule' && github.repository == 'apache/skywalking') || needs.changes.outputs.oap == 'true')
+      ((github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || needs.changes.outputs.oap == 'true')
     name: Integration test
     needs: [sanity-check, changes]
     runs-on: ubuntu-24.04
@@ -311,7 +335,7 @@ jobs:
   slow-integration-test:
     if: |
       ( always() && ! cancelled() ) &&
-      ((github.event_name == 'schedule' && github.repository == 'apache/skywalking') || needs.changes.outputs.oap == 'true')
+      ((github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || needs.changes.outputs.oap == 'true')
     name: Slow Integration Tests
     needs: [sanity-check, changes]
     runs-on: ubuntu-24.04
@@ -346,9 +370,9 @@ jobs:
   e2e-test:
     if: |
       ( always() && ! cancelled() ) &&
-      ((github.event_name == 'schedule' && github.repository == 'apache/skywalking') || needs.changes.outputs.oap == 'true')
+      ((github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || needs.changes.outputs.oap == 'true')
     name: ${{ matrix.test.name }}
-    needs: [docker, dist-tar]
+    needs: [docker, dist-tar, changes]
     runs-on: ${{ matrix.test.runs-on || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
@@ -1005,9 +1029,9 @@ jobs:
   e2e-test-istio:
     if: |
       ( always() && ! cancelled() ) &&
-      ((github.event_name == 'schedule' && github.repository == 'apache/skywalking') || needs.changes.outputs.oap == 'true')
+      ((github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || needs.changes.outputs.oap == 'true')
     name: Istio ALS
-    needs: [docker]
+    needs: [docker, changes]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -1083,9 +1107,9 @@ jobs:
   e2e-test-istio-ambient:
     if: |
       ( always() && ! cancelled() ) &&
-      ((github.event_name == 'schedule' && github.repository == 'apache/skywalking') || needs.changes.outputs.oap == 'true')
+      ((github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || needs.changes.outputs.oap == 'true')
     name: Istio Ambient ALS
-    needs: [docker]
+    needs: [docker, changes]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -1155,9 +1179,9 @@ jobs:
   e2e-test-java-versions:
     if: |
       ( always() && ! cancelled() ) &&
-      ((github.event_name == 'schedule' && github.repository == 'apache/skywalking') || needs.changes.outputs.oap == 'true')
+      ((github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || needs.changes.outputs.oap == 'true')
     name: Java ${{ matrix.java-version }}
-    needs: [docker]
+    needs: [docker, changes]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -1205,9 +1229,9 @@ jobs:
   e2e-test-banyandb-stages:
     if: |
       ( always() && ! cancelled() ) &&
-      ((github.event_name == 'schedule' && github.repository == 'apache/skywalking') || needs.changes.outputs.oap == 'true')
+      ((github.event_name == 'schedule' && needs.changes.outputs.nightly == 'true') || needs.changes.outputs.oap == 'true')
     name: ${{ matrix.test.name }}
-    needs: [docker, dist-tar]
+    needs: [docker, dist-tar, changes]
     runs-on: ${{ matrix.test.runs-on || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
