@@ -62,7 +62,7 @@ public abstract class HistogramMetrics extends Metrics {
     public final void combine(@SourceFrom int value, @Arg(min = 1) int step, @Arg(min = 0) int maxNumOfSteps) {
         if (!dataset.hasData()) {
             for (int i = 0; i <= maxNumOfSteps; i++) {
-                String key = String.valueOf(i * step);
+                String key = DataTableKeys.of(i * step);
                 dataset.put(key, 0L);
             }
         }
@@ -71,7 +71,7 @@ public abstract class HistogramMetrics extends Metrics {
         if (index > maxNumOfSteps) {
             index = maxNumOfSteps;
         }
-        String idx = String.valueOf(index * step);
+        String idx = DataTableKeys.of(index * step);
 
         dataset.valueAccumulation(idx, 1L);
     }

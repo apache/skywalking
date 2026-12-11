@@ -83,7 +83,7 @@ public abstract class PercentileMetrics extends Metrics implements MultiIntValue
         this.isCalculated = false;
         this.precision = precision;
 
-        String index = String.valueOf(value / precision);
+        String index = DataTableKeys.of(value / precision);
         dataset.valueAccumulation(index, 1L);
     }
 
@@ -118,7 +118,7 @@ public abstract class PercentileMetrics extends Metrics implements MultiIntValue
                     int roof = roofs[rankIdx];
 
                     if (count >= roof) {
-                        percentileValues.put(String.valueOf(rankIdx), Long.parseLong(key) * precision);
+                        percentileValues.put(DataTableKeys.of(rankIdx), Long.parseLong(key) * precision);
                         loopIndex++;
                     } else {
                         break;
