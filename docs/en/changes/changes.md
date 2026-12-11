@@ -124,6 +124,7 @@
 * Reload the service list in the background. Every `serviceCacheRefreshInterval` (10 s), whichever caller found the cached list due for a refresh read every service from storage before it could go on: a query, or the alarm check on the metrics persistence path, or the hierarchy and endpoint-grouping timers. On a large mesh that read takes seconds (2.2–2.9 s for 100,000 services on Elasticsearch). The list now reloads on its own thread, and callers keep using the current list until the new one is ready.
 * Keep a `StorageID`'s first two fragments in fields instead of a list of fragments with a boxed `Long`. Every metrics row caches its ID, so this saves about 80 bytes per row (about 1.8 GB for 20 million rows). The built ID and the fragments `read()` returns are unchanged.
 * Share the keys of percentile, percentile2 and histogram tables (bucket and rank numbers below 1024, and the percentile labels) across metrics rows instead of a new string per key per row, including tables read back from storage or received from another OAP node. Key values are unchanged.
+* Keep `DataTable` entries in two arrays sorted by key instead of a `HashMap`, about two thirds less heap per percentile, histogram, status-code and labeled metrics table. Stored and remote-sent tables keep their format and now list entries in key order; old and new OAPs read each other's. Where a label limit is reached, the label sets kept are the first in key order rather than hash order.
 
 #### UI
 
