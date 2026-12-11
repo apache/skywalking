@@ -23,9 +23,11 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.Layer;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
+import org.apache.skywalking.oap.server.core.config.ConfigService;
 import org.apache.skywalking.oap.server.core.profiling.trace.ProfileLanguageType;
 import org.apache.skywalking.oap.server.core.storage.StorageData;
 import org.apache.skywalking.oap.server.core.storage.model.ColumnName;
@@ -47,6 +49,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.joining;
@@ -108,7 +111,47 @@ public class JDBCTableInstaller extends ModelInstaller {
     @Override
     @SneakyThrows
     public void createTable(Model model, StorageManipulationOpt opt) {
+        final boolean addsColumnsToToday = model.isTimeSeries()
+            && lacksColumns(TableHelper.getTable(model, todayTimeBucket()), model.getColumns());
         createTable(model, todayTimeBucket(), opt);
+        if (addsColumnsToToday) {
+            addColumnsToOtherDayTables(model, opt);
+        }
+    }
+
+    /**
+     * Adds the columns today's table lacked to the model's other existing day tables too: the ones within the TTL,
+     * which still take writes, as a row goes to the table of its own time bucket and every insert names every column
+     * (a late record, or one stored just after an upgrade near midnight), and tomorrow's, which the history-delete
+     * job of the release before may have created. That job adds the columns to tomorrow's table too, but only one
+     * {@code dataKeeperExecutePeriod} after boot, and not at all when the data keeper is off. Runs only when today's
+     * table exists and lacks a column, the boot after a schema change, so a new install or a new day costs nothing.
+     */
+    private void addColumnsToOtherDayTables(final Model model, final StorageManipulationOpt opt) throws SQLException {
+        final ConfigService configService =
+            moduleManager.find(CoreModule.NAME).provider().getService(ConfigService.class);
+        final int ttl = model.isRecord() ? configService.getRecordDataTTL() : configService.getMetricsDataTTL();
+        final long now = System.currentTimeMillis();
+        final long today = todayTimeBucket();
+        final var jdbcClient = (JDBCClient) client;
+        // -1 is tomorrow.
+        for (int daysAgo = -1; daysAgo < ttl; daysAgo++) {
+            final long timeBucket = TimeBucket.getTimeBucket(now - TimeUnit.DAYS.toMillis(daysAgo), DownSampling.Day);
+            if (timeBucket != today && jdbcClient.tableExists(TableHelper.getTable(model, timeBucket))) {
+                createTable(model, timeBucket, opt);
+            }
+        }
+    }
+
+    private boolean lacksColumns(final String table, final List<ModelColumn> columns) throws SQLException {
+        if (!((JDBCClient) client).tableExists(table)) {
+            return false;
+        }
+        final Set<String> databaseColumns = getDatabaseColumns(table);
+        return columns.stream()
+                      .map(ModelColumn::getColumnName)
+                      .map(ColumnName::getStorageName)
+                      .anyMatch(not(databaseColumns::contains));
     }
 
     @SneakyThrows
