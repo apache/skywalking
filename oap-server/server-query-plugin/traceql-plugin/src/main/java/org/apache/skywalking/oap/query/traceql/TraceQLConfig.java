@@ -49,7 +49,6 @@ public class TraceQLConfig extends ModuleConfig {
     private long lookback = 86400000L;
     private String zipkinTracesListResultTags = ZIPKIN_TRACES_LIST_RESULT_TAGS;
     private String skywalkingTracesListResultTags = SKYWALKING_TRACES_LIST_RESULT_TAGS;
-    private String otlpTracesListResultTags = OTLP_TRACES_LIST_RESULT_TAGS;
 
     private static final String ZIPKIN_TRACES_LIST_RESULT_TAGS = String.join(
         Const.COMMA,
@@ -57,11 +56,6 @@ public class TraceQLConfig extends ModuleConfig {
         "error"
     );
 
-    private static final String OTLP_TRACES_LIST_RESULT_TAGS = String.join(
-        Const.COMMA,
-        "http.request.method",
-        "http.response.status_code"
-    );
     private static final String SKYWALKING_TRACES_LIST_RESULT_TAGS = String.join(
         Const.COMMA,
         "http.method",

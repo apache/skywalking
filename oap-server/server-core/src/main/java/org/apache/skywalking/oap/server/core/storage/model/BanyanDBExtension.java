@@ -78,6 +78,23 @@ public class BanyanDBExtension {
     private final boolean enableSort;
 
     /**
+     * A trace model gives this column no tag: it is the span payload, {@link BanyanDB.Trace.DataBinary}, or held only
+     * inside it, {@link BanyanDB.Trace.InSpanPayloadOnly}. Every other column of a trace model is a tag.
+     */
+    @Getter
+    private final boolean spanPayload;
+
+    public BanyanDBExtension(final int seriesIDIdx,
+                             final int shardingKeyIdx,
+                             final boolean shouldIndex,
+                             final BanyanDB.Stream.IndexRule.IndexType indexType,
+                             final boolean isMeasureField,
+                             final BanyanDB.AnalyzerType analyzer,
+                             final boolean enableSort) {
+        this(seriesIDIdx, shardingKeyIdx, shouldIndex, indexType, isMeasureField, analyzer, enableSort, false);
+    }
+
+    /**
      * @return true if this column is a part of SeriesID
      */
     public boolean isSeriesID() {

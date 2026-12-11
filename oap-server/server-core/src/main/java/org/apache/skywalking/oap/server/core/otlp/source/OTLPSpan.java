@@ -86,6 +86,9 @@ public class OTLPSpan extends Source {
     @Setter
     @Getter
     private byte[] dataBinary;
+    @Setter
+    @Getter
+    private byte[] spanCompact;
 
     @Override
     public String toJson() {
@@ -111,6 +114,7 @@ public class OTLPSpan extends Source {
         }
         obj.add("tags", tagArray);
         obj.addProperty("dataBinaryLength", dataBinary == null ? 0 : dataBinary.length);
+        obj.addProperty("spanCompactLength", spanCompact == null ? 0 : spanCompact.length);
         return obj.toString();
     }
 }

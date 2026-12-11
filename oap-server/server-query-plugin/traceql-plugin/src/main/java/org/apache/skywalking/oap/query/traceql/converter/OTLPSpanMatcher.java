@@ -44,10 +44,13 @@ public final class OTLPSpanMatcher {
     private final OTLPTraceQueryCondition condition;
     private final NamingControl namingControl;
     /**
-     * The index forms of every tag condition, see {@link OTLPSpanRecord#indexedTags}: one entry per condition,
-     * holding the one scoped form or the two forms an unscoped key accepts.
+     * One entry per tag condition.
      */
-    private final List<List<String>> tags = new ArrayList<>();
+    private final List<TagCondition> tags = new ArrayList<>();
+    /**
+     * The scoped keys the {@code span_compact} copies keep, or null when the spans are whole.
+     */
+    private final Set<String> compactTagKeys;
 
     /**
      * Compares the raw names; for tests. Production code passes the {@link NamingControl}.
@@ -61,11 +64,28 @@ public final class OTLPSpanMatcher {
      *                      the comparison sees the names the storage matched; null compares the raw names
      */
     public OTLPSpanMatcher(final OTLPTraceQueryCondition condition, final NamingControl namingControl) {
+        this(condition, namingControl, null);
+    }
+
+    /**
+     * @param compactTagKeys the spans are {@code span_compact} copies, which keep only these scoped keys:
+     *                       {@code receiver-otel}'s {@code otlpTracesListResultTags} and
+     *                       {@code otlpTraceSearchableTags}, see {@code ConfigService#getOtlpSpanCompactTagKeys}.
+     *                       A tag condition then fails a span only when no form matches and the copy tells every
+     *                       scope the condition may match: it carries the key, or the key is one it keeps, so the
+     *                       whole span lacks it too. A key the copy may have dropped is left to the storage, which
+     *                       matched it on the whole span. Null when the spans are whole. A span read in full,
+     *                       stored without a copy, is matched strictly, see
+     *                       {@link #matches(Resource, InstrumentationScope, Span, String, String, String, boolean)}
+     */
+    public OTLPSpanMatcher(final OTLPTraceQueryCondition condition, final NamingControl namingControl,
+                           final Set<String> compactTagKeys) {
         this.condition = condition;
         this.namingControl = namingControl;
+        this.compactTagKeys = compactTagKeys;
         if (condition.getTags() != null) {
             for (final Tag tag : condition.getTags()) {
-                tags.add(OTLPSpanRecord.indexedTags(tag.getKey(), tag.getValue()));
+                tags.add(new TagCondition(tag.getKey(), tag.getValue()));
             }
         }
     }
@@ -74,21 +94,44 @@ public final class OTLPSpanMatcher {
         return matches(resource, scope, span, "");
     }
 
+    public boolean matches(final Resource resource, final InstrumentationScope scope, final Span span,
+                           final String storedService) {
+        return matches(resource, scope, span, storedService, "", "");
+    }
+
     /**
      * @param storedService the service the span was stored under, which the search matched and the receiver may
      *                      have grouped, see {@code receiver-otel.otlpServiceGroupKeys}; empty for a span stored
      *                      without it, whose service is resolved from the resource as the receiver did
+     * @param storedInstance the stored {@code service_instance} column, resolved by the receiver as this does from
+     *                       the resource; empty for a span stored without it
+     * @param storedPeer     the stored {@code peer_service} column, formatted by the receiver as this does; empty for
+     *                       a span stored without it
      */
     public boolean matches(final Resource resource, final InstrumentationScope scope, final Span span,
-                           final String storedService) {
+                           final String storedService, final String storedInstance, final String storedPeer) {
+        return matches(resource, scope, span, storedService, storedInstance, storedPeer, true);
+    }
+
+    /**
+     * @param compact the span is a {@code span_compact} copy, {@code SpanWrapper.compact}; false for a span read in
+     *                full, whose missing attribute proves the span lacks it, so it gets no leniency for the keys the
+     *                copy drops
+     */
+    public boolean matches(final Resource resource, final InstrumentationScope scope, final Span span,
+                           final String storedService, final String storedInstance, final String storedPeer,
+                           final boolean compact) {
         final String serviceName = StringUtil.isNotEmpty(storedService) ? storedService : formatServiceName(
             attribute(resource.getAttributesList(), OTLPSpanRecord.SERVICE_NAME_RESOURCE_KEYS));
+        final String instance = StringUtil.isNotEmpty(storedInstance) ? storedInstance
+            : attribute(resource.getAttributesList(), OTLPSpanRecord.SERVICE_INSTANCE_RESOURCE_KEYS);
+        final String peer = StringUtil.isNotEmpty(storedPeer) ? storedPeer : formatServiceName(
+            attribute(span.getAttributesList(), List.of(OTLPSpanRecord.PEER_SERVICE_ATTRIBUTE)));
         if (differs(condition.getServiceName(), serviceName)
-            || differs(condition.getServiceInstance(), attribute(resource.getAttributesList(), OTLPSpanRecord.SERVICE_INSTANCE_RESOURCE_KEYS))
+            || differs(condition.getServiceInstance(), instance)
             || differs(condition.getScopeName(), scope.getName())
             || differs(condition.getSpanName(), formatSpanName(serviceName, span.getName()))
-            || differs(condition.getPeerService(), formatServiceName(
-                attribute(span.getAttributesList(), List.of(OTLPSpanRecord.PEER_SERVICE_ATTRIBUTE))))) {
+            || differs(condition.getPeerService(), peer)) {
             return false;
         }
         if (condition.getKind() != null && condition.getKind() != span.getKindValue()) {
@@ -108,14 +151,19 @@ public final class OTLPSpanMatcher {
             return true;
         }
         final Set<String> rendered = new HashSet<>();
+        final Set<String> carried = new HashSet<>();
         for (final KeyValue attribute : resource.getAttributesList()) {
+            carried.add(OTLPSpanRecord.RESOURCE_TAG_PREFIX + attribute.getKey());
             rendered.add(OTLPSpanRecord.RESOURCE_TAG_PREFIX + attribute.getKey() + "=" + OTLPValues.render(attribute.getValue()));
         }
         for (final KeyValue attribute : span.getAttributesList()) {
+            carried.add(OTLPSpanRecord.SPAN_TAG_PREFIX + attribute.getKey());
             rendered.add(OTLPSpanRecord.SPAN_TAG_PREFIX + attribute.getKey() + "=" + OTLPValues.render(attribute.getValue()));
         }
-        for (final List<String> forms : tags) {
-            if (forms.stream().noneMatch(rendered::contains)) {
+        for (final TagCondition tag : tags) {
+            if (tag.forms.stream().noneMatch(rendered::contains)
+                && (compactTagKeys == null || !compact
+                || tag.scopedKeys.stream().allMatch(key -> carried.contains(key) || compactTagKeys.contains(key)))) {
                 return false;
             }
         }
@@ -149,5 +197,25 @@ public final class OTLPSpanMatcher {
             }
         }
         return "";
+    }
+
+    private static final class TagCondition {
+        /**
+         * The index forms the condition matches, see {@link OTLPSpanRecord#indexedTags}: the one scoped form, or the
+         * two an unscoped key accepts.
+         */
+        private final List<String> forms;
+        /**
+         * The scoped attribute keys of {@link #forms}.
+         */
+        private final List<String> scopedKeys;
+
+        TagCondition(final String key, final String value) {
+            this.forms = OTLPSpanRecord.indexedTags(key, value);
+            this.scopedKeys = key.startsWith(OTLPSpanRecord.RESOURCE_TAG_PREFIX)
+                || key.startsWith(OTLPSpanRecord.SPAN_TAG_PREFIX)
+                ? List.of(key)
+                : List.of(OTLPSpanRecord.RESOURCE_TAG_PREFIX + key, OTLPSpanRecord.SPAN_TAG_PREFIX + key);
+        }
     }
 }
