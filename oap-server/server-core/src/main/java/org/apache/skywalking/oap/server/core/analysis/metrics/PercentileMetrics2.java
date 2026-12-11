@@ -30,8 +30,6 @@ import org.apache.skywalking.oap.server.core.storage.annotation.BanyanDB;
 import org.apache.skywalking.oap.server.core.storage.annotation.Column;
 import org.apache.skywalking.oap.server.core.storage.annotation.ElasticSearch;
 
-import static org.apache.skywalking.oap.server.core.analysis.metrics.DataLabel.PERCENTILE_LABEL_NAME;
-
 /**
  * Replace the deprecated {@link PercentileMetrics}.
  * Calculate the multiple P50/75/90/95/99 values once for all
@@ -82,7 +80,7 @@ public abstract class PercentileMetrics2 extends Metrics implements LabeledValue
         this.isCalculated = false;
         this.precision = precision;
 
-        String index = String.valueOf(value / precision);
+        String index = DataTableKeys.of(value / precision);
         dataset.valueAccumulation(index, 1L);
     }
 
@@ -117,9 +115,7 @@ public abstract class PercentileMetrics2 extends Metrics implements LabeledValue
                     int roof = roofs[rankIdx];
 
                     if (count >= roof) {
-                        DataLabel label = new DataLabel();
-                        label.put(PERCENTILE_LABEL_NAME, String.valueOf(RANKS[rankIdx]));
-                        percentileValues.put(label.toString(), Long.parseLong(key) * precision);
+                        percentileValues.put(DataTableKeys.percentileLabel(rankIdx), Long.parseLong(key) * precision);
                         loopIndex++;
                     } else {
                         break;
