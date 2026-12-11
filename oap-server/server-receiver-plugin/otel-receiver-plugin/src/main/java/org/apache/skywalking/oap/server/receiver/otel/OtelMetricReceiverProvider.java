@@ -86,6 +86,14 @@ public class OtelMetricReceiverProvider extends ModuleProvider {
                 "receiver-otel.default.otlpTraceSearchableTags entries must name their scope, `resource.<key>` or "
                     + "`span.<key>`, got " + config.getUnscopedOtlpTraceSearchableTags());
         }
+        // Read only by the otlp-traces handler, see start(), so a metrics-only deployment keeping an old unscoped value
+        // still boots.
+        if (config.getEnabledHandlers().contains(OpenTelemetryTraceHandler.TYPE) && config.isOtlpTraceStorageNative()
+            && !config.getUnscopedOtlpTracesListResultTags().isEmpty()) {
+            throw new ModuleStartException(
+                "receiver-otel.default.otlpTracesListResultTags entries must name their scope, `resource.<key>` or "
+                    + "`span.<key>`, got " + config.getUnscopedOtlpTracesListResultTags());
+        }
         metricRequestProcessor = new OpenTelemetryMetricRequestProcessor(
             getManager(), config);
         registerServiceImplementation(OpenTelemetryMetricRequestProcessor.class, metricRequestProcessor);
@@ -107,11 +115,15 @@ public class OtelMetricReceiverProvider extends ModuleProvider {
     @Override
     public void start() throws ServiceNotProvidedException, ModuleStartException {
         metricRequestProcessor.start();
+        final ConfigService configService = getManager().find(CoreModule.NAME).provider().getService(ConfigService.class);
         if (config.getEnabledHandlers().contains(OpenTelemetryLogHandler.TYPE)) {
             // OTLP logs index these keys instead of core's searchableLogsTags; the log query, which reads all logs
             // from one table, must accept them too.
-            getManager().find(CoreModule.NAME).provider().getService(ConfigService.class)
-                        .addSearchableLogsTagKeys(config.getOtlpLogSearchableTags());
+            configService.addSearchableLogsTagKeys(config.getOtlpLogSearchableTags());
+        }
+        if (config.getEnabledHandlers().contains(OpenTelemetryTraceHandler.TYPE) && config.isOtlpTraceStorageNative()) {
+            // The TraceQL OTLP matcher tells a key a compact copy dropped from one the span lacks by this set.
+            configService.addOtlpSpanCompactTagKeys(config.getOtlpSpanCompactTagKeys());
         }
         for (Handler h : handlers) {
             h.init(getManager(), config);

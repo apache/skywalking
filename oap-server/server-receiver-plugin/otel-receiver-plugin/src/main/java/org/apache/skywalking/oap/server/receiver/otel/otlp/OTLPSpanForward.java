@@ -86,6 +86,10 @@ public class OTLPSpanForward {
 
     private final ModuleManager moduleManager;
     private final Set<String> searchableTagKeys;
+    /**
+     * The scoped keys the compact copy keeps, see {@link OtelMetricReceiverConfig#getOtlpSpanCompactTagKeys()}.
+     */
+    private final Set<String> compactTagKeys;
     private final long samplerBoundary;
     private final boolean sampleAll;
     private final RateLimiter rateLimiter;
@@ -95,6 +99,7 @@ public class OTLPSpanForward {
     public OTLPSpanForward(final OtelMetricReceiverConfig config, final ModuleManager moduleManager) {
         this.moduleManager = moduleManager;
         this.searchableTagKeys = new HashSet<>(config.getOtlpTraceSearchableTags());
+        this.compactTagKeys = config.getOtlpSpanCompactTagKeys();
         final float sampleRate = (float) config.getOtlpTraceSampleRate() / 10000;
         this.samplerBoundary = (long) (Long.MAX_VALUE * sampleRate);
         this.sampleAll = config.getOtlpTraceSampleRate() == 10000;
@@ -179,6 +184,14 @@ public class OTLPSpanForward {
                                                                    .addSpans(stored))
                                           .build()
                                           .toByteArray());
+        source.setSpanCompact(ResourceSpans.newBuilder()
+                                           .setResource(Resource.newBuilder()
+                                                                .addAllAttributes(compactAttributes(OTLPSpanRecord.RESOURCE_TAG_PREFIX, resource.getAttributesList())))
+                                           .addScopeSpans(ScopeSpans.newBuilder()
+                                                                    .setScope(scope.toBuilder().clearAttributes())
+                                                                    .addSpans(compactSpan(stored)))
+                                           .build()
+                                           .toByteArray());
         getReceiver().receive(source);
 
         final OTLPService service = new OTLPService();
@@ -329,6 +342,31 @@ public class OTLPSpanForward {
             }
         }
         return peerService;
+    }
+
+    private Span compactSpan(final Span span) {
+        return span.toBuilder()
+                   .clearAttributes()
+                   .addAllAttributes(compactAttributes(OTLPSpanRecord.SPAN_TAG_PREFIX, span.getAttributesList()))
+                   .setDroppedAttributesCount(0)
+                   .clearEvents()
+                   .setDroppedEventsCount(0)
+                   .clearLinks()
+                   .setDroppedLinksCount(0)
+                   .build();
+    }
+
+    /**
+     * @param scopePrefix {@code resource.} or {@code span.}, the scope {@link #compactTagKeys} names the attributes of
+     */
+    private List<KeyValue> compactAttributes(final String scopePrefix, final List<KeyValue> attributes) {
+        final List<KeyValue> listed = new ArrayList<>();
+        for (final KeyValue attribute : attributes) {
+            if (compactTagKeys.contains(scopePrefix + attribute.getKey())) {
+                listed.add(attribute);
+            }
+        }
+        return listed;
     }
 
     private void addAutocompleteTag(final long minuteTimeBucket, final String key, final String value) {

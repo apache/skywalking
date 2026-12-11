@@ -118,7 +118,7 @@ input:
         node_type: 'hot'
         group: 'test-group'
       value: 100.0
-  banyandb_system_cpu_num:
+  banyandb_system_cpu_limit_cores:
     - labels:
         cluster: 'test-cluster'
         pod_name: 'test-pod'

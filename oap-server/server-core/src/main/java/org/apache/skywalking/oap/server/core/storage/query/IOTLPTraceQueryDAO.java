@@ -59,8 +59,14 @@ public interface IOTLPTraceQueryDAO extends DAO {
     List<SpanWrapper> queryTraceById(String traceId, @Nullable Duration duration) throws IOException;
 
     /**
+     * The conditions match the whole stored span, but each returned wrapper carries the span's compact copy,
+     * {@code span_compact}, not {@code data_binary}: the TraceQL search and its filtered tag lookups read only the
+     * attributes the copy keeps. {@link #queryTraceById} returns the whole spans.
+     *
      * @return the spans of every matched trace, grouped by trace, newest trace first for
-     * {@code QueryOrder.BY_START_TIME} and longest first for {@code QueryOrder.BY_DURATION}.
+     * {@code QueryOrder.BY_START_TIME} and longest first for {@code QueryOrder.BY_DURATION}. Each wrapper is
+     * {@code OTLPSpanRecord#getCompactSpanWrapper}. A span stored before {@code span_compact} existed has no copy:
+     * Elasticsearch and JDBC read its {@code data_binary} for it, BanyanDB returns an empty span.
      */
     List<List<SpanWrapper>> queryTraces(OTLPTraceQueryCondition condition) throws IOException;
 

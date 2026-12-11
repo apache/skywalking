@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OTLPSpanRecordWrapperTest {
 
@@ -45,5 +47,33 @@ class OTLPSpanRecordWrapperTest {
         record.setDataBinary(new byte[0]);
 
         assertEquals("", record.getSpanWrapper().getService());
+    }
+
+    @Test
+    void theCompactWrapperCarriesTheCopy() {
+        final OTLPSpanRecord record = new OTLPSpanRecord();
+        record.setSpanCompact(new byte[] {4, 5});
+        record.setDataBinary(new byte[] {1, 2, 3});
+
+        assertArrayEquals(new byte[] {4, 5}, record.getCompactSpanWrapper().getSpan().toByteArray());
+        assertTrue(record.getCompactSpanWrapper().getCompact());
+    }
+
+    /**
+     * A span stored before span_compact existed: the whole span the DAO read stands in for the copy.
+     */
+    @Test
+    void theCompactWrapperFallsBackToTheWholeSpan() {
+        final OTLPSpanRecord record = new OTLPSpanRecord();
+        record.setSpanCompact(new byte[0]);
+        record.setDataBinary(new byte[] {1, 2, 3});
+
+        assertArrayEquals(new byte[] {1, 2, 3}, record.getCompactSpanWrapper().getSpan().toByteArray());
+        assertFalse(record.getCompactSpanWrapper().getCompact());
+    }
+
+    @Test
+    void theCompactWrapperIsEmptyWithNeitherSpan() {
+        assertEquals(0, new OTLPSpanRecord().getCompactSpanWrapper().getSpan().size());
     }
 }

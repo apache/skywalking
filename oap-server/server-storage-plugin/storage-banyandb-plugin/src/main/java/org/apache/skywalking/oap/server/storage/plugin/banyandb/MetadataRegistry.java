@@ -278,8 +278,10 @@ public enum MetadataRegistry {
         builder.setSpanIdTagName(model.getBanyanDBModelExtension().getSpanIdColumn());
         for (final ModelColumn col : model.getColumns()) {
             final String columnStorageName = col.getColumnName().getStorageName();
-            // skip no index column, since they are not supposed to be queried
-            if (!col.getBanyanDBExtension().shouldIndex()) {
+            // The span payload, and a column held only inside it, are no tag. Every other column is one, a storageOnly
+            // column included, as on streams and measures: a trace tag is indexed only when a @BanyanDB.Trace.IndexRule
+            // names it.
+            if (col.getBanyanDBExtension().isSpanPayload()) {
                 continue;
             }
             if (columnStorageName.equals(Record.TIME_BUCKET)) {

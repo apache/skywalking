@@ -523,6 +523,7 @@ abstract class JDBCOTLPTraceQueryITBase {
                 OTLPSpanRecord.RESOURCE_TAG_PREFIX + ENVIRONMENT + "=" + environment,
                 tenantScope + TENANT + "=" + tenant));
             record.setDataBinary(label.getBytes(StandardCharsets.UTF_8));
+            record.setSpanCompact(label.getBytes(StandardCharsets.UTF_8));
             record.setTimeBucket(TimeBucket.getRecordTimeBucket(start));
             return record;
         }

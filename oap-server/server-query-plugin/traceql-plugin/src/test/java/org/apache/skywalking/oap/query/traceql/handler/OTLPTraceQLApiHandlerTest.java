@@ -30,6 +30,7 @@ import java.util.Set;
 import org.apache.skywalking.oap.query.traceql.TraceQLConfig;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.TagType;
+import org.apache.skywalking.oap.server.core.config.ConfigService;
 import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.query.TagAutoCompleteQueryService;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
@@ -62,6 +63,7 @@ class OTLPTraceQLApiHandlerTest {
         when(moduleManager.find(CoreModule.NAME)).thenReturn(providerHolder);
         when(providerHolder.provider()).thenReturn(serviceHolder);
         when(serviceHolder.getService(NamingControl.class)).thenReturn(mock(NamingControl.class));
+        when(serviceHolder.getService(ConfigService.class)).thenReturn(mock(ConfigService.class));
         when(serviceHolder.getService(TagAutoCompleteQueryService.class)).thenReturn(tagAutoCompleteQueryService);
         when(tagAutoCompleteQueryService.queryTagAutocompleteKeys(eq(TagType.OTLP), any())).thenReturn(new LinkedHashSet<>(List.of(
             "resource.service.instance.id",
