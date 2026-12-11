@@ -152,7 +152,7 @@ public class DataTable implements StorageDataComplexObject<DataTable>, ToJson {
         for (String keyValue : keyValues) {
             int i = keyValue.lastIndexOf(Const.KEY_VALUE_SPLIT);
             if (i > 0) {
-                String key = keyValue.substring(0, i);
+                String key = DataTableKeys.canonical(keyValue.substring(0, i));
                 String value = keyValue.substring(i + 1);
                 if (StringUtil.isNotEmpty(key) && StringUtil.isNotEmpty(value)) {
                     this.data.put(key, Long.parseLong(value));
