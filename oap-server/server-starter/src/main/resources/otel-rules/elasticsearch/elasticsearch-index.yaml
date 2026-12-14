@@ -91,13 +91,13 @@ metricsRules:
     exp: elasticsearch_index_stats_indexing_throttle_time_seconds_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M')
 
   - name: search_fetch_avg_time
-    exp: elasticsearch_index_stats_search_fetch_time_seconds_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') / elasticsearch_index_stats_search_fetch_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M')
+    exp: elasticsearch_index_stats_search_fetch_time_seconds_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') / elasticsearch_index_stats_search_fetch_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') * 1000
   - name: search_query_avg_time
-    exp: elasticsearch_index_stats_search_query_time_seconds_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') / elasticsearch_index_stats_search_query_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M')
+    exp: elasticsearch_index_stats_search_query_time_seconds_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') / elasticsearch_index_stats_search_query_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') * 1000
   - name: search_scroll_avg_time
-    exp: elasticsearch_index_stats_search_scroll_time_seconds_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') / elasticsearch_index_stats_search_scroll_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M')
+    exp: elasticsearch_index_stats_search_scroll_time_seconds_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') / elasticsearch_index_stats_search_scroll_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') * 1000
   - name: search_suggest_avg_time
-    exp: elasticsearch_index_stats_search_suggest_time_seconds_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') / elasticsearch_index_stats_search_suggest_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M')
+    exp: elasticsearch_index_stats_search_suggest_time_seconds_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') / elasticsearch_index_stats_search_suggest_total.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index']).rate('PT1M') * 1000
 
   - name: indices_docs_primary
     exp: elasticsearch_indices_docs_primary.tagNotEqual('cluster','unknown_cluster').sum(['cluster' , 'index'])
