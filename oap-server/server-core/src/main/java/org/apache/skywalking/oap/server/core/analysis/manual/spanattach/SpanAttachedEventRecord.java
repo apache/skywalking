@@ -83,6 +83,7 @@ public class SpanAttachedEventRecord extends Record implements BanyanDBTrace {
     private String traceSegmentId;
     @Column(name = TRACE_SPAN_ID)
     private String traceSpanId;
+    @BanyanDB.Trace.DataBinary
     @Column(name = DATA_BINARY, storageOnly = true)
     private byte[] dataBinary;
     @Setter

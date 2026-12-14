@@ -84,7 +84,7 @@ public class OpenTelemetryTraceHandler
      * The resource attributes an instance name is taken from, in the order the OTLP logs handler uses.
      */
     private static final List<String> INSTANCE_KEYS = List.of("service.instance.id", "service.instance");
-    static final String SERVICE_LAYER_KEY = "service.layer";
+    public static final String SERVICE_LAYER_KEY = "service.layer";
     private static final String NO_SERVICE_NAME_MESSAGE =
         "resource carries none of service.name, faas.name, k8s.deployment.name, process.executable.name";
 

@@ -41,6 +41,7 @@ public class OTLPSpanRecordDispatcher implements SourceDispatcher<OTLPSpan> {
         record.setDuration(source.getDuration());
         record.setTags(source.getTags());
         record.setDataBinary(source.getDataBinary());
+        record.setSpanCompact(source.getSpanCompact());
         record.setTimeBucket(source.getTimeBucket());
         RecordStreamProcessor.getInstance().in(record);
     }

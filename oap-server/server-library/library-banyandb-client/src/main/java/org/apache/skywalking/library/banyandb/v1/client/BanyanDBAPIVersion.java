@@ -32,7 +32,11 @@ import lombok.Getter;
  */
 @Getter
 public enum BanyanDBAPIVersion {
-    V0_11("0.11", "0.11", "0.13"),
+    V0_11("0.11", "0.11", "0.12", "0.13"),
+    /**
+     * Adds {@code WITH EXCLUDE_SPAN} to a BydbQL trace query, and {@code exclude_span} to {@code trace.v1.QueryRequest}.
+     */
+    V0_12("0.12", "0.12", "0.13"),
     V0_13("0.13", "0.13");
 
     /**

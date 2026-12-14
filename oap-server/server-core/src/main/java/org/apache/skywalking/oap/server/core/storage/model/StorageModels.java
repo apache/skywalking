@@ -441,6 +441,8 @@ public class StorageModels implements IModelManager, ModelRegistry, ModelManipul
                     || field.isAnnotationPresent(BanyanDB.IndexMode.EnableSort.class)
                     || field.isAnnotationPresent(BanyanDB.Stream.EnableSort.class);
                 final boolean shouldIndex = !noIndexing && !column.storageOnly();
+                final boolean spanPayload = field.isAnnotationPresent(BanyanDB.Trace.DataBinary.class)
+                    || field.isAnnotationPresent(BanyanDB.Trace.InSpanPayloadOnly.class);
                 BanyanDBExtension banyanDBExtension = new BanyanDBExtension(
                     banyanDBSeriesIDIndex(field),
                     banyanDBShardingKey == null ? -1 : banyanDBShardingKey.index(),
@@ -448,7 +450,8 @@ public class StorageModels implements IModelManager, ModelRegistry, ModelManipul
                     banyanDBIndexRule == null ? BanyanDB.Stream.IndexRule.IndexType.INVERTED : banyanDBIndexRule.indexType(),
                     field.isAnnotationPresent(BanyanDB.Measure.Field.class),
                     banyanDBAnalyzer(field),
-                    enableSort
+                    enableSort,
+                    spanPayload
                 );
 
                 final ModelColumn modelColumn = new ModelColumn(

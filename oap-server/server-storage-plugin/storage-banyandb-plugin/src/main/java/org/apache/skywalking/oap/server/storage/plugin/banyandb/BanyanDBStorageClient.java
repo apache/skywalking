@@ -36,6 +36,7 @@ import org.apache.skywalking.banyandb.property.v1.BanyandbProperty.ApplyRequest.
 import org.apache.skywalking.banyandb.property.v1.BanyandbProperty.DeleteResponse;
 import org.apache.skywalking.banyandb.property.v1.BanyandbProperty.Property;
 import org.apache.skywalking.banyandb.stream.v1.BanyandbStream;
+import org.apache.skywalking.library.banyandb.v1.client.BanyanDBAPIVersion;
 import org.apache.skywalking.library.banyandb.v1.client.BanyanDBClient;
 import org.apache.skywalking.library.banyandb.v1.client.MeasureQueryResponse;
 import org.apache.skywalking.library.banyandb.v1.client.MeasureWrite;
@@ -152,6 +153,15 @@ public class BanyanDBStorageClient implements Client, HealthCheckable {
     @Override
     public void shutdown() throws IOException {
         this.client.close();
+    }
+
+    /**
+     * @param version the API version that introduced what the caller would send
+     * @return true when the connected server works with code written for that version; false before
+     * {@link #connect()} has verified the server's version
+     */
+    public boolean isServerCompatibleWith(final BanyanDBAPIVersion version) {
+        return version.isCompatibleWith(this.client.getServerAPIVersion());
     }
 
     /**

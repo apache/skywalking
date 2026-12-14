@@ -19,6 +19,9 @@
 package org.apache.skywalking.oap.server.storage.plugin.jdbc.common.dao;
 
 import com.google.common.base.Strings;
+import com.google.common.cache.CacheBuilder;
+import com.google.common.cache.CacheLoader;
+import com.google.common.cache.LoadingCache;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -30,6 +33,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
@@ -65,9 +69,31 @@ public class JDBCOTLPTraceQueryDAO implements IOTLPTraceQueryDAO {
      * The alias of the aggregate a search ranks traces by, {@code min(start_time)} or {@code max(duration)}.
      */
     private static final String RANK_COLUMN = "rank_value";
+    private static final String STORED_COLUMNS = "select " + String.join(", ",
+        OTLPSpanRecord.TRACE_ID, OTLPSpanRecord.SERVICE_NAME, OTLPSpanRecord.SERVICE_INSTANCE,
+        OTLPSpanRecord.PEER_SERVICE);
+    /**
+     * The copy, and the whole span only for a row without one: a span stored before {@code span_compact} existed, or
+     * one stored with an empty copy, which {@code HashMapConverter.ToStorage} writes as {@code ''}.
+     */
+    private static final String COMPACT_COLUMNS = STORED_COLUMNS + ", " + OTLPSpanRecord.SPAN_COMPACT
+        + ", case when " + OTLPSpanRecord.SPAN_COMPACT + " is null or " + OTLPSpanRecord.SPAN_COMPACT
+        + " = '' then " + OTLPSpanRecord.DATA_BINARY
+        + " end as " + OTLPSpanRecord.DATA_BINARY + " from ";
+    /**
+     * For a day table created before {@code span_compact} existed that never gained it: the boot adds a new column to
+     * the day tables within the TTL only when today's table exists and lacks it, see
+     * {@code JDBCTableInstaller#createTable(Model, StorageManipulationOpt)}, so an upgrade booting before today's
+     * table was created leaves the older ones as they are.
+     */
+    private static final String WHOLE_SPAN_COLUMNS = STORED_COLUMNS + ", " + OTLPSpanRecord.DATA_BINARY + " from ";
 
     private final JDBCClient jdbcClient;
     private final TableHelper tableHelper;
+    private final LoadingCache<String, Boolean> compactColumnByTable =
+        CacheBuilder.newBuilder()
+                    .expireAfterWrite(10, TimeUnit.MINUTES)
+                    .build(CacheLoader.from(this::hasCompactColumn));
 
     @Override
     @SneakyThrows
@@ -279,7 +305,8 @@ public class JDBCOTLPTraceQueryDAO implements IOTLPTraceQueryDAO {
         for (final String table : tables) {
             final StringBuilder sql = new StringBuilder();
             final List<Object> parameters = new ArrayList<>(traceIds.size() + 1);
-            sql.append("select * from ").append(table);
+            final boolean withCompactColumn = compactColumnByTable.getUnchecked(table);
+            sql.append(withCompactColumn ? COMPACT_COLUMNS : WHOLE_SPAN_COLUMNS).append(table);
             sql.append(" where ").append(JDBCTableInstaller.TABLE_COLUMN).append(" = ?");
             parameters.add(OTLPSpanRecord.INDEX_NAME);
             sql.append(" and ").append(OTLPSpanRecord.TRACE_ID)
@@ -289,7 +316,8 @@ public class JDBCOTLPTraceQueryDAO implements IOTLPTraceQueryDAO {
             jdbcClient.executeQuery(sql.toString(), resultSet -> {
                 while (resultSet.next()) {
                     final String traceId = resultSet.getString(OTLPSpanRecord.TRACE_ID);
-                    groupedByTraceId.computeIfAbsent(traceId, k -> new ArrayList<>()).add(buildSpanWrapper(resultSet));
+                    groupedByTraceId.computeIfAbsent(traceId, k -> new ArrayList<>())
+                                    .add(buildCompactSpanWrapper(resultSet, withCompactColumn));
                 }
                 return null;
             }, parameters.toArray(new Object[0]));
@@ -304,19 +332,43 @@ public class JDBCOTLPTraceQueryDAO implements IOTLPTraceQueryDAO {
     }
 
     /**
-     * The JDBC storages keep {@code data_binary} as base64 text, the way the segment DAO reads it.
+     * The JDBC storages keep {@code data_binary} and {@code span_compact} as base64 text, the way the segment DAO
+     * reads it.
      */
     private static SpanWrapper buildSpanWrapper(final ResultSet resultSet) throws SQLException {
-        final OTLPSpanRecord record = new OTLPSpanRecord();
-        record.setTraceId(resultSet.getString(OTLPSpanRecord.TRACE_ID));
-        record.setSpanId(resultSet.getString(OTLPSpanRecord.SPAN_ID));
-        record.setServiceName(resultSet.getString(OTLPSpanRecord.SERVICE_NAME));
-        final String dataBinaryBase64 = resultSet.getString(OTLPSpanRecord.DATA_BINARY);
-        if (!Strings.isNullOrEmpty(dataBinaryBase64)) {
-            record.setDataBinary(Base64.getDecoder().decode(dataBinaryBase64));
-        } else {
-            record.setDataBinary(new byte[0]);
-        }
+        final OTLPSpanRecord record = storedColumns(resultSet);
+        record.setDataBinary(decodeBase64(resultSet.getString(OTLPSpanRecord.DATA_BINARY)));
         return record.getSpanWrapper();
+    }
+
+    /**
+     * Reads {@link #COMPACT_COLUMNS} or {@link #WHOLE_SPAN_COLUMNS}; without a copy, the whole span stands in, see
+     * {@link OTLPSpanRecord#getCompactSpanWrapper()}.
+     */
+    private static SpanWrapper buildCompactSpanWrapper(final ResultSet resultSet,
+                                                       final boolean withCompactColumn) throws SQLException {
+        final OTLPSpanRecord record = storedColumns(resultSet);
+        if (withCompactColumn) {
+            record.setSpanCompact(decodeBase64(resultSet.getString(OTLPSpanRecord.SPAN_COMPACT)));
+        }
+        record.setDataBinary(decodeBase64(resultSet.getString(OTLPSpanRecord.DATA_BINARY)));
+        return record.getCompactSpanWrapper();
+    }
+
+    @SneakyThrows
+    private boolean hasCompactColumn(final String table) {
+        return jdbcClient.getTableColumns(table).contains(OTLPSpanRecord.SPAN_COMPACT);
+    }
+
+    private static OTLPSpanRecord storedColumns(final ResultSet resultSet) throws SQLException {
+        final OTLPSpanRecord record = new OTLPSpanRecord();
+        record.setServiceName(resultSet.getString(OTLPSpanRecord.SERVICE_NAME));
+        record.setServiceInstance(resultSet.getString(OTLPSpanRecord.SERVICE_INSTANCE));
+        record.setPeerService(resultSet.getString(OTLPSpanRecord.PEER_SERVICE));
+        return record;
+    }
+
+    private static byte[] decodeBase64(final String value) {
+        return Strings.isNullOrEmpty(value) ? new byte[0] : Base64.getDecoder().decode(value);
     }
 }

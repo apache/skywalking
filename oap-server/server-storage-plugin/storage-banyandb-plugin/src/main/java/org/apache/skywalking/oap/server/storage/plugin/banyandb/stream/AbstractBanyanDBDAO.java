@@ -24,7 +24,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import org.apache.skywalking.banyandb.model.v1.BanyandbModel;
+import org.apache.skywalking.library.banyandb.v1.client.APISince;
 import org.apache.skywalking.library.banyandb.v1.client.AbstractQuery;
+import org.apache.skywalking.library.banyandb.v1.client.BanyanDBAPIVersion;
 import org.apache.skywalking.library.banyandb.v1.client.MeasureQueryResponse;
 import org.apache.skywalking.library.banyandb.v1.client.Span;
 import org.apache.skywalking.library.banyandb.v1.client.StreamQueryResponse;
@@ -452,6 +454,24 @@ public abstract class AbstractBanyanDBDAO extends AbstractDAO<BanyanDBStorageCli
                                                       String traceModelName,
                                                       TimestampRange timestampRange,
                                                       Conditions where) throws IOException {
+        return queryTraceDebuggable(isColdStage, traceModelName, timestampRange, where, Collections.emptyList(), false);
+    }
+
+    /**
+     * {@link #queryTraceDebuggable(boolean, String, TimestampRange, Conditions)} that also projects the given tags
+     * of each span, and can leave out its raw span data.
+     *
+     * @param tagProjection the tags to return with each span, empty for none
+     * @param excludeSpan   whether to ask for no raw span data, so a span carries only its id and projected tags. It
+     *                      is sent only to a server of API version 0.12 or later; an older server still returns
+     *                      the span data
+     */
+    protected TraceQueryResponse queryTraceDebuggable(boolean isColdStage,
+                                                      String traceModelName,
+                                                      TimestampRange timestampRange,
+                                                      Conditions where,
+                                                      List<String> tagProjection,
+                                                      boolean excludeSpan) throws IOException {
         final MetadataRegistry.Schema schema = MetadataRegistry.INSTANCE.findRecordMetadata(traceModelName);
         if (schema == null) {
             throw new IllegalArgumentException("schema is not registered");
@@ -463,7 +483,9 @@ public abstract class AbstractBanyanDBDAO extends AbstractDAO<BanyanDBStorageCli
             if (traceContext != null) {
                 span = traceContext.createSpan("Query BanyanDB Trace");
             }
-            final StringBuilder ql = new StringBuilder("SELECT () FROM TRACE ")
+            final StringBuilder ql = new StringBuilder("SELECT ")
+                .append(tagProjection.isEmpty() ? "()" : String.join(", ", tagProjection))
+                .append(" FROM TRACE ")
                 .append(schema.getMetadata().name())
                 .append(" IN ").append(schema.getMetadata().getGroup());
             if (isColdStage) {
@@ -471,7 +493,7 @@ public abstract class AbstractBanyanDBDAO extends AbstractDAO<BanyanDBStorageCli
             }
             ql.append(" TIME BETWEEN ? AND ?");
             where.limitIfAbsent(getClient().getResultWindowMaxSize());
-            ql.append(where.buildQl(debug));
+            ql.append(where.buildQl(debug, excludeSpan && serverParsesExcludeSpan()));
             final List<Serializable<BanyandbModel.TagValue>> params = timeBoundedParams(timestampRange, where.params());
             final TraceQueryResponse response =
                 getClient().queryTrace(ql.toString(), params.toArray(new Serializable[0]));
@@ -490,6 +512,15 @@ public abstract class AbstractBanyanDBDAO extends AbstractDAO<BanyanDBStorageCli
                 traceContext.stopSpan(span);
             }
         }
+    }
+
+    /**
+     * @return true when the server parses {@code WITH EXCLUDE_SPAN}; one older than API version 0.12 fails the whole
+     * query on it
+     */
+    @APISince(BanyanDBAPIVersion.V0_12)
+    private boolean serverParsesExcludeSpan() {
+        return getClient().isServerCompatibleWith(BanyanDBAPIVersion.V0_12);
     }
 
     private void addDBTrace2DebuggingTrace(Trace trace, DebuggingTraceContext traceContext, DebuggingSpan parentSpan) {

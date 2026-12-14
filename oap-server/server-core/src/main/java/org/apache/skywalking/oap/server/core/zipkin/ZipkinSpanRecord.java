@@ -131,14 +131,17 @@ public class ZipkinSpanRecord extends Record implements BanyanDBTrace {
     private String localEndpointServiceName;
     @Setter
     @Getter
+    @BanyanDB.Trace.InSpanPayloadOnly
     @Column(name = LOCAL_ENDPOINT_IPV4, storageOnly = true)
     private String localEndpointIPV4;
     @Setter
     @Getter
+    @BanyanDB.Trace.InSpanPayloadOnly
     @Column(name = LOCAL_ENDPOINT_IPV6, storageOnly = true)
     private String localEndpointIPV6;
     @Setter
     @Getter
+    @BanyanDB.Trace.InSpanPayloadOnly
     @Column(name = LOCAL_ENDPOINT_PORT, storageOnly = true)
     private int localEndpointPort;
     @Setter
@@ -147,22 +150,27 @@ public class ZipkinSpanRecord extends Record implements BanyanDBTrace {
     private String remoteEndpointServiceName;
     @Setter
     @Getter
+    @BanyanDB.Trace.InSpanPayloadOnly
     @Column(name = REMOTE_ENDPOINT_IPV4, storageOnly = true)
     private String remoteEndpointIPV4;
     @Setter
     @Getter
+    @BanyanDB.Trace.InSpanPayloadOnly
     @Column(name = REMOTE_ENDPOINT_IPV6, storageOnly = true)
     private String remoteEndpointIPV6;
     @Setter
     @Getter
+    @BanyanDB.Trace.InSpanPayloadOnly
     @Column(name = REMOTE_ENDPOINT_PORT, storageOnly = true)
     private int remoteEndpointPort;
     @Setter
     @Getter
+    @BanyanDB.Trace.InSpanPayloadOnly
     @Column(name = ANNOTATIONS, storageOnly = true, length = 50000)
     private JsonObject annotations;
     @Setter
     @Getter
+    @BanyanDB.Trace.InSpanPayloadOnly
     @Column(name = TAGS, storageOnly = true, length = 50000)
     private JsonObject tags;
     @Setter

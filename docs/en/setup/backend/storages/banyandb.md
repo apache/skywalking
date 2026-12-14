@@ -3,12 +3,12 @@
 [BanyanDB](https://github.com/apache/skywalking-banyandb) is a dedicated storage implementation developed by the SkyWalking Team and the community. Activate BanyanDB as the storage by setting the storage provider to **banyandb**.
 
 The BanyanDB server compatibility relies on API versions. A BanyanDB server reports its API version, and several BanyanDB
-releases share one API version. This OAP release works with BanyanDB servers reporting API version `0.11` or `0.13`. The
+releases share one API version. This OAP release works with BanyanDB servers reporting API version `0.11`, `0.12` or `0.13`. The
 BanyanDB releases of each API version are listed in the [API versions mapping](https://skywalking.apache.org/docs/skywalking-banyandb/latest/installation/versions/).
 
 If the BanyanDB server API version is not compatible with the OAP server, the OAP server will not start, and the following error message will be displayed:
 ```shell
-... ERROR [] - ... Incompatible BanyanDB server API version: 0.x. Supported versions: 0.11, 0.13
+... ERROR [] - ... Incompatible BanyanDB server API version: 0.x. Supported versions: 0.11, 0.12, 0.13
 org.apache.skywalking.oap.server.library.module.ModuleStartException: Incompatible BanyanDB server API version...
 ```
 

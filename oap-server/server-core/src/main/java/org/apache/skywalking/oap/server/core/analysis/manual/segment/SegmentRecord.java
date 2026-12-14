@@ -111,6 +111,7 @@ public class SegmentRecord extends Record implements BanyanDBTrace {
     private int isError;
     @Setter
     @Getter
+    @BanyanDB.Trace.DataBinary
     @Column(name = DATA_BINARY, storageOnly = true)
     private byte[] dataBinary;
     @Setter

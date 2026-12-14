@@ -29,6 +29,14 @@ message SpanWrapper {
     // OTLP only: the service the span was stored under, which the receiver may have grouped from a resource
     // attribute and so is not always the span's service.name. Empty for a span stored before this field existed.
     string service = 3;
+    // OTLP only: the stored service_instance and peer_service columns, which the TraceQL search matches a span
+    // against when the span is its compact copy, without the attributes they were resolved from. Empty for a span
+    // stored before these fields existed.
+    string service_instance = 4;
+    string peer_service = 5;
+    // OTLP only: the span is the stored span_compact copy, which kept only some attributes, so a missing attribute
+    // doesn't prove the span lacks it. False for a span read in full, data_binary.
+    bool compact = 6;
 }
 
 enum Source {

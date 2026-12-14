@@ -587,6 +587,7 @@ public abstract class OTLPTraceQueryEsDAOITBase {
                 OTLPSpanRecord.RESOURCE_TAG_PREFIX + ENVIRONMENT + "=" + environment,
                 tenantScope + TENANT + "=" + tenant));
             record.setDataBinary(label.getBytes(StandardCharsets.UTF_8));
+            record.setSpanCompact(label.getBytes(StandardCharsets.UTF_8));
             record.setTimeBucket(TimeBucket.getRecordTimeBucket(start));
             return record;
         }
@@ -731,6 +732,7 @@ public abstract class OTLPTraceQueryEsDAOITBase {
         record.setDuration(1_000_000L);
         record.setTags(Collections.singletonList(OTLPSpanRecord.RESOURCE_TAG_PREFIX + "service.name=" + RANKED));
         record.setDataBinary((traceId + "/" + spanId).getBytes(StandardCharsets.UTF_8));
+        record.setSpanCompact((traceId + "/" + spanId).getBytes(StandardCharsets.UTF_8));
         record.setTimeBucket(TimeBucket.getRecordTimeBucket(start));
         return record;
     }

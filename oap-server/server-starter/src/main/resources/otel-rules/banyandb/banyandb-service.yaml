@@ -51,9 +51,10 @@ metricsRules:
   # metric service without the system collector), so this never emits a lifecycle row.
   - name: reporting_instances
     exp: banyandb_system_up_time.count(['cluster','container_name','pod_name'])
-  # cluster CPU capacity = sum of per-container visible core counts (no lifecycle series).
+  # cluster CPU capacity = sum of per-container CPU limits, in cores (no lifecycle series). BanyanDB reports the limit
+  # as `cpu_limit_cores` since apache/skywalking-banyandb#1498, which removed `cpu_num`.
   - name: total_cpu_cores
-    exp: banyandb_system_cpu_num.sum(['cluster'])
+    exp: banyandb_system_cpu_limit_cores.sum(['cluster'])
   # cluster memory used (bytes). kind='used' is a real wire value (kind in total/used/used_percent).
   - name: total_memory_used
     exp: banyandb_system_memory_state.tagEqual('kind','used').sum(['cluster'])

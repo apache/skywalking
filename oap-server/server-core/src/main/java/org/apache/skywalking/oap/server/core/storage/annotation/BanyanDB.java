@@ -315,10 +315,22 @@ public @interface BanyanDB {
         /**
          * No trace tag for this column: BanyanDB holds its value only inside the span payload, which queries decode
          * to rebuild the span. Use it only for a value the record's {@link BanyanDBTrace#getSpanWrapper()} encodes.
+         * A trace model otherwise stores every column as a tag, a {@code storageOnly} one with no index, see
+         * {@link DataBinary} for the column that is the payload itself.
          */
         @Target({ElementType.FIELD})
         @Retention(RetentionPolicy.RUNTIME)
         @interface InSpanPayloadOnly {
+        }
+
+        /**
+         * No trace tag for this column: its bytes are the span payload, which the record's
+         * {@link BanyanDBTrace#getSpanWrapper()} sends as the span. Unlike a {@code storageOnly} column, which a trace
+         * model stores as a tag with no index, as streams and measures do, this one would only duplicate the payload.
+         */
+        @Target({ElementType.FIELD})
+        @Retention(RetentionPolicy.RUNTIME)
+        @interface DataBinary {
         }
 
         /**

@@ -213,6 +213,7 @@ public class BanyanDBOTLPTraceQueryIT {
         span.setTags(Arrays.asList(OTLPSpanRecord.RESOURCE_TAG_PREFIX + "service.name=" + SERVICE,
                                    OTLPSpanRecord.SPAN_TAG_PREFIX + "http.method=" + httpMethod));
         span.setDataBinary(label.getBytes(StandardCharsets.UTF_8));
+        span.setSpanCompact(label.getBytes(StandardCharsets.UTF_8));
         span.setTimeBucket(TimeBucket.getRecordTimeBucket(startTime));
         return span;
     }

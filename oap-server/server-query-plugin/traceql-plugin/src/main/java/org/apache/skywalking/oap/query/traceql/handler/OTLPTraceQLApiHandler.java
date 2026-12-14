@@ -24,13 +24,11 @@ import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.common.ResponseHeaders;
 import io.grafana.tempo.tempopb.TraceByIDResponse;
-import io.opentelemetry.proto.trace.v1.ResourceSpans;
 import io.opentelemetry.proto.trace.v1.Span;
 import io.opentelemetry.proto.trace.v1.Status;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -49,6 +47,7 @@ import org.apache.skywalking.oap.query.traceql.rt.TraceQLQueryParams;
 import org.apache.skywalking.oap.query.traceql.rt.TraceQLQueryParser;
 import org.apache.skywalking.oap.server.core.Const;
 import org.apache.skywalking.oap.server.core.CoreModule;
+import org.apache.skywalking.oap.server.core.config.ConfigService;
 import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.TagType;
@@ -92,27 +91,22 @@ public class OTLPTraceQLApiHandler extends TraceQLApiHandler {
 
     private final OTLPTraceQueryService queryService;
     private final NamingControl namingControl;
+    /**
+     * Live: {@code receiver-otel} registers the keys when it starts, which may be after this handler is built.
+     */
+    private final Set<String> compactTagKeys;
     private final TagAutoCompleteQueryService tagAutoCompleteQueryService;
     private final TraceQLConfig config;
-    private final Set<String> allowedTags;
 
     public OTLPTraceQLApiHandler(final ModuleManager moduleManager, final TraceQLConfig config) {
         this.queryService = new OTLPTraceQueryService(moduleManager);
         this.namingControl = moduleManager.find(CoreModule.NAME).provider().getService(NamingControl.class);
+        this.compactTagKeys = moduleManager.find(CoreModule.NAME).provider().getService(ConfigService.class)
+                                           .getOtlpSpanCompactTagKeys();
         this.tagAutoCompleteQueryService = moduleManager.find(CoreModule.NAME)
                                                         .provider()
                                                         .getService(TagAutoCompleteQueryService.class);
         this.config = config;
-        final Set<String> allowedTagsInit = new HashSet<>();
-        if (StringUtil.isNotBlank(config.getOtlpTracesListResultTags())) {
-            allowedTagsInit.addAll(Arrays.stream(config.getOtlpTracesListResultTags().split(Const.COMMA))
-                                         .map(String::trim)
-                                         .filter(tag -> !tag.isEmpty())
-                                         .collect(Collectors.toList()));
-        }
-        allowedTagsInit.add(SPAN_KIND);
-        allowedTagsInit.add(SERVICE_NAME);
-        this.allowedTags = allowedTagsInit;
     }
 
     @Override
@@ -176,15 +170,11 @@ public class OTLPTraceQLApiHandler extends TraceQLApiHandler {
                 condition.setMaxDurationNanos(parseDuration(maxDuration.get()) * 1000L);
             }
 
-            final List<List<SpanWrapper>> wrapped = queryService.queryTraces(condition);
-            final List<List<ResourceSpans>> traces = new ArrayList<>(wrapped.size());
-            final List<List<String>> services = new ArrayList<>(wrapped.size());
-            for (final List<SpanWrapper> trace : wrapped) {
-                traces.add(OTLPTraceAssembler.decode(trace));
-                services.add(OTLPTraceAssembler.storedServices(trace));
-            }
-            final SearchResponse response = OTLPTraceAssembler.toSearchResponse(
-                traces, services, allowedTags, new OTLPSpanMatcher(condition, namingControl), spansPerSpanSet(spss));
+            // queryTraces returns each span's compact copy; the list shows every attribute it kept, which is
+            // receiver-otel's otlpTracesListResultTags plus otlpTraceSearchableTags, see OTLPSpanForward.
+            final SearchResponse response = OTLPTraceAssembler.toSearchResponseFromCompactSpans(
+                queryService.queryTraces(condition), new OTLPSpanMatcher(condition, namingControl, compactTagKeys),
+                spansPerSpanSet(spss));
             return successResponse(response);
         } catch (IllegalExpressionException | IllegalArgumentException e) {
             return badRequestResponse(e.getMessage());
@@ -299,7 +289,7 @@ public class OTLPTraceQLApiHandler extends TraceQLApiHandler {
         try {
             final Sample sample = sample(filter.getParams(), duration);
             return tagNamesV2(scope, limit, requested -> SCOPE_INTRINSIC.equals(requested)
-                ? INTRINSIC_TAG_NAMES : OTLPTraceAssembler.tagNames(sample.traces, sample.services, sample.matcher, requested));
+                ? INTRINSIC_TAG_NAMES : OTLPTraceAssembler.tagNamesOfCompactSpans(sample.traces, sample.matcher, requested));
         } catch (IllegalArgumentException e) {
             return badRequestResponse(e.getMessage());
         }
@@ -331,34 +321,25 @@ public class OTLPTraceQLApiHandler extends TraceQLApiHandler {
 
     /**
      * Tempo's {@code q} on a tag lookup: the newest {@link #TAG_FILTER_SAMPLE_TRACES} traces matching the filter,
-     * with the matcher that picks their matching spans.
+     * as the {@code span_compact} copies {@code queryTraces} returns, with the matcher that picks their matching
+     * spans. The copies keep {@code otlpTraceSearchableTags}, see {@code OTLPSpanForward}, so the filtered lookup
+     * offers the keys the unfiltered one offers from autocomplete; an attribute outside both receiver-otel lists is
+     * still a search filter but is not listed here.
      */
     private Sample sample(final TraceQLQueryParams params, final Duration duration) throws IOException {
         final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
         condition.setQueryDuration(duration);
         condition.setLimit(TAG_FILTER_SAMPLE_TRACES);
         applyTraceQL(params, condition);
-        final List<List<ResourceSpans>> traces = new ArrayList<>();
-        final List<List<String>> services = new ArrayList<>();
-        for (final List<SpanWrapper> trace : queryService.queryTraces(condition)) {
-            traces.add(OTLPTraceAssembler.decode(trace));
-            services.add(OTLPTraceAssembler.storedServices(trace));
-        }
-        return new Sample(traces, services, new OTLPSpanMatcher(condition, namingControl));
+        return new Sample(queryService.queryTraces(condition), new OTLPSpanMatcher(condition, namingControl, compactTagKeys));
     }
 
     private static final class Sample {
-        private final List<List<ResourceSpans>> traces;
-        /**
-         * Per trace, the services its spans were stored under, aligned with {@link #traces}.
-         */
-        private final List<List<String>> services;
+        private final List<List<SpanWrapper>> traces;
         private final OTLPSpanMatcher matcher;
 
-        private Sample(final List<List<ResourceSpans>> traces, final List<List<String>> services,
-                       final OTLPSpanMatcher matcher) {
+        private Sample(final List<List<SpanWrapper>> traces, final OTLPSpanMatcher matcher) {
             this.traces = traces;
-            this.services = services;
             this.matcher = matcher;
         }
     }
@@ -408,7 +389,7 @@ public class OTLPTraceQLApiHandler extends TraceQLApiHandler {
                 final Sample sample = sample(filter.getParams(), duration);
                 final Set<String> values = new LinkedHashSet<>();
                 for (final String attributeTag : attributeTags) {
-                    values.addAll(OTLPTraceAssembler.tagValues(sample.traces, sample.services, sample.matcher, attributeTag));
+                    values.addAll(OTLPTraceAssembler.tagValuesOfCompactSpans(sample.traces, sample.matcher, attributeTag));
                 }
                 return successResponse(stringValues(values, limit));
             } catch (IllegalArgumentException e) {

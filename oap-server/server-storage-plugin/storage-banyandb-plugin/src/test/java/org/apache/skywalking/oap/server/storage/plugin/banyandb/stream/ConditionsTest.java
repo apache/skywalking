@@ -197,6 +197,30 @@ public class ConditionsTest {
     }
 
     @Test
+    public void buildQlExcludeSpanInsertsBeforeLimit() {
+        final Conditions where = Conditions.create().eq("a", "x").orderByDesc("t").limit(10);
+        assertEquals(" WHERE a = ? ORDER BY t DESC WITH EXCLUDE_SPAN LIMIT ?", where.buildQl(false, true));
+    }
+
+    @Test
+    public void buildQlWithTraceAndExcludeSpanShareOneWithClause() {
+        final Conditions where = Conditions.create().eq("a", "x").limit(10).offset(20);
+        assertEquals(" WHERE a = ? WITH QUERY_TRACE, EXCLUDE_SPAN LIMIT ? OFFSET ?", where.buildQl(true, true));
+    }
+
+    @Test
+    public void buildQlExcludeSpanAppendsAtEndWhenNoPagination() {
+        final Conditions where = Conditions.create().eq("a", "x");
+        assertEquals(" WHERE a = ? WITH EXCLUDE_SPAN", where.buildQl(false, true));
+    }
+
+    @Test
+    public void buildQlWithoutOptionsEqualsPlainBuildQl() {
+        final Conditions where = Conditions.create().eq("a", "x").limit(5);
+        assertEquals(where.buildQl(), where.buildQl(false, false));
+    }
+
+    @Test
     public void limitIfAbsentAppendsWhenNoLimitWasSet() {
         final Conditions where = Conditions.create().eq("a", "x").limitIfAbsent(500);
         assertEquals(" WHERE a = ? LIMIT ?", where.buildQl());

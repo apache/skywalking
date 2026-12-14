@@ -211,6 +211,98 @@ class OTLPSpanForwardTest {
     }
 
     @Test
+    void shouldKeepOnlyTheListedAttributesInTheCompactSpan() throws Exception {
+        config.setOtlpTracesListResultTags(
+            "span.http.request.method, span.http.response.status_code ,resource.deployment.environment");
+        final OTLPSpanForward forward = new OTLPSpanForward(config, moduleManager);
+        final Resource resource = Resource.newBuilder()
+                                          .addAttributes(string("service.name", "checkout"))
+                                          .addAttributes(string("deployment.environment", "prod"))
+                                          .build();
+        final InstrumentationScope scope = InstrumentationScope.newBuilder()
+                                                               .setName("io.opentelemetry.http")
+                                                               .setVersion("1.0")
+                                                               .addAttributes(string("library.flavor", "x"))
+                                                               .build();
+        final KeyValue statusCode = KeyValue.newBuilder()
+                                            .setKey("http.response.status_code")
+                                            .setValue(AnyValue.newBuilder().setIntValue(500))
+                                            .build();
+        final Span span = span().addAttributes(string("http.request.method", "GET"))
+                                .addAttributes(statusCode)
+                                .addAttributes(string("db.statement", "select 1"))
+                                .addAttributes(string("deployment.environment", "span-level"))
+                                .addEvents(Span.Event.newBuilder().setName("exception"))
+                                .addLinks(Span.Link.newBuilder().setTraceId(ByteString.copyFrom(TRACE_ID)))
+                                .build();
+
+        assertEquals(OTLPSpanForward.Outcome.STORED, forward.send(resource, "https://opentelemetry.io/schemas/1.26.0", scope, "", span, "checkout",
+                                Map.of("service.name", "checkout"), Map.of("gen_ai.injected", "yes"), false));
+
+        final OTLPSpan stored = single(received(), OTLPSpan.class);
+        final ResourceSpans compact = ResourceSpans.parseFrom(stored.getSpanCompact());
+        assertEquals(List.of(string("deployment.environment", "prod")), compact.getResource().getAttributesList());
+        assertEquals("", compact.getSchemaUrl());
+        final InstrumentationScope compactScope = compact.getScopeSpans(0).getScope();
+        assertEquals("io.opentelemetry.http", compactScope.getName());
+        assertEquals("1.0", compactScope.getVersion());
+        assertEquals(0, compactScope.getAttributesCount());
+        final Span compactSpan = compact.getScopeSpans(0).getSpans(0);
+        // The listed attributes keep their types; events, links, scope attributes and every other attribute, injected
+        // ones and a key listed for the other scope included, are dropped, while the identity, timing, kind and
+        // status stay.
+        assertEquals(List.of(string("http.request.method", "GET"), statusCode), compactSpan.getAttributesList());
+        assertEquals(0, compactSpan.getEventsCount());
+        assertEquals(0, compactSpan.getLinksCount());
+        assertEquals(span.toBuilder().clearAttributes().clearEvents().clearLinks().build(),
+                     compactSpan.toBuilder().clearAttributes().build());
+
+        // data_binary is still the whole span.
+        final Span full = ResourceSpans.parseFrom(stored.getDataBinary()).getScopeSpans(0).getSpans(0);
+        assertEquals(1, full.getEventsCount());
+        assertEquals(span.getAttributesCount() + 1, full.getAttributesCount());
+    }
+
+    @Test
+    void shouldAlsoKeepTheSearchableAttributesInTheCompactSpan() throws Exception {
+        config.setOtlpTracesListResultTags("span.http.response.status_code");
+        config.setOtlpTraceSearchableTags("resource.deployment.environment,span.http.request.method");
+        final OTLPSpanForward forward = new OTLPSpanForward(config, moduleManager);
+        final Resource resource = Resource.newBuilder()
+                                          .addAttributes(string("service.name", "checkout"))
+                                          .addAttributes(string("deployment.environment", "prod"))
+                                          .build();
+        final Span span = span().addAttributes(string("http.request.method", "GET"))
+                                .addAttributes(string("http.response.status_code", "200"))
+                                .addAttributes(string("user.id", "u-42"))
+                                .build();
+
+        assertEquals(OTLPSpanForward.Outcome.STORED, forward.send(resource, "", InstrumentationScope.getDefaultInstance(), "",
+                                span, "checkout", Map.of(), Map.of(), false));
+
+        // The copy keeps the union of otlpTracesListResultTags and otlpTraceSearchableTags.
+        final ResourceSpans compact = ResourceSpans.parseFrom(single(received(), OTLPSpan.class).getSpanCompact());
+        assertEquals(List.of(string("deployment.environment", "prod")), compact.getResource().getAttributesList());
+        assertEquals(List.of(string("http.request.method", "GET"), string("http.response.status_code", "200")),
+                     compact.getScopeSpans(0).getSpans(0).getAttributesList());
+    }
+
+    @Test
+    void shouldStoreACompactSpanWithoutAttributesWhenNoKeyIsListed() throws Exception {
+        config.setOtlpTraceSearchableTags("");
+        final OTLPSpanForward forward = new OTLPSpanForward(config, moduleManager);
+        final Span span = span().addAttributes(string("http.request.method", "GET")).build();
+
+        assertEquals(OTLPSpanForward.Outcome.STORED, forward.send(Resource.getDefaultInstance(), "", InstrumentationScope.getDefaultInstance(), "",
+                                span, "checkout", Map.of(), Map.of(), false));
+
+        final Span compactSpan = ResourceSpans.parseFrom(single(received(), OTLPSpan.class).getSpanCompact())
+                                              .getScopeSpans(0).getSpans(0);
+        assertEquals(0, compactSpan.getAttributesCount());
+        assertEquals(span.getSpanId(), compactSpan.getSpanId());
+    }
+
+    @Test
     void shouldDropSpansOverTheRateLimit() {
         config.setOtlpTraceMaxSpansPerSecond(1);
         final OTLPSpanForward forward = new OTLPSpanForward(config, moduleManager);

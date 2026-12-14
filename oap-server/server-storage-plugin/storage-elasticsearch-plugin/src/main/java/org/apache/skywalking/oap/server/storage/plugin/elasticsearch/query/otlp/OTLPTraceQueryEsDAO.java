@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import javax.annotation.Nullable;
+import lombok.RequiredArgsConstructor;
 import org.apache.skywalking.library.elasticsearch.requests.search.BoolQueryBuilder;
 import org.apache.skywalking.library.elasticsearch.requests.search.Query;
 import org.apache.skywalking.library.elasticsearch.requests.search.Search;
@@ -225,7 +226,8 @@ public class OTLPTraceQueryEsDAO extends EsDAO implements IOTLPTraceQueryDAO {
                                            ? Aggregation.max(orderAggregation).field(OTLPSpanRecord.DURATION)
                                            : Aggregation.min(orderAggregation).field(OTLPSpanRecord.START_TIME))
                        .order(BucketOrder.aggregation(orderAggregation, false));
-        final SearchBuilder search = Search.builder().query(query).aggregation(traceIdAggregation);
+        // Only the aggregation is read: no hit, so no span document, leaves Elasticsearch.
+        final SearchBuilder search = Search.builder().query(query).size(0).aggregation(traceIdAggregation);
         final SearchResponse traceIdResponse;
         if (duration != null && duration.getStartTimestamp() > 0 && duration.getEndTimestamp() > 0) {
             traceIdResponse = searchDebuggable(IndexNames.rangeIndicesBetweenTimestamps(
@@ -250,7 +252,8 @@ public class OTLPTraceQueryEsDAO extends EsDAO implements IOTLPTraceQueryDAO {
 
     /**
      * The spans of the given traces, grouped in the order the ids arrive in, which is the order the aggregation
-     * ranked them.
+     * ranked them; each span its {@code span_compact}, or its {@code data_binary} when it has none, see
+     * {@link #readWholeSpans}.
      */
     private List<List<SpanWrapper>> fetchTraces(final List<String> traceIds) {
         if (traceIds.isEmpty()) {
@@ -260,6 +263,12 @@ public class OTLPTraceQueryEsDAO extends EsDAO implements IOTLPTraceQueryDAO {
         final BoolQueryBuilder query = Query.bool().must(Query.terms(OTLPSpanRecord.TRACE_ID, traceIds));
         final SearchBuilder search = Search.builder().query(query).sort(OTLPSpanRecord.START_TIME, Sort.Order.DESC)
                                            .size(SCROLLING_BATCH_SIZE);
+        // every column the compact wrapper is built from, so data_binary never leaves Elasticsearch
+        search.source(OTLPSpanRecord.TRACE_ID)
+              .source(OTLPSpanRecord.SERVICE_NAME)
+              .source(OTLPSpanRecord.SERVICE_INSTANCE)
+              .source(OTLPSpanRecord.PEER_SERVICE)
+              .source(OTLPSpanRecord.SPAN_COMPACT);
         final SearchParams params = new SearchParams().scroll(SCROLL_CONTEXT_RETENTION);
         RoutingUtils.addRoutingValuesToSearchParam(params, new HashSet<>(traceIds));
         SearchResponse response = getClient().search(index, search.build(), params);
@@ -268,6 +277,7 @@ public class OTLPTraceQueryEsDAO extends EsDAO implements IOTLPTraceQueryDAO {
         for (final String traceId : traceIds) {
             groupedByTraceId.put(traceId, new ArrayList<>());
         }
+        final Map<String, WithoutCompact> withoutCompact = new LinkedHashMap<>();
         try {
             while (response.getHits().getHits().size() != 0) {
                 final String scrollId = response.getScrollId();
@@ -275,7 +285,12 @@ public class OTLPTraceQueryEsDAO extends EsDAO implements IOTLPTraceQueryDAO {
                 for (final SearchHit searchHit : response.getHits()) {
                     final Map<String, Object> source = searchHit.getSource();
                     final String traceId = (String) source.get(OTLPSpanRecord.TRACE_ID);
-                    groupedByTraceId.computeIfAbsent(traceId, k -> new ArrayList<>()).add(toSpanWrapper(source));
+                    final List<SpanWrapper> trace = groupedByTraceId.computeIfAbsent(traceId, k -> new ArrayList<>());
+                    final OTLPSpanRecord record = toCompactRecord(source);
+                    if (record.getSpanCompact() == null || record.getSpanCompact().length == 0) {
+                        withoutCompact.put(searchHit.getId(), new WithoutCompact(trace, trace.size(), record));
+                    }
+                    trace.add(record.getCompactSpanWrapper());
                 }
                 if (response.getHits().getHits().size() < SCROLLING_BATCH_SIZE) {
                     break;
@@ -285,6 +300,7 @@ public class OTLPTraceQueryEsDAO extends EsDAO implements IOTLPTraceQueryDAO {
         } finally {
             scrollIds.forEach(getClient()::deleteScrollContextQuietly);
         }
+        readWholeSpans(index, withoutCompact);
         final List<List<SpanWrapper>> traces = new ArrayList<>(groupedByTraceId.size());
         for (final List<SpanWrapper> trace : groupedByTraceId.values()) {
             if (!trace.isEmpty()) {
@@ -292,6 +308,49 @@ public class OTLPTraceQueryEsDAO extends EsDAO implements IOTLPTraceQueryDAO {
             }
         }
         return traces;
+    }
+
+    /**
+     * A span stored before {@code span_compact} existed has no copy, so its {@code data_binary} stands in for it, see
+     * {@link OTLPSpanRecord#getCompactSpanWrapper()}. It is read by document id in a second request only for those
+     * spans, so the search reads no {@code data_binary} once they are past the record TTL.
+     *
+     * @param withoutCompact the spans without a copy by document id, each with its place in its trace
+     */
+    private void readWholeSpans(final String index, final Map<String, WithoutCompact> withoutCompact) {
+        final List<String> ids = new ArrayList<>(withoutCompact.keySet());
+        for (int from = 0; from < ids.size(); from += SCROLLING_BATCH_SIZE) {
+            final List<String> batch = ids.subList(from, Math.min(from + SCROLLING_BATCH_SIZE, ids.size()));
+            final SearchBuilder search = Search.builder().query(Query.ids(batch)).size(batch.size())
+                                               .source(OTLPSpanRecord.DATA_BINARY);
+            for (final SearchHit searchHit : getClient().search(index, search.build()).getHits()) {
+                final WithoutCompact span = withoutCompact.get(searchHit.getId());
+                if (span == null) {
+                    continue;
+                }
+                span.record.setDataBinary(new ElasticSearchConverter.ToEntity(
+                    OTLPSpanRecord.INDEX_NAME, searchHit.getSource()).getBytes(OTLPSpanRecord.DATA_BINARY));
+                span.trace.set(span.position, span.record.getCompactSpanWrapper());
+            }
+        }
+    }
+
+    private static OTLPSpanRecord toCompactRecord(final Map<String, Object> source) {
+        final ElasticSearchConverter.ToEntity converter =
+            new ElasticSearchConverter.ToEntity(OTLPSpanRecord.INDEX_NAME, source);
+        final OTLPSpanRecord record = new OTLPSpanRecord();
+        record.setServiceName((String) converter.get(OTLPSpanRecord.SERVICE_NAME));
+        record.setServiceInstance((String) converter.get(OTLPSpanRecord.SERVICE_INSTANCE));
+        record.setPeerService((String) converter.get(OTLPSpanRecord.PEER_SERVICE));
+        record.setSpanCompact(converter.getBytes(OTLPSpanRecord.SPAN_COMPACT));
+        return record;
+    }
+
+    @RequiredArgsConstructor
+    private static final class WithoutCompact {
+        private final List<SpanWrapper> trace;
+        private final int position;
+        private final OTLPSpanRecord record;
     }
 
     private static SpanWrapper toSpanWrapper(final Map<String, Object> source) {
