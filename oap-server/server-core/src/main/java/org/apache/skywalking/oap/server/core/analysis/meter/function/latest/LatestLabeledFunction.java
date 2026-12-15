@@ -99,10 +99,8 @@ public abstract class LatestLabeledFunction extends Meter implements AcceptableV
         // A new table, because accept() keeps the caller's table rather than a copy.
         final DataTable incoming = ((LatestLabeledFunction) metrics).getValue();
         final int limit = LabeledValueLimits.of(this, metrics);
-        final DataTable merged = new DataTable(value.size() + incoming.size());
-        for (final String key : value.keys()) {
-            merged.put(key, value.get(key));
-        }
+        final DataTable merged = new DataTable();
+        merged.copyFrom(value);
         for (final String key : incoming.keys()) {
             if (limit <= 0 || merged.hasKey(key) || merged.size() < limit) {
                 merged.put(key, incoming.get(key));

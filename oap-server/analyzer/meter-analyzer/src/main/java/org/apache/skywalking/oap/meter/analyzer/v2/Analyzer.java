@@ -334,13 +334,17 @@ public class Analyzer {
                     break;
                 case labeled:
                     AcceptableValue<DataTable> lv = meterSystem.buildMetrics(metricName, DataTable.class);
-                    DataTable dt = new DataTable();
-                    // put all labels into the data table.
-                    for (Sample each : ss) {
+                    // put all labels into the data table, sorted once: a labeled metric can carry thousands.
+                    final String[] labelKeys = new String[ss.length];
+                    final long[] labelValues = new long[ss.length];
+                    for (int i = 0; i < ss.length; i++) {
                         DataLabel dataLabel = new DataLabel();
-                        dataLabel.putAll(each.getLabels());
-                        dt.put(dataLabel, getValue(each));
+                        dataLabel.putAll(ss[i].getLabels());
+                        labelKeys[i] = dataLabel.toString();
+                        labelValues[i] = getValue(ss[i]);
                     }
+                    DataTable dt = new DataTable();
+                    dt.putAll(labelKeys, labelValues);
                     lv.accept(meterEntity, dt);
                     captureMeterEmit(debugHolder, meterEntity, lv, ss[0].getTimestamp());
                     send(lv, ss[0].getTimestamp());
