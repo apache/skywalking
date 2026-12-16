@@ -43,7 +43,7 @@ jobs:
           submodules: true
           persist-credentials: false
       - name: Check license header
-        uses: apache/skywalking-eyes@5b7ee1731d036b5aac68f8bd3fc9e6f98ada082e
+        uses: apache/skywalking-eyes@a196742f472feaffafea537ce5a2a4c3c53a8de4 # v0.9.0
 
   code-style:
     if: (github.event_name == 'schedule' && github.repository == 'apache/skywalking') || (github.event_name != 'schedule')
@@ -950,7 +950,7 @@ jobs:
           submodules: true
           persist-credentials: false
       - run: grep -v '^#' test/e2e-v2/script/env >> "$GITHUB_ENV"
-      - uses: apache/skywalking-cli/actions/setup@master
+      - uses: apache/skywalking-cli/actions/setup@0b71c1ff14e1bea5beb42cecf1735631d50af471 # 0.16.0
         with:
           version: ${{ env.SW_CTL_COMMIT }}
       - uses: actions/download-artifact@v8
@@ -1065,7 +1065,7 @@ jobs:
           submodules: true
           persist-credentials: false
       - run: grep -v '^#' test/e2e-v2/script/env >> "$GITHUB_ENV"
-      - uses: apache/skywalking-cli/actions/setup@master
+      - uses: apache/skywalking-cli/actions/setup@0b71c1ff14e1bea5beb42cecf1735631d50af471 # 0.16.0
         with:
           version: ${{ env.SW_CTL_COMMIT }}
       - uses: actions/download-artifact@v8
@@ -1137,7 +1137,7 @@ jobs:
           submodules: true
           persist-credentials: false
       - run: grep -v '^#' test/e2e-v2/script/env >> "$GITHUB_ENV"
-      - uses: apache/skywalking-cli/actions/setup@master
+      - uses: apache/skywalking-cli/actions/setup@0b71c1ff14e1bea5beb42cecf1735631d50af471 # 0.16.0
         with:
           version: ${{ env.SW_CTL_COMMIT }}
       - uses: actions/download-artifact@v8
@@ -1194,7 +1194,7 @@ jobs:
           submodules: true
           persist-credentials: false
       - run: grep -v '^#' test/e2e-v2/script/env >> "$GITHUB_ENV"
-      - uses: apache/skywalking-cli/actions/setup@master
+      - uses: apache/skywalking-cli/actions/setup@0b71c1ff14e1bea5beb42cecf1735631d50af471 # 0.16.0
         with:
           version: ${{ env.SW_CTL_COMMIT }}
       - uses: actions/download-artifact@v8
@@ -1248,7 +1248,7 @@ jobs:
           submodules: true
           persist-credentials: false
       - run: grep -v '^#' test/e2e-v2/script/env >> "$GITHUB_ENV"
-      - uses: apache/skywalking-cli/actions/setup@master
+      - uses: apache/skywalking-cli/actions/setup@0b71c1ff14e1bea5beb42cecf1735631d50af471 # 0.16.0
         with:
           version: ${{ env.SW_CTL_COMMIT }}
       - uses: actions/download-artifact@v8
