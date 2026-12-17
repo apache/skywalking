@@ -130,7 +130,7 @@ message SpanObject {
     SpanLayer spanLayer = 9;
     // Component id is a predefined number id in the SkyWalking.
     // It represents the framework, tech stack used by this tracked span, such as Spring.
-    // All IDs are defined in the https://github.com/apache/skywalking/blob/master/oap-server/server-bootstrap/src/main/resources/component-libraries.yml
+    // All IDs are defined in the https://github.com/apache/skywalking/blob/master/oap-server/server-starter/src/main/resources/component-libraries.yml
     // Send a pull request if you want to add languages, components or mapping definitions,
     // all public components could be accepted.
     // Follow this doc for more details, https://github.com/apache/skywalking/blob/master/docs/en/guides/Component-library-settings.md
@@ -143,7 +143,7 @@ message SpanObject {
     // Tags provides more information, includes parameters.
     //
     // In the OAP backend analysis, some special tag or tag combination could provide other advanced features.
-    // https://github.com/apache/skywalking/blob/master/docs/en/guides/Java-Plugin-Development-Guide.md#special-span-tags
+    // https://github.com/apache/skywalking-java/blob/main/docs/en/setup/service-agent/java-agent/Java-Plugin-Development-Guide.md#special-span-tags
     repeated KeyStringValuePair tags = 12;
     // String key, String value pair with an accurate timestamp.
     // Logging some events happening in the context of the span duration.
