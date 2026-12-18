@@ -21,6 +21,7 @@ package org.apache.skywalking.oap.server.core.config.group.openapi;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileReader;
+import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
 import java.util.ArrayList;
@@ -100,10 +101,17 @@ public class EndpointGroupingRuleReader4Openapi {
                 continue;
             }
             Reader reader = new FileReader(file);
-            Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
-            Map openapiData = yaml.load(reader);
-            if (openapiData != null) {
-                serviceOpenapiDefMap.computeIfAbsent(getServiceName(openapiDefPath, file, openapiData), k -> new ArrayList<>()).add(openapiData);
+            try {
+                Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
+                Map openapiData = yaml.load(reader);
+                if (openapiData != null) {
+                    serviceOpenapiDefMap.computeIfAbsent(getServiceName(openapiDefPath, file, openapiData), k -> new ArrayList<>()).add(openapiData);
+                }
+            } finally {
+                try {
+                    reader.close();
+                } catch (IOException ignored) {
+                }
             }
         }
 
