@@ -18,14 +18,18 @@
 
 package org.apache.skywalking.oap.server.receiver.pprof.provider.handler.stream;
 
+import com.google.perftools.profiles.ProfileProto;
+import com.google.protobuf.ByteString;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Objects;
-import lombok.SneakyThrows;
+import java.util.zip.GZIPInputStream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.apm.network.pprof.v10.PprofCollectionResponse;
 import org.apache.skywalking.apm.network.pprof.v10.PprofData;
@@ -36,8 +40,8 @@ import org.apache.skywalking.oap.server.core.query.type.PprofTaskLogOperationTyp
 import org.apache.skywalking.oap.server.core.source.PprofProfilingData;
 import org.apache.skywalking.oap.server.core.source.SourceReceiver;
 import org.apache.skywalking.oap.server.core.storage.profiling.pprof.IPprofTaskQueryDAO;
-import org.apache.skywalking.oap.server.library.pprof.parser.PprofParser;
 import org.apache.skywalking.oap.server.library.pprof.type.FrameTree;
+import org.apache.skywalking.oap.server.library.pprof.type.FrameTreeBuilder;
 
 import static org.apache.skywalking.oap.server.receiver.pprof.provider.handler.PprofServiceHandler.parseMetaData;
 import static org.apache.skywalking.oap.server.receiver.pprof.provider.handler.PprofServiceHandler.recordPprofTaskLog;
@@ -51,6 +55,10 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
     private PprofCollectionMetaData taskMetaData;
     private Path tempFile;
     private FileOutputStream fileOutputStream;
+    private long declaredContentSize;
+    private long receivedBytes;
+    private boolean uploadRejected;
+    private boolean responseTerminated;
 
     public PprofFileCollectionObserver(IPprofTaskQueryDAO taskDAO,
                                        StreamObserver<PprofCollectionResponse> responseObserver,
@@ -61,60 +69,123 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
         this.pprofMaxSize = pprofMaxSize;
     }
 
-    @SneakyThrows
     @Override
     public void onNext(PprofData pprofData) {
         if (Objects.isNull(taskMetaData) && pprofData.hasMetadata()) {
-            taskMetaData = parseMetaData(pprofData.getMetadata(), taskDAO);
+            try {
+                taskMetaData = parseMetaData(pprofData.getMetadata(), taskDAO);
+            } catch (IOException e) {
+                uploadRejected = true;
+                log.error("Error parsing pprof metadata", e);
+                terminateResponse(Status.INTERNAL.withDescription("Error parsing pprof metadata").asRuntimeException());
+                return;
+            }
+            handleMetaData();
+        } else if (pprofData.hasContent()) {
+            writeContent(pprofData.getContent());
+        }
+    }
 
-            if (PprofProfilingStatus.PPROF_PROFILING_SUCCESS.equals(taskMetaData.getType())) {
-                int size = taskMetaData.getContentSize();
-                if (pprofMaxSize >= size) {
-                    // Create temporary file for pprof data
-                    tempFile = Files.createTempFile(
-                        taskMetaData.getTask().getId() + taskMetaData.getInstanceId() + System.currentTimeMillis(),
-                        ".pprof"
-                    );
-                    fileOutputStream = new FileOutputStream(tempFile.toFile());
-
-                    // Send success response to allow client to continue uploading
-                    responseObserver.onNext(PprofCollectionResponse.newBuilder()
-                                                                   .setStatus(
-                                                                       PprofProfilingStatus.PPROF_PROFILING_SUCCESS)
-                                                                   .build());
-                } else {
-                    responseObserver.onNext(PprofCollectionResponse.newBuilder()
-                                                                   .setStatus(
-                                                                       PprofProfilingStatus.PPROF_TERMINATED_BY_OVERSIZE)
-                                                                   .build());
-                    recordPprofTaskLog(
-                        taskMetaData.getTask(), taskMetaData.getInstanceId(),
-                        PprofTaskLogOperationType.PPROF_UPLOAD_FILE_TOO_LARGE_ERROR
-                    );
-                }
-            } else {
-                responseObserver.onNext(PprofCollectionResponse.newBuilder()
-                                                               .setStatus(
-                                                                   PprofProfilingStatus.PPROF_EXECUTION_TASK_ERROR)
-                                                               .build());
+    private void handleMetaData() {
+        PprofTask task = taskMetaData.getTask();
+        if (task == null) {
+            uploadRejected = true;
+            log.error(
+                "Pprof instanceId:{} has not been assigned a task but still uploaded data",
+                taskMetaData.getInstanceId()
+            );
+            sendStatus(PprofProfilingStatus.PPROF_EXECUTION_TASK_ERROR);
+            return;
+        }
+        if (PprofProfilingStatus.PPROF_PROFILING_SUCCESS.equals(taskMetaData.getType())) {
+            int size = taskMetaData.getContentSize();
+            if (size <= 0) {
+                uploadRejected = true;
+                log.warn("Invalid pprof contentSize={} for task {}", size, task.getId());
+                sendStatus(PprofProfilingStatus.PPROF_EXECUTION_TASK_ERROR);
                 recordPprofTaskLog(
-                    taskMetaData.getTask(), taskMetaData.getInstanceId(),
+                    task, taskMetaData.getInstanceId(),
                     PprofTaskLogOperationType.EXECUTION_TASK_ERROR
                 );
+                return;
             }
-        } else if (pprofData.hasContent()) {
-            if (fileOutputStream != null) {
-                fileOutputStream.write(pprofData.getContent().toByteArray());
+            if (size > pprofMaxSize) {
+                uploadRejected = true;
+                sendStatus(PprofProfilingStatus.PPROF_TERMINATED_BY_OVERSIZE);
+                recordPprofTaskLog(
+                    task, taskMetaData.getInstanceId(),
+                    PprofTaskLogOperationType.PPROF_UPLOAD_FILE_TOO_LARGE_ERROR
+                );
+                return;
+            }
+            try {
+                // Create temporary file for pprof data
+                tempFile = Files.createTempFile(
+                    task.getId() + taskMetaData.getInstanceId() + System.currentTimeMillis(),
+                    ".pprof"
+                );
+                fileOutputStream = new FileOutputStream(tempFile.toFile());
+            } catch (IOException e) {
+                uploadRejected = true;
+                log.error("Failed to create temp pprof file for task {}", task.getId(), e);
+                cleanupTempFile();
+                terminateResponse(Status.INTERNAL.withDescription("Failed to create temp pprof file").asRuntimeException());
+                return;
+            }
+            declaredContentSize = size;
+            receivedBytes = 0;
+            // Send success response to allow client to continue uploading
+            sendStatus(PprofProfilingStatus.PPROF_PROFILING_SUCCESS);
+        } else {
+            uploadRejected = true;
+            sendStatus(PprofProfilingStatus.PPROF_EXECUTION_TASK_ERROR);
+            recordPprofTaskLog(
+                task, taskMetaData.getInstanceId(),
+                PprofTaskLogOperationType.EXECUTION_TASK_ERROR
+            );
+        }
+    }
 
-                if (log.isDebugEnabled()) {
-                    log.debug("Received {} bytes of pprof data", pprofData.getContent().size());
-                }
+    private void writeContent(ByteString content) {
+        if (fileOutputStream == null) {
+            if (!uploadRejected) {
+                log.warn("Ignoring pprof content received before metadata");
             }
+            return;
+        }
+        int size = content.size();
+        if (size > declaredContentSize - receivedBytes) {
+            uploadRejected = true;
+            log.warn(
+                "Pprof content exceeds declared contentSize, taskId={}, declared={}, received={}, currentChunk={}",
+                taskMetaData.getTask().getId(), declaredContentSize, receivedBytes, size
+            );
+            sendStatus(PprofProfilingStatus.PPROF_TERMINATED_BY_OVERSIZE);
+            recordPprofTaskLog(
+                taskMetaData.getTask(), taskMetaData.getInstanceId(),
+                PprofTaskLogOperationType.PPROF_UPLOAD_FILE_TOO_LARGE_ERROR
+            );
+            cleanupTempFile();
+            return;
+        }
+        try {
+            content.writeTo(fileOutputStream);
+        } catch (IOException e) {
+            uploadRejected = true;
+            log.error("Failed to write pprof content", e);
+            cleanupTempFile();
+            terminateResponse(Status.INTERNAL.withDescription("Failed to write pprof content").asRuntimeException());
+            return;
+        }
+        receivedBytes += size;
+        if (log.isDebugEnabled()) {
+            log.debug("Received {} bytes of pprof data", size);
         }
     }
 
     @Override
     public void onError(Throwable throwable) {
+        uploadRejected = true;
         Status status = Status.fromThrowable(throwable);
         if (Status.CANCELLED.getCode() == status.getCode()) {
             if (log.isDebugEnabled()) {
@@ -123,19 +194,39 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
         } else {
             log.error("Error in receiving pprof profiling data", throwable);
         }
-
-        // Clean up resources
-        closeFileStream();
+        cleanupTempFile();
     }
 
     @Override
-    @SneakyThrows
     public void onCompleted() {
-        responseObserver.onCompleted();
+        if (!responseTerminated) {
+            responseObserver.onCompleted();
+        }
+        Path fileToParse = tempFile;
+        if (Objects.isNull(fileToParse)) {
+            return;
+        }
+        closeFileStream();
+        try {
+            parseAndStorageData(taskMetaData, fileToParse.toAbsolutePath().toString());
+        } catch (Exception e) {
+            log.error("Failed to parse and store pprof data", e);
+        } finally {
+            deleteTempFile(fileToParse);
+            tempFile = null;
+        }
+    }
 
-        if (Objects.nonNull(tempFile)) {
-            closeFileStream();
-            parseAndStorageData(taskMetaData, tempFile.toAbsolutePath().toString());
+    private void sendStatus(PprofProfilingStatus status) {
+        if (!responseTerminated) {
+            responseObserver.onNext(PprofCollectionResponse.newBuilder().setStatus(status).build());
+        }
+    }
+
+    private void terminateResponse(RuntimeException exception) {
+        if (!responseTerminated) {
+            responseTerminated = true;
+            responseObserver.onError(exception);
         }
     }
 
@@ -150,8 +241,24 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
         }
     }
 
-    @SneakyThrows
-    private void parseAndStorageData(PprofCollectionMetaData taskMetaData, String fileName) {
+    private void cleanupTempFile() {
+        closeFileStream();
+        deleteTempFile(tempFile);
+        tempFile = null;
+    }
+
+    private void deleteTempFile(Path file) {
+        if (file == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            log.warn("Failed to delete temp pprof file {}", file.toAbsolutePath(), e);
+        }
+    }
+
+    private void parseAndStorageData(PprofCollectionMetaData taskMetaData, String fileName) throws IOException {
         PprofTask task = taskMetaData.getTask();
         if (task == null) {
             log.error(
@@ -167,7 +274,12 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
     public void parsePprofAndStorage(PprofCollectionMetaData taskMetaData,
                                      String fileName) throws IOException {
         PprofTask task = taskMetaData.getTask();
-        FrameTree tree = PprofParser.dumpTree(fileName);
+        FrameTree tree;
+        try (InputStream fileStream = Files.newInputStream(Paths.get(fileName));
+             InputStream stream = new GZIPInputStream(fileStream)) {
+            ProfileProto.Profile profile = ProfileProto.Profile.parseFrom(stream);
+            tree = new FrameTreeBuilder(profile).build();
+        }
         PprofProfilingData data = new PprofProfilingData();
         data.setEventType(PprofEventType.valueOfString(task.getEvents().name()));
         data.setFrameTree(tree);
