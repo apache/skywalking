@@ -72,6 +72,10 @@ public class AsyncProfilerFileCollectionObserver implements StreamObserver<Async
 
     @Override
     public void onNext(AsyncProfilerData asyncProfilerData) {
+        if (uploadRejected) {
+            // Every rejection and response termination sets uploadRejected; the upload is over.
+            return;
+        }
         if (Objects.isNull(taskMetaData) && asyncProfilerData.hasMetaData()) {
             try {
                 taskMetaData = parseMetaData(asyncProfilerData.getMetaData(), taskDAO);
@@ -145,9 +149,7 @@ public class AsyncProfilerFileCollectionObserver implements StreamObserver<Async
 
     private void writeContent(ByteString content) {
         if (fileOutputStream == null) {
-            if (!uploadRejected) {
-                log.warn("Ignoring async profiler content received before metadata");
-            }
+            log.warn("Ignoring async profiler content received before metadata");
             return;
         }
         int size = content.size();
@@ -157,12 +159,12 @@ public class AsyncProfilerFileCollectionObserver implements StreamObserver<Async
                 "Async profiler content exceeds declared contentSize, taskId={}, declared={}, received={}, currentChunk={}",
                 taskMetaData.getTask().getId(), declaredContentSize, receivedBytes, size
             );
+            cleanupTempFile();
             sendStatus(AsyncProfilingStatus.TERMINATED_BY_OVERSIZE);
             recordAsyncProfilerTaskLog(
                 taskMetaData.getTask(), taskMetaData.getInstanceId(),
                 AsyncProfilerTaskLogOperationType.JFR_UPLOAD_FILE_TOO_LARGE_ERROR
             );
-            cleanupTempFile();
             return;
         }
         try {

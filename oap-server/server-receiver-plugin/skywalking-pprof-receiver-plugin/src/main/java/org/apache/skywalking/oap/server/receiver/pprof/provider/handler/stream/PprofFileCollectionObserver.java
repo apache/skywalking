@@ -67,6 +67,10 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
 
     @Override
     public void onNext(PprofData pprofData) {
+        if (uploadRejected) {
+            // Every rejection and response termination sets uploadRejected; the upload is over.
+            return;
+        }
         if (Objects.isNull(taskMetaData) && pprofData.hasMetadata()) {
             try {
                 taskMetaData = parseMetaData(pprofData.getMetadata(), taskDAO);
@@ -144,9 +148,7 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
 
     private void writeContent(ByteString content) {
         if (fileOutputStream == null) {
-            if (!uploadRejected) {
-                log.warn("Ignoring pprof content received before metadata");
-            }
+            log.warn("Ignoring pprof content received before metadata");
             return;
         }
         int size = content.size();
@@ -156,12 +158,12 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
                 "Pprof content exceeds declared contentSize, taskId={}, declared={}, received={}, currentChunk={}",
                 taskMetaData.getTask().getId(), declaredContentSize, receivedBytes, size
             );
+            cleanupTempFile();
             sendStatus(PprofProfilingStatus.PPROF_TERMINATED_BY_OVERSIZE);
             recordPprofTaskLog(
                 taskMetaData.getTask(), taskMetaData.getInstanceId(),
                 PprofTaskLogOperationType.PPROF_UPLOAD_FILE_TOO_LARGE_ERROR
             );
-            cleanupTempFile();
             return;
         }
         try {
