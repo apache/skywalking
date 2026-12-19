@@ -164,6 +164,7 @@
 * The OAP now always uses English as its default locale, whatever the language of the host is.
 * Fix the pprof parser leaving its gzip stream open when it parses a profile from memory: the decompressor's native memory was held until the next garbage collection.
 
+* Validate PromQL query parameters and metric regexes: reject non-positive, non-numeric and oversized limits, reject malformed timestamps and invalid or nested-quantifier regexes with a `bad_data` error instead of throwing, and stop `/api/v1/series` from overwriting its error status with success.
 #### UI
 
 #### Documentation  

@@ -32,6 +32,7 @@ import com.linecorp.armeria.server.annotation.Post;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoField;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -43,6 +44,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -92,6 +94,7 @@ import org.apache.skywalking.oap.server.core.query.MetricDefinition;
 import org.apache.skywalking.oap.server.core.query.MetricsMetadataQueryService;
 import org.apache.skywalking.oap.server.core.query.MetricsQueryService;
 import org.apache.skywalking.oap.server.core.query.RecordQueryService;
+import org.apache.skywalking.oap.server.core.query.RegexUtils;
 import org.apache.skywalking.oap.server.core.query.enumeration.Scope;
 import org.apache.skywalking.oap.server.core.query.enumeration.Step;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
@@ -114,6 +117,9 @@ import org.joda.time.DateTime;
 import static org.apache.skywalking.oap.query.promql.rt.PromOpUtils.formatDoubleValue;
 
 public class PromQLApiHandler {
+    private static final int DEFAULT_LIMIT = 100;
+    private static final int MAX_LIMIT = 10000;
+
     private final MetadataQueryV2 metadataQuery;
     private final ModuleManager moduleManager;
     private final PromQLConfig config;
@@ -186,16 +192,20 @@ public class PromQLApiHandler {
         @Param("limit") Optional<Integer> limit,
         @Param("metric") Optional<String> metric) throws JsonProcessingException {
         MetadataQueryRsp response = new MetadataQueryRsp();
-        response.setStatus(ResultStatus.SUCCESS);
-        String regex = metric.orElse("");
-        List<MetricDefinition> definitionList = getMetricsMetadataQueryService().listMetrics(regex);
-        int inputLimit = limit.orElse(definitionList.size());
-        int maxNum = Math.min(inputLimit, definitionList.size());
-        for (int i = 0; i < maxNum; i++) {
-            List<MetricMetadata> metadataList = new ArrayList<>();
-            MetricMetadata metadata = new MetricMetadata(MetricType.GAUGE, "", "");
-            metadataList.add(metadata);
-            response.getData().put(definitionList.get(i).getName(), metadataList);
+        try {
+            int inputLimit = limit.isPresent() ? validateLimit(limit.get()) : Integer.MAX_VALUE;
+            String regex = metric.orElse("");
+            List<MetricDefinition> definitionList = getMetricsMetadataQueryService().listMetrics(regex);
+            int maxNum = Math.min(inputLimit, definitionList.size());
+            for (int i = 0; i < maxNum; i++) {
+                List<MetricMetadata> metadataList = new ArrayList<>();
+                MetricMetadata metadata = new MetricMetadata(MetricType.GAUGE, "", "");
+                metadataList.add(metadata);
+                response.getData().put(definitionList.get(i).getName(), metadataList);
+            }
+            response.setStatus(ResultStatus.SUCCESS);
+        } catch (IllegalArgumentException e) {
+            setBadDataError(response, e);
         }
         return jsonResponse(response);
     }
@@ -215,48 +225,52 @@ public class PromQLApiHandler {
         @Param("end") Optional<String> end,
         @Param("limit") Optional<Integer> limit) throws IOException {
         LabelsQueryRsp response = new LabelsQueryRsp();
-        long endTS = System.currentTimeMillis();
-        if (end.isPresent()) {
-            endTS = formatTimestamp2Millis(end.get());
-        }
-        int limitNum = limit.orElse(100);
-        Duration duration = getDayDurationFromTimestamp(endTS);
-        if (match.isPresent()) {
-            MatcherSetResult parseResult;
-            try {
-                parseResult = getMatcherSetResult(match.get());
-            } catch (ParseCancellationException e) {
-                response.setStatus(ResultStatus.ERROR);
-                response.setErrorType(ErrorType.BAD_DATA);
-                response.setError(e.getMessage());
-                return jsonResponse(response);
+        try {
+            long endTS = System.currentTimeMillis();
+            if (end.isPresent()) {
+                endTS = formatTimestamp2Millis(end.get());
             }
-            String metricName = parseResult.getMetricName();
-            Optional<ValueColumnMetadata.ValueColumn> valueColumn = ValueColumnMetadata.INSTANCE.readValueColumnDefinition(
-                metricName);
-            if (valueColumn.isPresent()) {
-                ValueColumnMetadata.ValueColumn metaData = valueColumn.get();
-                Scope scope = Scope.Finder.valueOf(metaData.getScopeId());
-                response.getData().addAll(buildLabelNames(scope, metaData));
-                if (Column.ValueDataType.LABELED_VALUE == valueColumn.get().getDataType()) {
-                    List<MetricsValues> matchedMetrics = getMatcherMetricsValues(parseResult, duration);
-                    response.getData().addAll(buildLabelNamesFromQuery(matchedMetrics));
+            int limitNum = validateLimit(limit.orElse(DEFAULT_LIMIT));
+            Duration duration = getDayDurationFromTimestamp(endTS);
+            if (match.isPresent()) {
+                MatcherSetResult parseResult;
+                try {
+                    parseResult = getMatcherSetResult(match.get());
+                } catch (ParseCancellationException e) {
+                    response.setStatus(ResultStatus.ERROR);
+                    response.setErrorType(ErrorType.BAD_DATA);
+                    response.setError(e.getMessage());
+                    return jsonResponse(response);
                 }
-                if (metaData.isMultiIntValues()) {
-                    response.getData().remove(DataLabel.GENERAL_LABEL_NAME);
+                String metricName = parseResult.getMetricName();
+                Optional<ValueColumnMetadata.ValueColumn> valueColumn = ValueColumnMetadata.INSTANCE.readValueColumnDefinition(
+                    metricName);
+                if (valueColumn.isPresent()) {
+                    ValueColumnMetadata.ValueColumn metaData = valueColumn.get();
+                    Scope scope = Scope.Finder.valueOf(metaData.getScopeId());
+                    response.getData().addAll(buildLabelNames(scope, metaData));
+                    if (Column.ValueDataType.LABELED_VALUE == valueColumn.get().getDataType()) {
+                        List<MetricsValues> matchedMetrics = getMatcherMetricsValues(parseResult, duration);
+                        response.getData().addAll(buildLabelNamesFromQuery(matchedMetrics));
+                    }
+                    if (metaData.isMultiIntValues()) {
+                        response.getData().remove(DataLabel.GENERAL_LABEL_NAME);
+                    }
+                } else if (ServiceTraffic.INDEX_NAME.equals(metricName) || InstanceTraffic.INDEX_NAME.equals(metricName)
+                    || EndpointTraffic.INDEX_NAME.equals(metricName)) {
+                    response.getData().addAll(buildLabelNamesForTraffic(metricName));
                 }
-            } else if (ServiceTraffic.INDEX_NAME.equals(metricName) || InstanceTraffic.INDEX_NAME.equals(metricName)
-                || EndpointTraffic.INDEX_NAME.equals(metricName)) {
-                response.getData().addAll(buildLabelNamesForTraffic(metricName));
+            } else {
+                Arrays.stream(LabelName.values()).forEach(label -> {
+                    response.getData().add(label.getLabel());
+                });
             }
-        } else {
-            Arrays.stream(LabelName.values()).forEach(label -> {
-                response.getData().add(label.getLabel());
-            });
+            List<String> result = response.getData().stream().limit(limitNum).collect(Collectors.toList());
+            response.setData(result);
+            response.setStatus(ResultStatus.SUCCESS);
+        } catch (IllegalArgumentException e) {
+            setBadDataError(response, e);
         }
-        List<String> result = response.getData().stream().limit(limitNum).collect(Collectors.toList());
-        response.setData(result);
-        response.setStatus(ResultStatus.SUCCESS);
         return jsonResponse(response);
     }
 
@@ -275,15 +289,16 @@ public class PromQLApiHandler {
         @Param("end") Optional<String> end,
         @Param("limit") Optional<Integer> limit) throws IOException {
         LabelValuesQueryRsp response = new LabelValuesQueryRsp();
-        response.setStatus(ResultStatus.SUCCESS);
-        long endTS = System.currentTimeMillis();
-        if (end.isPresent()) {
-            endTS = formatTimestamp2Millis(end.get());
-        }
-        Duration duration = getDayDurationFromTimestamp(endTS);
-        int limitNum = limit.orElse(100);
+        try {
+            response.setStatus(ResultStatus.SUCCESS);
+            long endTS = System.currentTimeMillis();
+            if (end.isPresent()) {
+                endTS = formatTimestamp2Millis(end.get());
+            }
+            Duration duration = getDayDurationFromTimestamp(endTS);
+            int limitNum = validateLimit(limit.orElse(DEFAULT_LIMIT));
 
-        //general labels
+            //general labels
         if (LabelName.NAME.getLabel().equals(labelName)) {
             getMetricsMetadataQueryService().listMetrics("").stream().limit(limitNum).forEach(definition -> {
                 response.getData().add(definition.getName());
@@ -365,6 +380,9 @@ public class PromQLApiHandler {
                 }
             }
         }
+        } catch (IllegalArgumentException e) {
+            setBadDataError(response, e);
+        }
 
         return jsonResponse(response);
     }
@@ -377,30 +395,32 @@ public class PromQLApiHandler {
         @Param("start") String start,
         @Param("end") String end,
         @Param("limit") Optional<Integer> limit) throws IOException {
-        long startTS = formatTimestamp2Millis(start);
-        long endTS = formatTimestamp2Millis(end);
-        Duration duration = DurationUtils.timestamp2Duration(startTS, endTS);
         SeriesQueryRsp response = new SeriesQueryRsp();
-        MatcherSetResult parseResult;
         try {
-            parseResult = getMatcherSetResult(match);
-        } catch (ParseCancellationException e) {
-            response.setStatus(ResultStatus.ERROR);
-            response.setErrorType(ErrorType.BAD_DATA);
-            response.setError(e.getMessage());
-            return jsonResponse(response);
-        }
-        String metricName = parseResult.getMetricName();
-        Optional<ValueColumnMetadata.ValueColumn> valueColumn = ValueColumnMetadata.INSTANCE.readValueColumnDefinition(
-            metricName);
-        int limitNum = getLimitNum(limit, parseResult);
-        if (valueColumn.isPresent()) {
-            ValueColumnMetadata.ValueColumn metaData = valueColumn.get();
-            Scope scope = Scope.Finder.valueOf(metaData.getScopeId());
-            Column.ValueDataType dataType = metaData.getDataType();
-            response.getData().add(buildMetaMetricInfo(metricName, scope, dataType));
-        } else {
+            long startTS = formatTimestamp2Millis(start);
+            long endTS = formatTimestamp2Millis(end);
+            Duration duration = DurationUtils.timestamp2Duration(startTS, endTS);
+            MatcherSetResult parseResult;
             try {
+                parseResult = getMatcherSetResult(match);
+            } catch (ParseCancellationException e) {
+                response.setStatus(ResultStatus.ERROR);
+                response.setErrorType(ErrorType.BAD_DATA);
+                response.setError(e.getMessage());
+                return jsonResponse(response);
+            }
+            String metricName = parseResult.getMetricName();
+            Optional<ValueColumnMetadata.ValueColumn> valueColumn = ValueColumnMetadata.INSTANCE.readValueColumnDefinition(
+                metricName);
+            int limitNum = getLimitNum(limit, parseResult);
+            response.setStatus(ResultStatus.SUCCESS);
+            if (valueColumn.isPresent()) {
+                ValueColumnMetadata.ValueColumn metaData = valueColumn.get();
+                Scope scope = Scope.Finder.valueOf(metaData.getScopeId());
+                Column.ValueDataType dataType = metaData.getDataType();
+                response.getData().add(buildMetaMetricInfo(metricName, scope, dataType));
+            } else {
+                try {
                 String layer = parseResult.getLabelMap().get(LabelName.LAYER.getLabel());
                 if (Objects.equals(metricName, ServiceTraffic.INDEX_NAME)) {
                     queryServiceTraffic(parseResult, layer, limitNum).forEach(service -> {
@@ -441,14 +461,15 @@ public class PromQLApiHandler {
                         response.getData().add(metricInfo);
                     });
                 }
-            } catch (IllegalExpressionException e) {
-                response.setStatus(ResultStatus.ERROR);
-                response.setErrorType(ErrorType.BAD_DATA);
-                response.setError(e.getMessage());
+                } catch (IllegalExpressionException e) {
+                    response.setStatus(ResultStatus.ERROR);
+                    response.setErrorType(ErrorType.BAD_DATA);
+                    response.setError(e.getMessage());
+                }
             }
+        } catch (IllegalArgumentException e) {
+            setBadDataError(response, e);
         }
-
-        response.setStatus(ResultStatus.SUCCESS);
         return jsonResponse(response);
     }
 
@@ -459,13 +480,18 @@ public class PromQLApiHandler {
         @Param("query") String query,
         @Param("time") Optional<String> time,
         @Param("timeout") Optional<String> timeout) throws IOException {
+        ExprQueryRsp response = new ExprQueryRsp();
         long endTS = System.currentTimeMillis();
-        if (time.isPresent()) {
-            endTS = formatTimestamp2Millis(time.get());
+        try {
+            if (time.isPresent()) {
+                endTS = formatTimestamp2Millis(time.get());
+            }
+        } catch (IllegalArgumentException e) {
+            setBadDataError(response, e);
+            return jsonResponse(response);
         }
         long startTS = endTS - 120000; //look back 2m by default
         Duration duration = DurationUtils.timestamp2Duration(startTS, endTS);
-        ExprQueryRsp response = new ExprQueryRsp();
 
         PromQLLexer lexer = new PromQLLexer(
             CharStreams.fromString(query));
@@ -524,11 +550,18 @@ public class PromQLApiHandler {
         @Param("end") String end,
         @Param("step") Optional<String> step,
         @Param("timeout") Optional<String> timeout) throws IOException {
-        long startTS = formatTimestamp2Millis(start);
-        long endTS = formatTimestamp2Millis(end);
+        ExprQueryRsp response = new ExprQueryRsp();
+        long startTS;
+        long endTS;
+        try {
+            startTS = formatTimestamp2Millis(start);
+            endTS = formatTimestamp2Millis(end);
+        } catch (IllegalArgumentException e) {
+            setBadDataError(response, e);
+            return jsonResponse(response);
+        }
         //OAP downsample data by min/hour/day step, and generate step query condition automatically by the time range.
         Duration duration = DurationUtils.timestamp2Duration(startTS, endTS);
-        ExprQueryRsp response = new ExprQueryRsp();
         PromQLLexer lexer = new PromQLLexer(
             CharStreams.fromString(query));
         lexer.addErrorListener(new ParseErrorListener());
@@ -652,16 +685,43 @@ public class PromQLApiHandler {
     }
 
     private static long formatTimestamp2Millis(String timestamp) {
-        long time;
+        if (StringUtil.isBlank(timestamp)) {
+            throw new IllegalArgumentException("Timestamp must not be empty");
+        }
         try {
             // if Unix timestamp in seconds, such as 1627756800
-            time = Double.valueOf(timestamp).longValue() * 1000;
+            double seconds = Double.parseDouble(timestamp);
+            if (!Double.isFinite(seconds)) {
+                throw new IllegalArgumentException("Invalid timestamp: " + timestamp);
+            }
+            return Math.multiplyExact((long) seconds, 1000L);
         } catch (NumberFormatException e) {
-            // if RFC3339 format, such as 2024-09-19T20:11:00.781Z
-            OffsetDateTime odt = OffsetDateTime.parse(timestamp, RFC3339_FORMATTER);
-            time = odt.toEpochSecond() * 1000;
+            try {
+                // if RFC3339 format, such as 2024-09-19T20:11:00.781Z
+                OffsetDateTime odt = OffsetDateTime.parse(timestamp, RFC3339_FORMATTER);
+                return Math.multiplyExact(odt.toEpochSecond(), 1000L);
+            } catch (DateTimeParseException | ArithmeticException ex) {
+                throw new IllegalArgumentException("Invalid timestamp: " + timestamp, ex);
+            }
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("Timestamp out of range: " + timestamp, e);
         }
-        return time;
+    }
+
+    private static int validateLimit(int limit) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException("limit must be greater than 0");
+        }
+        if (limit > MAX_LIMIT) {
+            throw new IllegalArgumentException("limit must not exceed " + MAX_LIMIT);
+        }
+        return limit;
+    }
+
+    private static void setBadDataError(QueryResponse response, IllegalArgumentException e) {
+        response.setStatus(ResultStatus.ERROR);
+        response.setErrorType(ErrorType.BAD_DATA);
+        response.setError(e.getMessage());
     }
 
     private List<String> buildLabelNames(Scope scope, ValueColumnMetadata.ValueColumn metaData) {
@@ -821,11 +881,24 @@ public class PromQLApiHandler {
 
     private int getLimitNum(Optional<Integer> limitParam, MatcherSetResult parseResult) {
         String limitLabel = parseResult.getLabelMap().getOrDefault(LabelName.LIMIT.getLabel(), "100");
-        int limitNum = Integer.parseInt(limitLabel);
-        if (limitParam.isPresent()) {
-            limitNum = Integer.min(limitParam.get(), Integer.parseInt(limitLabel));
+        int labelLimit;
+        try {
+            labelLimit = validateLimit(Integer.parseInt(limitLabel));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid limit label: " + limitLabel, e);
         }
-        return limitNum;
+        if (limitParam.isPresent()) {
+            return Math.min(validateLimit(limitParam.get()), labelLimit);
+        }
+        return labelLimit;
+    }
+
+    private static Pattern compilePattern(String regex) throws IllegalExpressionException {
+        try {
+            return RegexUtils.compile(regex);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalExpressionException(e.getMessage());
+        }
     }
 
     private List<Service> queryServiceTraffic(MatcherSetResult parseResult, String layer, int limitNum) throws IllegalExpressionException {
@@ -845,11 +918,13 @@ public class PromQLApiHandler {
                 List<Service> services = metadataQuery.listServices(layer).join();
                 services.stream().filter(s -> !s.getName().equals(serviceName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
+                Pattern pattern = compilePattern(serviceName);
                 List<Service> services = metadataQuery.listServices(layer).join();
-                services.stream().filter(s -> s.getName().matches(serviceName)).limit(limitNum).forEach(result::add);
+                services.stream().filter(s -> pattern.matcher(s.getName()).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
+                Pattern pattern = compilePattern(serviceName);
                 List<Service> services = metadataQuery.listServices(layer).join();
-                services.stream().filter(s -> !s.getName().matches(serviceName)).limit(limitNum).forEach(result::add);
+                services.stream().filter(s -> !pattern.matcher(s.getName()).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
             List<Service> services = metadataQuery.listServices(
@@ -881,9 +956,11 @@ public class PromQLApiHandler {
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
                 instances.stream().filter(n -> !n.getName().equals(instanceName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
-                instances.stream().filter(n -> n.getName().matches(instanceName)).limit(limitNum).forEach(result::add);
+                Pattern pattern = compilePattern(instanceName);
+                instances.stream().filter(n -> pattern.matcher(n.getName()).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
-                instances.stream().filter(n -> !n.getName().matches(instanceName)).limit(limitNum).forEach(result::add);
+                Pattern pattern = compilePattern(instanceName);
+                instances.stream().filter(n -> !pattern.matcher(n.getName()).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
             instances.stream().limit(limitNum).forEach(result::add);
@@ -915,9 +992,11 @@ public class PromQLApiHandler {
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
                 endpoints.stream().filter(e -> !e.getName().equals(endpointName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
-                endpoints.stream().filter(e -> e.getName().matches(endpointName)).limit(limitNum).forEach(result::add);
+                Pattern pattern = compilePattern(endpointName);
+                endpoints.stream().filter(e -> pattern.matcher(e.getName()).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
-                endpoints.stream().filter(e -> !e.getName().matches(endpointName)).limit(limitNum).forEach(result::add);
+                Pattern pattern = compilePattern(endpointName);
+                endpoints.stream().filter(e -> !pattern.matcher(e.getName()).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
             endpoints.stream().limit(limitNum).forEach(result::add);
@@ -925,7 +1004,7 @@ public class PromQLApiHandler {
         return result;
     }
 
-    private List<String> queryZipkinServiceTraffic(MatcherSetResult parseResult, int limitNum) throws IOException {
+    private List<String> queryZipkinServiceTraffic(MatcherSetResult parseResult, int limitNum) throws IOException, IllegalExpressionException {
         List<String> result = new ArrayList<>();
         final List<String> serviceNames = zipkinQueryService.getServiceNames();
         MatcherSetResult.NameMatcher matcher = parseResult.getNameMatcher();
@@ -938,11 +1017,13 @@ public class PromQLApiHandler {
                 serviceNames.stream()
                     .filter(s -> !s.equals(serviceName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
+                Pattern pattern = compilePattern(serviceName);
                 serviceNames.stream()
-                    .filter(s -> s.matches(serviceName)).limit(limitNum).forEach(result::add);
+                    .filter(s -> pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
+                Pattern pattern = compilePattern(serviceName);
                 serviceNames.stream()
-                    .filter(s -> !s.matches(serviceName)).limit(limitNum).forEach(result::add);
+                    .filter(s -> !pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
             serviceNames.stream().limit(limitNum).forEach(result::add);
@@ -964,9 +1045,11 @@ public class PromQLApiHandler {
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
                 remoteServices.stream().filter(s -> !s.equals(remoteServiceName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
-                remoteServices.stream().filter(s -> s.matches(remoteServiceName)).limit(limitNum).forEach(result::add);
+                Pattern pattern = compilePattern(remoteServiceName);
+                remoteServices.stream().filter(s -> pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
-                remoteServices.stream().filter(s -> !s.matches(remoteServiceName)).limit(limitNum).forEach(result::add);
+                Pattern pattern = compilePattern(remoteServiceName);
+                remoteServices.stream().filter(s -> !pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
             remoteServices.stream().limit(limitNum).forEach(result::add);
@@ -988,9 +1071,11 @@ public class PromQLApiHandler {
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
                 spanNames.stream().filter(s -> !s.equals(spanName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
-                spanNames.stream().filter(s -> s.matches(spanName)).limit(limitNum).forEach(result::add);
+                Pattern pattern = compilePattern(spanName);
+                spanNames.stream().filter(s -> pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
-                spanNames.stream().filter(s -> !s.matches(spanName)).limit(limitNum).forEach(result::add);
+                Pattern pattern = compilePattern(spanName);
+                spanNames.stream().filter(s -> !pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
             spanNames.stream().limit(limitNum).forEach(result::add);
