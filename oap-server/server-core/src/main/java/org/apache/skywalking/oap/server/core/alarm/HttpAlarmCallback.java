@@ -104,7 +104,7 @@ public abstract class HttpAlarmCallback implements AlarmCallback {
         if (!AlarmHttpDeliveryMetrics.RESULT_SUCCESS.equals(result)) {
             LoggerFactory.getLogger(getClass()).error(
                     "send to {} failure. Response code: {}, Response content: {}",
-                    uri, status, response.body()
+                    AlarmLogRedactor.redactUrl(uri), status, AlarmLogRedactor.truncateBody(response.body())
             );
         }
         record(result, AlarmHttpDeliveryMetrics.statusClassOf(status), started);

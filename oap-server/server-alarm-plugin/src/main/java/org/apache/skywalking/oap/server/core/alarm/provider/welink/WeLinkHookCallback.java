@@ -29,6 +29,7 @@ import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.alarm.AlarmHttpDeliveryMetrics;
 import org.apache.skywalking.oap.server.core.alarm.AlarmMessage;
+import org.apache.skywalking.oap.server.core.alarm.AlarmLogRedactor;
 import org.apache.skywalking.oap.server.core.alarm.HttpAlarmCallback;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmHooksType;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmRulesWatcher;
@@ -114,7 +115,7 @@ public class WeLinkHookCallback extends HttpAlarmCallback {
                     try {
                         sendAlarmMessage(webHookUrl, accessToken.get(), content);
                     } catch (Exception e) {
-                        log.error("Failed to send alarm message to WeLink: {}", webHookUrl.getMessageUrl(), e);
+                        log.error("Failed to send alarm message to WeLink: {}", AlarmLogRedactor.redactUrl(webHookUrl.getMessageUrl()), e);
                     }
                 }
             }
@@ -192,7 +193,7 @@ public class WeLinkHookCallback extends HttpAlarmCallback {
             }
         }
         log.error("WeLink access token request to {} failed. Response code: {}, Response content: {}",
-                  accessTokenUrl, status, response.body());
+                  AlarmLogRedactor.redactUrl(accessTokenUrl), status, AlarmLogRedactor.truncateBody(response.body()));
         record(result, AlarmHttpDeliveryMetrics.statusClassOf(status), started);
         return Optional.empty();
     }

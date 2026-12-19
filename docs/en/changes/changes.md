@@ -212,6 +212,7 @@
 * Bump the kafka-clients of the e2e test services to `4.2.2` for the critical Dependabot alerts GHSA-ppj6-m59w-vr92 and GHSA-7xcv-9qfj-9q57. The mock sender still carried `2.7.1`, because it declared the dependency again without a version. The client needs Java 11, so the e2e cases that use Kafka run these services on Java 11.
 * Do not cut a long service, instance or endpoint name, a GenAI evaluation reason or task name, or an AI agent conversation title in the middle of a character of two UTF-16 units, such as an emoji. Elasticsearch document IDs refuse half a character, so a Zipkin service with such a name was not stored, nor were the other Zipkin services after it in the same batch.
 
+* Redact alarm webhook credentials from failure logs: mask webhook URL path tokens, sensitive query parameters, user info and fragments, mask PagerDuty integration keys, and truncate response bodies logged by `HttpAlarmCallback` and the HTTP alarm callbacks.
 #### UI
 
 #### Documentation  

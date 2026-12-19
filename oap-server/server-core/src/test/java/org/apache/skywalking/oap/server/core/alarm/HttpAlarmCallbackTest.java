@@ -226,6 +226,20 @@ public class HttpAlarmCallbackTest {
     }
 
     @Test
+    public void failedDeliveryLogRedactsCredentials() throws Exception {
+        new Callback().send(URI.create(
+            "http://127.0.0.1:" + SERVER.getAddress().getPort()
+                + "/status/403?access_token=SECRET-ACCESS-TOKEN&sign=SECRET-SIGN&foo=bar"));
+        assertEquals(1, APPENDER.events.size());
+        String message = APPENDER.events.get(0).getMessage().getFormattedMessage();
+        assertFalse(message.contains("SECRET-ACCESS-TOKEN"));
+        assertFalse(message.contains("SECRET-SIGN"));
+        assertTrue(message.contains("access_token=***"));
+        assertTrue(message.contains("foo=bar"));
+        assertTrue(message.contains("403"));
+    }
+
+    @Test
     public void successAndServerErrorAreRecorded() throws Exception {
         final RecordingCreator creator = new RecordingCreator();
         final AlarmHttpDeliveryMetrics metrics = new AlarmHttpDeliveryMetrics(creator);

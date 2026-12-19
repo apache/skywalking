@@ -22,6 +22,7 @@ import com.google.gson.Gson;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.alarm.AlarmHttpDeliveryMetrics;
 import org.apache.skywalking.oap.server.core.alarm.AlarmMessage;
+import org.apache.skywalking.oap.server.core.alarm.AlarmLogRedactor;
 import org.apache.skywalking.oap.server.core.alarm.HttpAlarmCallback;
 
 import java.net.URI;
@@ -72,7 +73,7 @@ public class WebhookCallback extends HttpAlarmCallback {
                 try {
                     post(URI.create(url), gson.toJson(messages), setting.getHeaders());
                 } catch (Exception e) {
-                    log.error("Failed to send alarm message to Webhook: {}", url, e);
+                    log.error("Failed to send alarm message to Webhook: {}", AlarmLogRedactor.redactUrl(url), e);
                 }
             }
         }

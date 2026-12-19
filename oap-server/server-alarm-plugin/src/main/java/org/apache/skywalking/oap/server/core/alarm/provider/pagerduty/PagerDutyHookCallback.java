@@ -24,6 +24,7 @@ import com.google.gson.JsonPrimitive;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.alarm.AlarmHttpDeliveryMetrics;
 import org.apache.skywalking.oap.server.core.alarm.AlarmMessage;
+import org.apache.skywalking.oap.server.core.alarm.AlarmLogRedactor;
 import org.apache.skywalking.oap.server.core.alarm.HttpAlarmCallback;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmHooksType;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmRulesWatcher;
@@ -78,7 +79,7 @@ public class PagerDutyHookCallback extends HttpAlarmCallback {
                             getMessageBody(alarmMessage, integrationKey, template), Map.of()
                         );
                     } catch (Exception e) {
-                        log.error("Failed to send alarm message to PagerDuty: {}", integrationKey, e);
+                        log.error("Failed to send alarm message to PagerDuty: {}", AlarmLogRedactor.redactSecret(integrationKey), e);
                     }
                 }
             }

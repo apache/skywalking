@@ -24,6 +24,7 @@ import com.google.gson.JsonObject;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.alarm.AlarmHttpDeliveryMetrics;
 import org.apache.skywalking.oap.server.core.alarm.AlarmMessage;
+import org.apache.skywalking.oap.server.core.alarm.AlarmLogRedactor;
 import org.apache.skywalking.oap.server.core.alarm.HttpAlarmCallback;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmHooksType;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmRulesWatcher;
@@ -83,7 +84,7 @@ public class SlackhookCallback extends HttpAlarmCallback {
                 try {
                     post(URI.create(url), body, Map.of());
                 } catch (Exception e) {
-                    log.error("Failed to send alarm message to Slack: {}", url, e);
+                    log.error("Failed to send alarm message to Slack: {}", AlarmLogRedactor.redactUrl(url), e);
                 }
             }
         }
