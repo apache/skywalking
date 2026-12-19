@@ -48,7 +48,8 @@ public class PprofParser {
         if (!file.exists()) {
             throw new IOException("Pprof file not found: " + filePath);
         }
-        try (InputStream stream = new GZIPInputStream(new FileInputStream(file))) {
+        try (InputStream fileStream = new FileInputStream(file);
+             InputStream stream = new GZIPInputStream(fileStream)) {
             ProfileProto.Profile profile = ProfileProto.Profile.parseFrom(stream);
             return new FrameTreeBuilder(profile).build();
         }
