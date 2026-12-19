@@ -39,6 +39,7 @@ class RegexUtilsTest {
     @Test
     void rejectsInvalidRegex() {
         assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("("));
+        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("["));
         assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile(null));
     }
 
@@ -52,9 +53,12 @@ class RegexUtilsTest {
 
     @Test
     void rejectsNestedQuantifiers() {
-        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("(a+)+"));
-        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("(.*)*"));
-        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("((ab)+)+"));
+        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("(a+)+$"));
+        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("(a*)*"));
+        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("([a-z0-9/_-]+)+$"));
+        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("((a+))+"));
+        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("(a+){2,}"));
+        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("(a{1,5}){2,}"));
     }
 
     @Test
@@ -64,5 +68,16 @@ class RegexUtilsTest {
         assertNotNull(RegexUtils.compile("[()+*?]"));
         assertNotNull(RegexUtils.compile("(?:abc)+"));
         assertNotNull(RegexUtils.compile("(?i)abc"));
+    }
+
+    @Test
+    void allowsOptionalGroupsAndNonRepeatingBraces() {
+        assertNotNull(RegexUtils.compile("service(-v[0-9]+)?"));
+        assertNotNull(RegexUtils.compile("(/[a-z]+)?"));
+        assertNotNull(RegexUtils.compile("(foo.*)?"));
+        assertNotNull(RegexUtils.compile("(?:a|b)+"));
+        assertNotNull(RegexUtils.compile("a+?"));
+        assertNotNull(RegexUtils.compile("[a-z]{1,10}"));
+        assertNotNull(RegexUtils.compile("[]a]+"));
     }
 }
