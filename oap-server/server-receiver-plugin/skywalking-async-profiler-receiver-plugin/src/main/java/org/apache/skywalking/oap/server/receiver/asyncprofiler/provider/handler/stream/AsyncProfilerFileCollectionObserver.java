@@ -203,9 +203,10 @@ public class AsyncProfilerFileCollectionObserver implements StreamObserver<Async
         if (Objects.isNull(fileToParse)) {
             return;
         }
-        closeFileStream();
         try {
-            parseAndStorageData(taskMetaData, fileToParse.toAbsolutePath().toString());
+            if (closeFileStream()) {
+                parseAndStorageData(taskMetaData, fileToParse.toAbsolutePath().toString());
+            }
         } catch (Exception e) {
             log.error("Failed to parse and store async profiler data", e);
         } finally {
@@ -232,16 +233,24 @@ public class AsyncProfilerFileCollectionObserver implements StreamObserver<Async
         }
     }
 
-    private void closeFileStream() {
-        if (fileOutputStream != null) {
-            try {
-                fileOutputStream.close();
-            } catch (IOException e) {
-                log.error("Failed to close file output stream", e);
-            } finally {
-                // writeContent drops chunks once the stream is gone, even if close failed.
-                fileOutputStream = null;
-            }
+    /**
+     * Closes the output stream of the temp file.
+     *
+     * @return false when closing failed, as the file may then be incomplete
+     */
+    private boolean closeFileStream() {
+        if (fileOutputStream == null) {
+            return true;
+        }
+        try {
+            fileOutputStream.close();
+            return true;
+        } catch (IOException e) {
+            log.error("Failed to close file output stream", e);
+            return false;
+        } finally {
+            // writeContent drops chunks once the stream is gone, even if close failed.
+            fileOutputStream = null;
         }
     }
 
