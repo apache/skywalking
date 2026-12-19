@@ -148,6 +148,7 @@
 * Fix TraceQL searches returning spans outside the requested duration range when a later condition sets a weaker lower or upper bound.
 * Fix the MQE `round` function failing the whole query with a `NumberFormatException` when a value is `NaN` or infinite, such as the result of a division by zero. Such a value is now returned as it is.
 
+* Run the blocking PromQL, LogQL and TraceQL HTTP query handlers on the blocking task executor instead of the shared event loop, and name the TraceQL blocking executor for tracing.
 #### UI
 
 #### Documentation  

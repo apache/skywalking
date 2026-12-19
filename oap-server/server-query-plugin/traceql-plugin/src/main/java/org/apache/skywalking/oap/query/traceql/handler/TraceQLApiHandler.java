@@ -25,6 +25,7 @@ import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.common.ResponseHeaders;
+import com.linecorp.armeria.server.annotation.Blocking;
 import com.linecorp.armeria.server.annotation.Get;
 import com.linecorp.armeria.server.annotation.Header;
 import com.linecorp.armeria.server.annotation.Param;
@@ -179,6 +180,7 @@ public abstract class TraceQLApiHandler {
      */
     @Get
     @Path("/api/traces/{traceId}")
+    @Blocking
     public HttpResponse queryTraceV1(@Param("traceId") String traceId,
                                      @Param("start") Optional<Long> start,
                                      @Param("end") Optional<Long> end,
@@ -200,6 +202,7 @@ public abstract class TraceQLApiHandler {
      */
     @Get
     @Path("/api/v2/traces/{traceId}")
+    @Blocking
     public HttpResponse queryTrace(@Param("traceId") String traceId,
                                    @Param("start") Optional<Long> start,
                                    @Param("end") Optional<Long> end,
@@ -235,6 +238,7 @@ public abstract class TraceQLApiHandler {
      */
     @Get
     @Path("/api/search")
+    @Blocking
     public HttpResponse search(@Param("q") Optional<String> query,
                                @Param("tags") Optional<String> tags,
                                @Param("minDuration") Optional<String> minDuration,
@@ -273,6 +277,7 @@ public abstract class TraceQLApiHandler {
      */
     @Get
     @Path("/api/search/tags")
+    @Blocking
     public HttpResponse searchTags(
         @Param("scope") Optional<String> scope,
         @Param("limit") Optional<Integer> limit,
@@ -303,6 +308,7 @@ public abstract class TraceQLApiHandler {
      */
     @Get
     @Path("/api/v2/search/tags")
+    @Blocking
     public HttpResponse searchTagsV2(
         @Param("q") Optional<String> q,
         @Param("scope") Optional<String> scope,
@@ -334,6 +340,7 @@ public abstract class TraceQLApiHandler {
      */
     @Get
     @Path("/api/search/tag/{tagName}/values")
+    @Blocking
     public HttpResponse searchTagValuesV1(
         @Param("tagName") String tagName,
         @Param("limit") Optional<Integer> limit,
@@ -357,6 +364,7 @@ public abstract class TraceQLApiHandler {
      */
     @Get
     @Path("/api/v2/search/tag/{tagName}/values")
+    @Blocking
     public HttpResponse searchTagValues(
         @Param("tagName") String tagName,
         @Param("q") Optional<String> query,

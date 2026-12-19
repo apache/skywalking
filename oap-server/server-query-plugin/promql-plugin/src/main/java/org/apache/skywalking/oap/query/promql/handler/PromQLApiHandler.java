@@ -25,6 +25,7 @@ import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.common.ResponseHeaders;
+import com.linecorp.armeria.server.annotation.Blocking;
 import com.linecorp.armeria.server.annotation.Get;
 import com.linecorp.armeria.server.annotation.Param;
 import com.linecorp.armeria.server.annotation.Path;
@@ -182,6 +183,7 @@ public class PromQLApiHandler {
 
     @Get
     @Path("/api/v1/metadata")
+    @Blocking
     public HttpResponse metadata(
         @Param("limit") Optional<Integer> limit,
         @Param("metric") Optional<String> metric) throws JsonProcessingException {
@@ -209,6 +211,7 @@ public class PromQLApiHandler {
     @Get
     @Post
     @Path("/api/v1/labels")
+    @Blocking
     public HttpResponse labels(
         @Param("match[]") Optional<String> match,
         @Param("start") Optional<String> start,
@@ -268,6 +271,7 @@ public class PromQLApiHandler {
      */
     @Get
     @Path("/api/v1/label/{label_name}/values")
+    @Blocking
     public HttpResponse labelValues(
         @Param("label_name") String labelName,
         @Param("match[]") Optional<String> match,
@@ -372,6 +376,7 @@ public class PromQLApiHandler {
     @Get
     @Post
     @Path("/api/v1/series")
+    @Blocking
     public HttpResponse series(
         @Param("match[]") String match,
         @Param("start") String start,
@@ -455,6 +460,7 @@ public class PromQLApiHandler {
     @Get
     @Post
     @Path("/api/v1/query")
+    @Blocking
     public HttpResponse query(
         @Param("query") String query,
         @Param("time") Optional<String> time,
@@ -518,6 +524,7 @@ public class PromQLApiHandler {
     @Get
     @Post
     @Path("/api/v1/query_range")
+    @Blocking
     public HttpResponse query_range(
         @Param("query") String query,
         @Param("start") String start,

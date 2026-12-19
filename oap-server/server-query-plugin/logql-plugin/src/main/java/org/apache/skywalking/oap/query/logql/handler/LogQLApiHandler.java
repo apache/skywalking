@@ -25,6 +25,7 @@ import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.common.ResponseHeaders;
+import com.linecorp.armeria.server.annotation.Blocking;
 import com.linecorp.armeria.server.annotation.Get;
 import com.linecorp.armeria.server.annotation.Param;
 import com.linecorp.armeria.server.annotation.Path;
@@ -84,6 +85,7 @@ public class LogQLApiHandler {
 
     @Get
     @Path("/loki/api/v1/labels")
+    @Blocking
     public HttpResponse labels(
         @Param("start") Long start,
         @Param("end") Long end) throws IOException {
@@ -99,6 +101,7 @@ public class LogQLApiHandler {
 
     @Get
     @Path("/loki/api/v1/label/{label_name}/values")
+    @Blocking
     public HttpResponse labelValues(
         @Param("label_name") String labelName,
         @Param("start") Long start,
@@ -115,6 +118,7 @@ public class LogQLApiHandler {
 
     @Get
     @Path("/loki/api/v1/query_range")
+    @Blocking
     public HttpResponse rangeQuery(
         @Param("start") Long start,
         @Param("end") Long end,
