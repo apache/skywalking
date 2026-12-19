@@ -76,7 +76,7 @@ public class ZabbixServer {
         ChannelPipeline pipeline = channel.pipeline();
 
         // encoder and decoder
-        pipeline.addLast(new ZabbixProtocolDataCodec());
+        pipeline.addLast(new ZabbixProtocolDataCodec(config.getMaxFrameLength()));
         // handler
         pipeline.addLast(new ZabbixProtocolHandler(metrics));
     }
