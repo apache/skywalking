@@ -25,8 +25,6 @@ import org.apache.skywalking.oap.server.core.query.type.Pagination;
 public enum PaginationUtils {
     INSTANCE;
 
-    public static final int MAX_PAGE_SIZE = 10000;
-
     public Page exchange(Pagination paging) {
         if (paging == null) {
             throw new IllegalArgumentException("Pagination must not be null");
@@ -34,9 +32,6 @@ public enum PaginationUtils {
         int limit = paging.getPageSize();
         if (limit <= 0) {
             throw new IllegalArgumentException("pageSize must be greater than 0");
-        }
-        if (limit > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("pageSize must not exceed " + MAX_PAGE_SIZE);
         }
         int pageNum = paging.getPageNum();
         if (pageNum < 0) {

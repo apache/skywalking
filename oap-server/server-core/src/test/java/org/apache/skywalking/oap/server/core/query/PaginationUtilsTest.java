@@ -37,13 +37,22 @@ class PaginationUtilsTest {
     }
 
     @Test
+    void allowsPageSizesAboveTenThousand() {
+        PaginationUtils.Page page = PaginationUtils.INSTANCE.exchange(new Pagination(2, 20_000));
+        assertEquals(20_000, page.getFrom());
+        assertEquals(20_000, page.getLimit());
+
+        PaginationUtils.Page large = PaginationUtils.INSTANCE.exchange(new Pagination(1, Integer.MAX_VALUE));
+        assertEquals(0, large.getFrom());
+        assertEquals(Integer.MAX_VALUE, large.getLimit());
+    }
+
+    @Test
     void rejectsInvalidPageSize() {
         assertThrows(IllegalArgumentException.class,
                      () -> PaginationUtils.INSTANCE.exchange(new Pagination(1, 0)));
         assertThrows(IllegalArgumentException.class,
                      () -> PaginationUtils.INSTANCE.exchange(new Pagination(1, -1)));
-        assertThrows(IllegalArgumentException.class,
-                     () -> PaginationUtils.INSTANCE.exchange(new Pagination(1, PaginationUtils.MAX_PAGE_SIZE + 1)));
     }
 
     @Test
@@ -67,11 +76,10 @@ class PaginationUtilsTest {
     @Test
     void rejectsOffsetPlusLimitOverflow() {
         assertThrows(IllegalArgumentException.class,
-                     () -> PaginationUtils.INSTANCE.exchange(new Pagination(214749, PaginationUtils.MAX_PAGE_SIZE)));
+                     () -> PaginationUtils.INSTANCE.exchange(new Pagination(214_749, 10_000)));
         PaginationUtils.Page page = PaginationUtils.INSTANCE.exchange(
-            new Pagination(Integer.MAX_VALUE / PaginationUtils.MAX_PAGE_SIZE, PaginationUtils.MAX_PAGE_SIZE));
-        assertEquals(Integer.MAX_VALUE / PaginationUtils.MAX_PAGE_SIZE * PaginationUtils.MAX_PAGE_SIZE
-                         - PaginationUtils.MAX_PAGE_SIZE,
-                     page.getFrom());
+            new Pagination(214_748, 10_000));
+        assertEquals(2_147_470_000, page.getFrom());
+        assertEquals(10_000, page.getLimit());
     }
 }
