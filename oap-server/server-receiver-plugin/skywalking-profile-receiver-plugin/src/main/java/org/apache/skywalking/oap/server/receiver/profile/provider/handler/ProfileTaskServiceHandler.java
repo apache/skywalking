@@ -20,8 +20,10 @@ package org.apache.skywalking.oap.server.receiver.profile.provider.handler;
 
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.apache.skywalking.apm.network.common.v3.Commands;
@@ -31,6 +33,7 @@ import org.apache.skywalking.apm.network.language.profile.v3.ProfileTaskFinishRe
 import org.apache.skywalking.apm.network.language.profile.v3.ProfileTaskGrpc;
 import org.apache.skywalking.apm.network.language.profile.v3.ThreadSnapshot;
 import com.google.perftools.profiles.ProfileProto;
+import com.google.protobuf.ByteString;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.analysis.IDManager;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
@@ -55,12 +58,25 @@ public class ProfileTaskServiceHandler extends ProfileTaskGrpc.ProfileTaskImplBa
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ProfileTaskServiceHandler.class);
 
-    private ProfileTaskCache profileTaskCache;
+    private final ProfileTaskCache profileTaskCache;
     private final CommandService commandService;
+    private final int profileMaxSize;
 
-    public ProfileTaskServiceHandler(ModuleManager moduleManager) {
-        this.profileTaskCache = moduleManager.find(CoreModule.NAME).provider().getService(ProfileTaskCache.class);
-        this.commandService = moduleManager.find(CoreModule.NAME).provider().getService(CommandService.class);
+    public ProfileTaskServiceHandler(ModuleManager moduleManager, int profileMaxSize) {
+        this(
+            moduleManager.find(CoreModule.NAME).provider().getService(ProfileTaskCache.class),
+            moduleManager.find(CoreModule.NAME).provider().getService(CommandService.class),
+            profileMaxSize
+        );
+    }
+
+    ProfileTaskServiceHandler(ProfileTaskCache profileTaskCache, CommandService commandService, int profileMaxSize) {
+        if (profileMaxSize <= 0) {
+            throw new IllegalArgumentException("profileMaxSize must be positive");
+        }
+        this.profileTaskCache = profileTaskCache;
+        this.commandService = commandService;
+        this.profileMaxSize = profileMaxSize;
     }
 
     @Override
@@ -142,48 +158,71 @@ public class ProfileTaskServiceHandler extends ProfileTaskGrpc.ProfileTaskImplBa
     @Override
     public StreamObserver<GoProfileData> goProfileReport(StreamObserver<Commands> responseObserver) {
         return new StreamObserver<GoProfileData>() {
-            private ByteArrayOutputStream profileDataBuffer = new ByteArrayOutputStream();
-            private String currentTaskId = null;
-            
+            private final List<ByteString> profileDataChunks = new ArrayList<>();
+            private long bufferedBytes;
+            private String currentTaskId;
+            private boolean terminated;
+
             @Override
             public void onNext(GoProfileData profileData) {
-                LOGGER.debug("receive go profile data: taskId='{}', payloadSize={}, isLast={}", 
-                           profileData.getTaskId(), 
-                           profileData.getPayload().size(), 
-                           profileData.getIsLast());
+                if (terminated) {
+                    return;
+                }
+                LOGGER.debug(
+                    "receive go profile data: taskId='{}', payloadSize={}, isLast={}",
+                    profileData.getTaskId(),
+                    profileData.getPayload().size(),
+                    profileData.getIsLast()
+                );
 
                 // Check if taskId is empty - this indicates a problem with Go agent
                 if (profileData.getTaskId() == null || profileData.getTaskId().isEmpty()) {
-                    LOGGER.error("Go agent sent empty taskId! This indicates a problem with Go agent's profile task management. " +
-                                "Please check Go agent's profile task creation and task.TaskID assignment.");
+                    LOGGER.error(
+                        "Go agent sent empty taskId! This indicates a problem with Go agent's profile task management. " +
+                            "Please check Go agent's profile task creation and task.TaskID assignment.");
                     return;
                 }
 
                 // Reset state if this is a new task
                 if (currentTaskId == null || !currentTaskId.equals(profileData.getTaskId())) {
                     currentTaskId = profileData.getTaskId();
-                    profileDataBuffer.reset();
+                    clearBuffer();
+                    if (profileTaskCache.getProfileTaskById(currentTaskId) == null) {
+                        terminate(
+                            Status.INVALID_ARGUMENT.withDescription("Unknown profile task id: " + currentTaskId),
+                            responseObserver
+                        );
+                        return;
+                    }
                     LOGGER.debug("Starting new task: {}", currentTaskId);
                 }
 
-                // Collect profile data
-                try {
-                    profileDataBuffer.write(profileData.getPayload().toByteArray());
-                } catch (IOException e) {
-                    LOGGER.error("Failed to write Go profile data", e);
+                ByteString payload = profileData.getPayload();
+                if (payload.size() > profileMaxSize - bufferedBytes) {
+                    terminate(
+                        Status.RESOURCE_EXHAUSTED.withDescription(
+                            "Go profile data exceeds the maximum allowed size of " + profileMaxSize + " bytes"),
+                        responseObserver
+                    );
                     return;
                 }
+                profileDataChunks.add(payload);
+                bufferedBytes += payload.size();
 
                 // If this is the last data chunk, parse and store
                 if (profileData.getIsLast()) {
                     try {
                         // Parse Go profile data via library-pprof-parser (auto-detect gzip)
-                        ProfileProto.Profile profile = PprofParser.parseProfile(profileDataBuffer.toByteArray());
+                        ProfileProto.Profile profile = PprofParser.parseProfile(
+                            new ChunkedInputStream(profileDataChunks.iterator()), profileMaxSize);
                         List<SegmentInfo> segments = PprofSegmentParser.parseSegments(profile);
 
                         // Log parsed segments briefly for troubleshooting
                         if (CollectionUtils.isEmpty(segments)) {
-                            LOGGER.debug("Parsed Go profile has no segments. taskId={}, hint=check labels segment_id/trace_id", currentTaskId);
+                            LOGGER.debug(
+                                "Parsed Go profile has no segments. taskId={}, hint=check labels segment_id/trace_id",
+                                currentTaskId
+                            );
                         }
 
                         // Store ProfileThreadSnapshotRecord for each segment
@@ -191,15 +230,11 @@ public class ProfileTaskServiceHandler extends ProfileTaskGrpc.ProfileTaskImplBa
                             storeGoProfileSegment(segmentInfo, currentTaskId, profile);
                         }
 
-                        // Analyzer preview removed to reduce log noise after verification
-
                         LOGGER.info("Processed Go profile data: taskId={}, segments={}", currentTaskId, segments.size());
-                        
                     } catch (Exception e) {
                         LOGGER.error("Failed to parse Go profile data for task: " + currentTaskId, e);
                     } finally {
-                        // Reset state
-                        profileDataBuffer.reset();
+                        clearBuffer();
                         currentTaskId = null;
                     }
                 }
@@ -207,6 +242,9 @@ public class ProfileTaskServiceHandler extends ProfileTaskGrpc.ProfileTaskImplBa
 
             @Override
             public void onError(Throwable throwable) {
+                terminated = true;
+                clearBuffer();
+                currentTaskId = null;
                 Status status = Status.fromThrowable(throwable);
                 if (Status.CANCELLED.getCode() == status.getCode()) {
                     if (LOGGER.isDebugEnabled()) {
@@ -219,8 +257,26 @@ public class ProfileTaskServiceHandler extends ProfileTaskGrpc.ProfileTaskImplBa
 
             @Override
             public void onCompleted() {
+                if (terminated) {
+                    return;
+                }
+                terminated = true;
+                clearBuffer();
+                currentTaskId = null;
                 responseObserver.onNext(Commands.newBuilder().build());
                 responseObserver.onCompleted();
+            }
+
+            private void clearBuffer() {
+                profileDataChunks.clear();
+                bufferedBytes = 0;
+            }
+
+            private void terminate(Status status, StreamObserver<Commands> responseObserver) {
+                terminated = true;
+                clearBuffer();
+                currentTaskId = null;
+                responseObserver.onError(status.asRuntimeException());
             }
         };
     }
@@ -303,6 +359,51 @@ public class ProfileTaskServiceHandler extends ProfileTaskGrpc.ProfileTaskImplBa
                 
         } catch (Exception e) {
             LOGGER.error("Failed to store Go profile segment: segmentId={}, taskId={}", segmentInfo.getSegmentId(), taskId, e);
+        }
+    }
+
+    private static final class ChunkedInputStream extends InputStream {
+        private final Iterator<ByteString> chunks;
+        private ByteBuffer current;
+
+        private ChunkedInputStream(Iterator<ByteString> chunks) {
+            this.chunks = chunks;
+            this.current = ByteBuffer.allocate(0);
+        }
+
+        @Override
+        public int read() {
+            if (!advance()) {
+                return -1;
+            }
+            return current.get() & 0xFF;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) {
+            if (length == 0) {
+                return 0;
+            }
+            int total = 0;
+            while (total < length) {
+                if (!advance()) {
+                    break;
+                }
+                int copyLength = Math.min(length - total, current.remaining());
+                current.get(buffer, offset + total, copyLength);
+                total += copyLength;
+            }
+            return total == 0 ? -1 : total;
+        }
+
+        private boolean advance() {
+            while (!current.hasRemaining()) {
+                if (!chunks.hasNext()) {
+                    return false;
+                }
+                current = chunks.next().asReadOnlyByteBuffer();
+            }
+            return true;
         }
     }
 

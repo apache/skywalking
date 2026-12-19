@@ -20,11 +20,13 @@ package org.apache.skywalking.oap.server.receiver.profile.provider;
 
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.server.GRPCHandlerRegister;
+import org.apache.skywalking.oap.server.library.module.ModuleConfig;
 import org.apache.skywalking.oap.server.library.module.ModuleDefine;
 import org.apache.skywalking.oap.server.library.module.ModuleProvider;
 import org.apache.skywalking.oap.server.library.module.ModuleStartException;
 import org.apache.skywalking.oap.server.library.module.ServiceNotProvidedException;
 import org.apache.skywalking.oap.server.receiver.profile.module.ProfileModule;
+import org.apache.skywalking.oap.server.receiver.profile.module.ProfileModuleConfig;
 import org.apache.skywalking.oap.server.receiver.profile.provider.handler.ProfileTaskServiceHandler;
 import org.apache.skywalking.oap.server.receiver.profile.provider.handler.ProfileTaskServiceHandlerCompat;
 import org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerModule;
@@ -33,6 +35,8 @@ import org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerMod
  * profile task receiver default provider
  */
 public class ProfileModuleProvider extends ModuleProvider {
+    private ProfileModuleConfig config;
+
     @Override
     public String name() {
         return "default";
@@ -44,8 +48,18 @@ public class ProfileModuleProvider extends ModuleProvider {
     }
 
     @Override
-    public ConfigCreator newConfigCreator() {
-        return null;
+    public ConfigCreator<? extends ModuleConfig> newConfigCreator() {
+        return new ConfigCreator<ProfileModuleConfig>() {
+            @Override
+            public Class type() {
+                return ProfileModuleConfig.class;
+            }
+
+            @Override
+            public void onInitialized(final ProfileModuleConfig initialized) {
+                config = initialized;
+            }
+        };
     }
 
     @Override
@@ -57,7 +71,8 @@ public class ProfileModuleProvider extends ModuleProvider {
         GRPCHandlerRegister grpcHandlerRegister = getManager().find(SharingServerModule.NAME)
                                                               .provider()
                                                               .getService(GRPCHandlerRegister.class);
-        ProfileTaskServiceHandler profileTaskServiceHandler = new ProfileTaskServiceHandler(getManager());
+        ProfileTaskServiceHandler profileTaskServiceHandler = new ProfileTaskServiceHandler(
+            getManager(), config.getProfileMaxSize());
         grpcHandlerRegister.addHandler(profileTaskServiceHandler);
         grpcHandlerRegister.addHandler(new ProfileTaskServiceHandlerCompat(profileTaskServiceHandler));
     }

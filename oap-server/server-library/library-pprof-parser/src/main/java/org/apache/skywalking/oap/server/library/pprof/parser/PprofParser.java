@@ -21,8 +21,10 @@ package org.apache.skywalking.oap.server.library.pprof.parser;
 import com.google.perftools.profiles.ProfileProto;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PushbackInputStream;
 import java.nio.ByteBuffer;
 import java.util.zip.GZIPInputStream;
 import org.apache.skywalking.oap.server.library.pprof.type.FrameTree;
@@ -32,6 +34,8 @@ import org.apache.skywalking.oap.server.library.pprof.type.FrameTreeBuilder;
  * Parses pprof protobuf format files and converts them to frame trees.
  */
 public class PprofParser {
+
+    public static final int DEFAULT_MAX_PROFILE_SIZE = 30 * 1024 * 1024;
 
     public static FrameTree dumpTree(ByteBuffer buf) throws IOException {
         byte[] bytes = new byte[buf.remaining()];
@@ -72,13 +76,84 @@ public class PprofParser {
     }
 
     public static ProfileProto.Profile parseProfile(byte[] payload) throws IOException {
+        return parseProfile(payload, DEFAULT_MAX_PROFILE_SIZE);
+    }
+
+    public static ProfileProto.Profile parseProfile(byte[] payload, int maxSize) throws IOException {
         if (payload == null) {
             throw new IOException("pprof payload is null");
         }
-        java.io.InputStream input = new java.io.ByteArrayInputStream(payload);
-        if (payload.length >= 2 && (payload[0] == (byte) 0x1F) && (payload[1] == (byte) 0x8B)) {
-            input = new GZIPInputStream(input);
+        if (maxSize <= 0) {
+            throw new IOException("Invalid pprof size limit: " + maxSize);
         }
-        return ProfileProto.Profile.parseFrom(input);
+        if (payload.length > maxSize) {
+            throw new IOException("Pprof payload exceeds the maximum allowed size of " + maxSize + " bytes");
+        }
+        return parseProfile(new java.io.ByteArrayInputStream(payload), maxSize);
+    }
+
+    public static ProfileProto.Profile parseProfile(InputStream payload, int maxSize) throws IOException {
+        if (payload == null) {
+            throw new IOException("pprof payload is null");
+        }
+        if (maxSize <= 0) {
+            throw new IOException("Invalid pprof size limit: " + maxSize);
+        }
+        InputStream boundedPayload = new BoundedInputStream(payload, maxSize);
+        PushbackInputStream pushback = new PushbackInputStream(boundedPayload, 2);
+        byte[] header = new byte[2];
+        int headerLength = 0;
+        while (headerLength < header.length) {
+            int read = pushback.read(header, headerLength, header.length - headerLength);
+            if (read < 0) {
+                break;
+            }
+            headerLength += read;
+        }
+        if (headerLength > 0) {
+            pushback.unread(header, 0, headerLength);
+        }
+        if (headerLength == 2 && header[0] == (byte) 0x1F && header[1] == (byte) 0x8B) {
+            return ProfileProto.Profile.parseFrom(new BoundedInputStream(new GZIPInputStream(pushback), maxSize));
+        }
+        return ProfileProto.Profile.parseFrom(pushback);
+    }
+
+    private static final class BoundedInputStream extends FilterInputStream {
+        private final long maxBytes;
+        private long readBytes;
+
+        private BoundedInputStream(InputStream in, long maxBytes) {
+            super(in);
+            this.maxBytes = maxBytes;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int value = super.read();
+            if (value != -1) {
+                increment(1);
+            }
+            return value;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            if (length == 0) {
+                return 0;
+            }
+            int read = super.read(buffer, offset, length);
+            if (read > 0) {
+                increment(read);
+            }
+            return read;
+        }
+
+        private void increment(int count) throws IOException {
+            readBytes += count;
+            if (readBytes > maxBytes) {
+                throw new IOException("Pprof data exceeds the maximum allowed size of " + maxBytes + " bytes");
+            }
+        }
     }
 }
