@@ -19,11 +19,13 @@
 package org.apache.skywalking.oap.server.library.pprof.parser;
 
 import com.google.perftools.profiles.ProfileProto;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
 import org.apache.skywalking.oap.server.library.pprof.type.FrameTree;
 import org.apache.skywalking.oap.server.library.pprof.type.FrameTreeBuilder;
@@ -36,7 +38,7 @@ public class PprofParser {
     public static FrameTree dumpTree(ByteBuffer buf) throws IOException {
         byte[] bytes = new byte[buf.remaining()];
         buf.get(bytes);
-        InputStream stream = new java.io.ByteArrayInputStream(bytes);
+        InputStream stream = new ByteArrayInputStream(bytes);
         InputStream inputStream = new GZIPInputStream(stream);
         ProfileProto.Profile profile = ProfileProto.Profile.parseFrom(inputStream);
         FrameTree tree = new FrameTreeBuilder(profile).build();
@@ -68,14 +70,14 @@ public class PprofParser {
             ProfileProto.Function function = profile.getFunction((int) line.getFunctionId() - 1);
             String functionName = profile.getStringTable((int) function.getName());
             return functionName + ":" + line.getLine();
-        }).collect(java.util.stream.Collectors.joining(";"));
+        }).collect(Collectors.joining(";"));
     }
 
     public static ProfileProto.Profile parseProfile(byte[] payload) throws IOException {
         if (payload == null) {
             throw new IOException("pprof payload is null");
         }
-        java.io.InputStream input = new java.io.ByteArrayInputStream(payload);
+        InputStream input = new ByteArrayInputStream(payload);
         if (payload.length >= 2 && (payload[0] == (byte) 0x1F) && (payload[1] == (byte) 0x8B)) {
             input = new GZIPInputStream(input);
         }
