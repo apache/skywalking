@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.library.pprof.parser;
 
 import com.google.perftools.profiles.ProfileProto;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FilterInputStream;
@@ -26,6 +27,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.PushbackInputStream;
 import java.nio.ByteBuffer;
+import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
 import org.apache.skywalking.oap.server.library.pprof.type.FrameTree;
 import org.apache.skywalking.oap.server.library.pprof.type.FrameTreeBuilder;
@@ -40,7 +42,7 @@ public class PprofParser {
     public static FrameTree dumpTree(ByteBuffer buf) throws IOException {
         byte[] bytes = new byte[buf.remaining()];
         buf.get(bytes);
-        InputStream stream = new java.io.ByteArrayInputStream(bytes);
+        InputStream stream = new ByteArrayInputStream(bytes);
         InputStream inputStream = new GZIPInputStream(stream);
         ProfileProto.Profile profile = ProfileProto.Profile.parseFrom(inputStream);
         FrameTree tree = new FrameTreeBuilder(profile).build();
@@ -72,7 +74,7 @@ public class PprofParser {
             ProfileProto.Function function = profile.getFunction((int) line.getFunctionId() - 1);
             String functionName = profile.getStringTable((int) function.getName());
             return functionName + ":" + line.getLine();
-        }).collect(java.util.stream.Collectors.joining(";"));
+        }).collect(Collectors.joining(";"));
     }
 
     public static ProfileProto.Profile parseProfile(byte[] payload) throws IOException {
@@ -89,7 +91,7 @@ public class PprofParser {
         if (payload.length > maxSize) {
             throw new IOException("Pprof payload exceeds the maximum allowed size of " + maxSize + " bytes");
         }
-        return parseProfile(new java.io.ByteArrayInputStream(payload), maxSize);
+        return parseProfile(new ByteArrayInputStream(payload), maxSize);
     }
 
     public static ProfileProto.Profile parseProfile(InputStream payload, int maxSize) throws IOException {
@@ -114,7 +116,10 @@ public class PprofParser {
             pushback.unread(header, 0, headerLength);
         }
         if (headerLength == 2 && header[0] == (byte) 0x1F && header[1] == (byte) 0x8B) {
-            return ProfileProto.Profile.parseFrom(new BoundedInputStream(new GZIPInputStream(pushback), maxSize));
+            try (InputStream gzip = new GZIPInputStream(pushback);
+                 InputStream boundedDecompressed = new BoundedInputStream(gzip, maxSize)) {
+                return ProfileProto.Profile.parseFrom(boundedDecompressed);
+            }
         }
         return ProfileProto.Profile.parseFrom(pushback);
     }
