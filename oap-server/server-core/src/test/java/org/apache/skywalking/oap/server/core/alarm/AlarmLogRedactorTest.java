@@ -30,19 +30,16 @@ class AlarmLogRedactorTest {
     @Test
     void redactsPathTokensForCommonWebhookUrls() {
         String slack = AlarmLogRedactor.redactUrl(
-            "https://hooks.slack.com/services/T000/B000/SECRET-WEBHOOK-TOKEN");
-        assertTrue(slack.contains("hooks.slack.com"));
-        assertFalse(slack.contains("SECRET-WEBHOOK-TOKEN"));
+            "https://hooks.slack.com/services/T123/B456/secretToken");
+        assertEquals("https://hooks.slack.com/services/***/***/***", slack);
 
         String discord = AlarmLogRedactor.redactUrl(
             "https://discord.com/api/webhooks/123456789/DISCORD-SECRET-TOKEN");
-        assertFalse(discord.contains("DISCORD-SECRET-TOKEN"));
-        assertFalse(discord.contains("123456789"));
+        assertEquals("https://discord.com/api/webhooks/123456789/***", discord);
 
         String feishu = AlarmLogRedactor.redactUrl(
-            "https://open.feishu.cn/open-apis/bot/v2/hook/FEISHU-SECRET-TOKEN");
-        assertFalse(feishu.contains("FEISHU-SECRET-TOKEN"));
-        assertTrue(feishu.contains("/open-apis/bot/v2/hook/"));
+            "https://open.feishu.cn/open-apis/bot/v2/hook/secret-uuid-token");
+        assertEquals("https://open.feishu.cn/open-apis/bot/v2/hook/***", feishu);
     }
 
     @Test
@@ -63,14 +60,47 @@ class AlarmLogRedactorTest {
     }
 
     @Test
+    void keepsOrdinaryPathsReadable() {
+        assertEquals(
+            "http://gw.internal/team-a/alert",
+            AlarmLogRedactor.redactUrl("http://gw.internal/team-a/alert"));
+        assertEquals(
+            "https://events.pagerduty.com/v2/enqueue",
+            AlarmLogRedactor.redactUrl("https://events.pagerduty.com/v2/enqueue"));
+        assertEquals(
+            "https://open.welink.huaweicloud.com/api/auth/v2/tickets",
+            AlarmLogRedactor.redactUrl("https://open.welink.huaweicloud.com/api/auth/v2/tickets"));
+        assertEquals(
+            "https://open.welink.huaweicloud.com/api/welinkim/v1/im-service/chat/group-chat",
+            AlarmLogRedactor.redactUrl(
+                "https://open.welink.huaweicloud.com/api/welinkim/v1/im-service/chat/group-chat"));
+    }
+
+    @Test
     void redactsUserInfoAndFragment() {
         String url = AlarmLogRedactor.redactUrl(
-            URI.create("https://user:password@example.com:8443/api/v1/hook/SECRET#token-fragment"));
+            URI.create("https://user:password@example.com:8443/api/v1/hook/team-a#token-fragment"));
+        assertEquals("https://***@example.com:8443/api/v1/hook/team-a#***", url);
         assertFalse(url.contains("user"));
         assertFalse(url.contains("password"));
-        assertFalse(url.contains("SECRET"));
         assertFalse(url.contains("token-fragment"));
-        assertTrue(url.startsWith("https://***@example.com:8443"));
+    }
+
+    @Test
+    void redactsGenericHighEntropyPathTokensOnly() {
+        String uuid = AlarmLogRedactor.redactUrl(
+            "https://hooks.example.com/api/v1/hook/123e4567-e89b-12d3-a456-426614174000");
+        assertEquals("https://hooks.example.com/api/v1/hook/***", uuid);
+
+        String opaqueToken = AlarmLogRedactor.redactUrl(
+            "https://hooks.example.com/notify/AbCdEf1234567890XyZa9876543210");
+        assertEquals("https://hooks.example.com/notify/***", opaqueToken);
+
+        String descriptivePath = "https://hooks.example.com/team-a-2026-12-19-release-1";
+        assertEquals(descriptivePath, AlarmLogRedactor.redactUrl(descriptivePath));
+
+        String numericPath = "https://hooks.example.com/notify/12345678901234567890123456";
+        assertEquals(numericPath, AlarmLogRedactor.redactUrl(numericPath));
     }
 
     @Test

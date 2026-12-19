@@ -20,7 +20,7 @@ package org.apache.skywalking.oap.server.core.alarm;
 
 import java.net.URI;
 import java.util.Locale;
-import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Redacts credentials from alarm hook URLs and response bodies before they are written to logs.
@@ -28,13 +28,11 @@ import java.util.Set;
 public final class AlarmLogRedactor {
     public static final int MAX_BODY_LOG_LENGTH = 512;
     private static final String TRUNCATED_SUFFIX = "...(truncated)";
+    private static final int MIN_ALPHANUMERIC_RUN = 16;
 
-    private static final Set<String> SAFE_PATH_SEGMENTS = Set.of(
-        "api", "v1", "v2", "v3", "webhook", "webhooks", "hooks", "hook", "services", "service",
-        "open-apis", "bot", "robot", "send", "cgi-bin", "message", "messages", "event", "events",
-        "integration", "integrations", "trigger", "triggers", "channel", "channels", "slack",
-        "dingtalk", "feishu", "discord", "wechat", "pagerduty", "alarm", "alerts", "notify"
-    );
+    private static final Pattern UUID_PATTERN = Pattern.compile(
+        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+    private static final Pattern TOKEN_CHARS_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{24,}$");
 
     private static final String[] SENSITIVE_QUERY_KEY_PARTS = {
         "token", "key", "secret", "sign", "password", "passwd", "auth", "credential", "webhook", "sig"
@@ -111,13 +109,70 @@ public final class AlarmLogRedactor {
             if (segment.isEmpty()) {
                 continue;
             }
-            if (SAFE_PATH_SEGMENTS.contains(segment.toLowerCase(Locale.ROOT))) {
-                result.append(segment);
-            } else {
+            if (shouldRedactSegment(segments, i)) {
                 result.append("***");
+            } else {
+                result.append(segment);
             }
         }
         return result.toString();
+    }
+
+    private static boolean shouldRedactSegment(final String[] segments, final int index) {
+        return isSlackWebhookToken(segments, index)
+            || isDiscordWebhookToken(segments, index)
+            || isFeishuWebhookToken(segments, index)
+            || isLikelyHighEntropyToken(segments[index]);
+    }
+
+    private static boolean isSlackWebhookToken(final String[] segments, final int index) {
+        for (int i = 0; i + 3 < segments.length; i++) {
+            if ("services".equalsIgnoreCase(segments[i]) && index > i && index <= i + 3) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isDiscordWebhookToken(final String[] segments, final int index) {
+        return index >= 4
+            && "webhooks".equalsIgnoreCase(segments[index - 2])
+            && "api".equalsIgnoreCase(segments[index - 3]);
+    }
+
+    private static boolean isFeishuWebhookToken(final String[] segments, final int index) {
+        return index >= 5
+            && "hook".equalsIgnoreCase(segments[index - 1])
+            && "v2".equalsIgnoreCase(segments[index - 2])
+            && "bot".equalsIgnoreCase(segments[index - 3])
+            && "open-apis".equalsIgnoreCase(segments[index - 4]);
+    }
+
+    private static boolean isLikelyHighEntropyToken(final String segment) {
+        if (UUID_PATTERN.matcher(segment).matches()) {
+            return true;
+        }
+        if (!TOKEN_CHARS_PATTERN.matcher(segment).matches()) {
+            return false;
+        }
+        boolean hasLetter = false;
+        boolean hasDigit = false;
+        int run = 0;
+        int longestRun = 0;
+        for (int i = 0; i < segment.length(); i++) {
+            final char c = segment.charAt(i);
+            final boolean letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+            final boolean digit = c >= '0' && c <= '9';
+            hasLetter |= letter;
+            hasDigit |= digit;
+            if (letter || digit) {
+                run++;
+                longestRun = Math.max(longestRun, run);
+            } else {
+                run = 0;
+            }
+        }
+        return hasLetter && hasDigit && longestRun >= MIN_ALPHANUMERIC_RUN;
     }
 
     private static String redactQuery(final String query) {
