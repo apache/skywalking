@@ -18,18 +18,14 @@
 
 package org.apache.skywalking.oap.server.receiver.pprof.provider.handler.stream;
 
-import com.google.perftools.profiles.ProfileProto;
 import com.google.protobuf.ByteString;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Objects;
-import java.util.zip.GZIPInputStream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.apm.network.pprof.v10.PprofCollectionResponse;
 import org.apache.skywalking.apm.network.pprof.v10.PprofData;
@@ -40,8 +36,8 @@ import org.apache.skywalking.oap.server.core.query.type.PprofTaskLogOperationTyp
 import org.apache.skywalking.oap.server.core.source.PprofProfilingData;
 import org.apache.skywalking.oap.server.core.source.SourceReceiver;
 import org.apache.skywalking.oap.server.core.storage.profiling.pprof.IPprofTaskQueryDAO;
+import org.apache.skywalking.oap.server.library.pprof.parser.PprofParser;
 import org.apache.skywalking.oap.server.library.pprof.type.FrameTree;
-import org.apache.skywalking.oap.server.library.pprof.type.FrameTreeBuilder;
 
 import static org.apache.skywalking.oap.server.receiver.pprof.provider.handler.PprofServiceHandler.parseMetaData;
 import static org.apache.skywalking.oap.server.receiver.pprof.provider.handler.PprofServiceHandler.recordPprofTaskLog;
@@ -274,12 +270,7 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
     public void parsePprofAndStorage(PprofCollectionMetaData taskMetaData,
                                      String fileName) throws IOException {
         PprofTask task = taskMetaData.getTask();
-        FrameTree tree;
-        try (InputStream fileStream = Files.newInputStream(Paths.get(fileName));
-             InputStream stream = new GZIPInputStream(fileStream)) {
-            ProfileProto.Profile profile = ProfileProto.Profile.parseFrom(stream);
-            tree = new FrameTreeBuilder(profile).build();
-        }
+        FrameTree tree = PprofParser.dumpTree(fileName);
         PprofProfilingData data = new PprofProfilingData();
         data.setEventType(PprofEventType.valueOfString(task.getEvents().name()));
         data.setFrameTree(tree);
