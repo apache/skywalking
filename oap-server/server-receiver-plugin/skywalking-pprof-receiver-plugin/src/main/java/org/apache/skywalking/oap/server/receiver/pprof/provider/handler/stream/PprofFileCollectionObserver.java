@@ -230,9 +230,11 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
         if (fileOutputStream != null) {
             try {
                 fileOutputStream.close();
-                fileOutputStream = null;
             } catch (IOException e) {
                 log.error("Failed to close file output stream", e);
+            } finally {
+                // writeContent drops chunks once the stream is gone, even if close failed.
+                fileOutputStream = null;
             }
         }
     }
