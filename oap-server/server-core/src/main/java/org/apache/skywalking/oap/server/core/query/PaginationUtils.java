@@ -25,11 +25,29 @@ import org.apache.skywalking.oap.server.core.query.type.Pagination;
 public enum PaginationUtils {
     INSTANCE;
 
-    public Page exchange(Pagination paging) {
-        int limit = paging.getPageSize();
-        int from = paging.getPageSize() * ((paging.getPageNum() == 0 ? 1 : paging.getPageNum()) - 1);
+    public static final int MAX_PAGE_SIZE = 10000;
 
-        return new Page(from, limit);
+    public Page exchange(Pagination paging) {
+        if (paging == null) {
+            throw new IllegalArgumentException("Pagination must not be null");
+        }
+        int limit = paging.getPageSize();
+        if (limit <= 0) {
+            throw new IllegalArgumentException("pageSize must be greater than 0");
+        }
+        if (limit > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("pageSize must not exceed " + MAX_PAGE_SIZE);
+        }
+        int pageNum = paging.getPageNum();
+        if (pageNum < 0) {
+            throw new IllegalArgumentException("pageNum must not be negative");
+        }
+        long from = (long) limit * (Math.max(pageNum, 1) - 1L);
+        if (from > Integer.MAX_VALUE || from + limit > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Pagination offset is out of range");
+        }
+
+        return new Page((int) from, limit);
     }
 
     @Data

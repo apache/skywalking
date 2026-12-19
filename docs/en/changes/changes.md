@@ -160,6 +160,7 @@
 * Stream on-demand Pod logs over HTTP with `POST /query/stream/pod-logs`, a second route of the streaming query API. With `"follow": true` it stays open and returns each new line as the container writes it, for up to `SW_QUERY_STREAM_MAX_FOLLOW_TIME` seconds. Up to `SW_QUERY_STREAM_MAX_FOLLOW_STREAMS` streams follow at once, and they do not keep other streams out. OAP does not hold the log in memory, a slow client holds Kubernetes back, and there is no limit of 10,000 lines. It is off unless `SW_ENABLE_ON_DEMAND_POD_LOG` is `true`, as the GraphQL query is.
 * Stream the list of natively stored OTLP traces with `POST /query/stream/otlp-traces`, a third route of the streaming query API. It takes a TraceQL expression and returns the traces of the TraceQL search `GET /otlp/api/search`, one JSON object per line, in the order of the start time or the duration of their spans. It needs a BanyanDB with `StreamQuery`, since 0.13, and answers 501 on an older one and on the other storages, where the TraceQL search stays the way to read them. The TraceQL search itself does not change, except that an expression nested too deep for the parser is refused with a message instead of a `NullPointerException`.
 
+* Validate pagination parameters in `PaginationUtils`: reject negative page numbers, non-positive or oversized page sizes, and overflowing offsets instead of sending negative `from`/`limit` values to storage, and compute the JDBC event query's `limit + offset` in `long`.
 #### UI
 
 #### Documentation  
