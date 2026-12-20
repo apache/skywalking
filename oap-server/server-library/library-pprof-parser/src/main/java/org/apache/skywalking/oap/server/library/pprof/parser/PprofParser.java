@@ -22,8 +22,11 @@ import com.google.perftools.profiles.ProfileProto;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.nio.ByteBuffer;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
@@ -73,14 +76,91 @@ public class PprofParser {
         }).collect(Collectors.joining(";"));
     }
 
+    /**
+     * Parses a profile, gzip-compressed or not, without a size limit: for a profile whose size was checked when OAP
+     * received it, such as a stored one.
+     */
     public static ProfileProto.Profile parseProfile(byte[] payload) throws IOException {
         if (payload == null) {
             throw new IOException("pprof payload is null");
         }
-        InputStream input = new ByteArrayInputStream(payload);
-        if (payload.length >= 2 && (payload[0] == (byte) 0x1F) && (payload[1] == (byte) 0x8B)) {
-            input = new GZIPInputStream(input);
+        return parseProfile(new ByteArrayInputStream(payload), Integer.MAX_VALUE);
+    }
+
+    /**
+     * Parses a profile, gzip-compressed or not.
+     *
+     * @param maxSize the most bytes the profile may have, both as read and after gzip decompression
+     * @throws IOException when the profile is larger than {@code maxSize}, or is not a valid profile
+     */
+    public static ProfileProto.Profile parseProfile(InputStream payload, int maxSize) throws IOException {
+        SizeLimitedInputStream raw = new SizeLimitedInputStream(payload, maxSize);
+        PushbackInputStream input = new PushbackInputStream(raw, 2);
+        byte[] magic = input.readNBytes(2);
+        input.unread(magic);
+        if (magic.length == 2 && magic[0] == (byte) 0x1F && magic[1] == (byte) 0x8B) {
+            try (InputStream gzip = new GZIPInputStream(input)) {
+                ProfileProto.Profile profile = ProfileProto.Profile.parseFrom(new SizeLimitedInputStream(gzip, maxSize));
+                // GZIPInputStream ends at bytes that are not a next member, and at a failed read of one, so the rest
+                // of the payload still has to pass the limit.
+                input.transferTo(OutputStream.nullOutputStream());
+                raw.checkLimit();
+                return profile;
+            }
         }
         return ProfileProto.Profile.parseFrom(input);
+    }
+
+    /**
+     * Fails a read once more than its limit of bytes has been read or skipped.
+     */
+    static final class SizeLimitedInputStream extends FilterInputStream {
+        private final long maxSize;
+        private long consumed;
+
+        SizeLimitedInputStream(InputStream in, long maxSize) {
+            super(in);
+            this.maxSize = maxSize;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int value = super.read();
+            if (value != -1) {
+                count(1);
+            }
+            return value;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            int read = super.read(buffer, offset, length);
+            if (read > 0) {
+                count(read);
+            }
+            return read;
+        }
+
+        @Override
+        public long skip(long n) throws IOException {
+            // InflaterInputStream inflates the bytes it skips, so skip no further than one byte past the limit.
+            long skipped = super.skip(Math.min(n, maxSize - consumed + 1));
+            count(skipped);
+            return skipped;
+        }
+
+        /**
+         * Fails when more than the limit has been consumed, also after a reader caught the failed read.
+         */
+        void checkLimit() throws IOException {
+            if (consumed > maxSize) {
+                throw new IOException("Pprof data exceeds the maximum allowed size of " + maxSize + " bytes");
+            }
+        }
+
+        private void count(long bytes) throws IOException {
+            consumed += bytes;
+            checkLimit();
+        }
     }
 }

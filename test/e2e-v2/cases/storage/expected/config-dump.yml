@@ -225,6 +225,7 @@
   "receiver-pprof.default.memoryParserEnabled": "true",
   "receiver-pprof.default.pprofMaxSize": "31457280",
   "receiver-pprof.provider": "default",
+  "receiver-profile.default.profileMaxSize": "31457280",
   "receiver-profile.provider": "default",
   "receiver-register.provider": "default",
   "receiver-runtime-rule.default.deferredFenceTimeoutSeconds": "180",
