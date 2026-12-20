@@ -1,5 +1,5 @@
 # PostgreSQL
-PostgreSQL JDBC driver uses version 42.3.2. It supports PostgreSQL 8.2 or newer.
+PostgreSQL JDBC driver uses version 42.7.14. It supports PostgreSQL 8.4 or newer.
 Activate PostgreSQL as storage, and set storage provider to **postgresql**.
 
 ```yaml
