@@ -55,6 +55,11 @@ input:
         cluster: test-cluster
         node: test-node
       value: 100.0
+  rabbitmq_global_messages_delivered_total:
+    - labels:
+        cluster: test-cluster
+        node: test-node
+      value: 480.0
   rabbitmq_global_messages_redelivered_total:
     - labels:
         cluster: test-cluster
@@ -223,7 +228,7 @@ expected:
       - labels:
           cluster: 'rabbitmq::test-cluster'
           node: test-node
-        value: 100.0
+        value: 120.0
   meter_rabbitmq_node_consumer_total:
     entities:
       - scope: SERVICE_INSTANCE

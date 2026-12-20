@@ -22,6 +22,7 @@ import com.google.common.collect.ImmutableMap;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntFunction;
 
 import org.apache.skywalking.oap.meter.analyzer.v2.compiler.MALClassGenerator;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.MalExpression;
@@ -42,6 +43,7 @@ import org.mockito.Mockito;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class RabbitMQOutgoingMessagesTest {
+    private static final String DELIVERED = "rabbitmq_global_messages_delivered_total";
     private static MalExpression EXPRESSION;
 
     @BeforeAll
@@ -69,34 +71,55 @@ class RabbitMQOutgoingMessagesTest {
 
     @Test
     void countsRedeliveriesOnlyOnce() {
-        final long t0 = System.currentTimeMillis();
-        EXPRESSION.run(input(t0, 0));
-        final SampleFamily result = EXPRESSION.run(input(t0 + 60_000, 60));
-        assertEquals(1, result.samples.length);
-        assertEquals(9.0, result.samples[0].getValue(), 1e-6);
+        assertRate(9.0, step -> withCategories(step, sample(DELIVERED, "amqp091", 540, step)));
     }
 
-    private static Map<String, SampleFamily> input(final long timestamp, final int step) {
+    @Test
+    void countsDeliveriesWithoutCategoryCounters() {
+        assertRate(3.0, step -> Map.of(DELIVERED, SampleFamilyBuilder.newBuilder(
+            sample(DELIVERED, "stream", 180, step)).build()));
+    }
+
+    @Test
+    void sumsDeliveriesAcrossProtocolsOnTheSameNode() {
+        assertRate(12.0, step -> withCategories(step,
+            sample(DELIVERED, "amqp091", 540, step), sample(DELIVERED, "amqp10", 180, step)));
+    }
+
+    private static void assertRate(final double expected, final IntFunction<Map<String, SampleFamily>> input) {
+        EXPRESSION.run(input.apply(0));
+        final SampleFamily result = EXPRESSION.run(input.apply(1));
+        assertEquals(1, result.samples.length);
+        assertEquals(expected, result.samples[0].getValue(), 1e-6);
+    }
+
+    private static Map<String, SampleFamily> withCategories(final int step, final Sample... totals) {
         return Map.of(
+            DELIVERED, SampleFamilyBuilder.newBuilder(totals).build(),
             "rabbitmq_global_messages_delivered_consume_auto_ack_total",
-            counter("delivered_consume_auto_ack", 2 * step, timestamp),
+            counter("delivered_consume_auto_ack", 120, step),
             "rabbitmq_global_messages_delivered_consume_manual_ack_total",
-            counter("delivered_consume_manual_ack", 3 * step, timestamp),
+            counter("delivered_consume_manual_ack", 180, step),
             "rabbitmq_global_messages_delivered_get_auto_ack_total",
-            counter("delivered_get_auto_ack", step, timestamp),
+            counter("delivered_get_auto_ack", 60, step),
             "rabbitmq_global_messages_delivered_get_manual_ack_total",
-            counter("delivered_get_manual_ack", 3 * step, timestamp),
+            counter("delivered_get_manual_ack", 180, step),
             // These redeliveries were already counted under manual-ack consume deliveries.
-            "rabbitmq_global_messages_redelivered_total", counter("redelivered", step, timestamp)
+            "rabbitmq_global_messages_redelivered_total", counter("redelivered", 60, step)
         );
     }
 
-    private static SampleFamily counter(final String type, final double increase, final long timestamp) {
-        return SampleFamilyBuilder.newBuilder(Sample.builder()
-            .name("rabbitmq_global_messages_" + type + "_total")
-            .labels(ImmutableMap.of("cluster", "test-cluster", "node", "test-node"))
-            .timestamp(timestamp)
-            .value(100 + increase)
-            .build()).build();
+    private static SampleFamily counter(final String type, final int increase, final int step) {
+        return SampleFamilyBuilder.newBuilder(
+            sample("rabbitmq_global_messages_" + type + "_total", "amqp091", increase, step)).build();
+    }
+
+    private static Sample sample(final String name, final String protocol, final int increase, final int step) {
+        return Sample.builder()
+            .name(name)
+            .labels(ImmutableMap.of("cluster", "test-cluster", "node", "test-node", "protocol", protocol))
+            .timestamp(step * 60_000L)
+            .value(step * increase)
+            .build();
     }
 }
