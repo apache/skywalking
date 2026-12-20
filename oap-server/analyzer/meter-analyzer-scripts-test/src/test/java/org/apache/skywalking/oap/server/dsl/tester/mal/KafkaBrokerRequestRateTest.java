@@ -20,9 +20,9 @@ package org.apache.skywalking.oap.server.dsl.tester.mal;
 
 import com.google.common.collect.ImmutableMap;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Arrays;
 import java.util.stream.Collectors;
 import org.apache.skywalking.oap.meter.analyzer.v2.compiler.MALClassGenerator;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.MalExpression;
@@ -42,7 +42,15 @@ import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+/**
+ * Runs the shipped {@code requests_per_second} rule of {@code otel-rules/kafka/kafka-broker.yaml} over two scrapes a
+ * minute apart. The rule keeps one series per request type, {@code FetchFollower} included. Kafka counts each fetch
+ * request under {@code Fetch} and under either {@code FetchConsumer} or {@code FetchFollower}, so adding the series
+ * together would count each fetch twice.
+ */
 class KafkaBrokerRequestRateTest {
+    private static final String REQUESTS = "kafka_network_requestmetrics_requests_total";
+
     private static MalExpression EXPRESSION;
 
     @BeforeAll
@@ -67,8 +75,6 @@ class KafkaBrokerRequestRateTest {
     void resetCounterWindow() {
         CounterWindow.INSTANCE.reset();
     }
-
-    private static final String REQUESTS = "kafka_network_requestmetrics_requests_total";
 
     @Test
     void retainsFollowerFetchAlongsideExistingRequestSeries() {
