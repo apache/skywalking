@@ -72,7 +72,7 @@ metricsRules:
   - name: instance_active_sessions
     exp: pg_stat_activity_count.tagEqual('state','active').sum(['datname' , 'host_name','service_instance_id'])
   - name: instance_idle_sessions
-    exp: pg_stat_activity_count.tagMatch('state','idle|idle in transaction|idle in transaction (aborted)').sum(['datname','host_name','service_instance_id'])
+    exp: pg_stat_activity_count.tagMatch('state','idle|idle in transaction|idle in transaction [(]aborted[)]').sum(['datname','host_name','service_instance_id'])
 
   ## transactions
   - name: instance_committed_transactions_rate
