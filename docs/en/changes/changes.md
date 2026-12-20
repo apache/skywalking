@@ -155,6 +155,7 @@
 * Fix the trace data protocol doc's links to the component library list, which moved to `oap-server/server-starter`, and to the Java plugin development guide, which moved to the `skywalking-java` repository.
 * Fix the OTLP trace doc's link to the OpenTelemetry Zipkin exporter specification, which the specification removed in v1.64.0, by pointing it to the v1.63.0 copy.
 * Fix the Elasticsearch storage doc's sample configuration that disagrees with `application.yml`. The sample set the profile data batch size with `profileDataQueryScrollBatchSize` and `SW_STORAGE_ES_QUERY_PROFILE_DATA_SCROLLING_BATCH_SIZE`, which OAP ignores; the setting is `profileDataQueryBatchSize`, with `SW_STORAGE_ES_QUERY_PROFILE_DATA_BATCH_SIZE`. It also gave `bulkActions`, `flushInterval` and `metadataQueryMaxSize` the defaults 1000, 10 and 5000; they are 5000, 5 and 10000. The BanyanDB table in the configuration vocabulary used the same wrong name, `profileDataQueryScrollBatchSize`, and now says `profileDataQueryBatchSize`.
+* Remove `maxSizeOfArrayColumn` and `numOfSearchableValuesPerTag` from the PostgreSQL storage doc's sample configuration. Both settings were removed from the SQL database storage in 9.1.0, and OAP ignores them.
 
 
 All issues and pull requests are [here](https://github.com/apache/skywalking/issues?q=milestone:11.2.0)
