@@ -17,59 +17,96 @@
 
 package org.apache.skywalking.oap.server.dsl.tester.mal;
 
-import com.google.common.collect.ImmutableMap;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
+import java.util.List;
+import java.util.Map;
+import com.google.common.collect.ImmutableMap;
+import org.apache.skywalking.oap.meter.analyzer.v2.compiler.MALClassGenerator;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.MalExpression;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.Sample;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.SampleFamily;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.SampleFamilyBuilder;
+import org.apache.skywalking.oap.server.core.analysis.meter.MeterEntity;
+import org.apache.skywalking.oap.server.core.config.NamingControl;
+import org.apache.skywalking.oap.server.testing.dsl.mal.MalRuleLoader;
+import org.apache.skywalking.oap.server.testing.dsl.mal.MalTestRule;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Runs the shipped idle-session rules, {@code idle_sessions} of {@code otel-rules/postgresql/postgresql-service.yaml}
+ * and {@code instance_idle_sessions} of {@code postgresql-instance.yaml}, over the three idle session states and
+ * three others. Both count {@code idle}, {@code idle in transaction} and {@code idle in transaction (aborted)}, and
+ * nothing else.
+ */
 class PostgreSQLIdleSessionsTest {
-    private static final Pattern STATE_FILTER = Pattern.compile("tagMatch\\('state','([^']+)'\\)");
-    private static final String RULES = "oap-server/server-starter/src/main/resources/otel-rules/postgresql";
 
-    @Test
-    void includesSessionsIdleAfterAnAbortedTransaction() throws Exception {
-        Path rules = Path.of(RULES);
-        if (!Files.isDirectory(rules)) {
-            rules = Path.of("../../..").resolve(RULES);
-        }
+    private static Map<String, List<MalTestRule>> RULES;
 
-        for (String file : new String[] {"postgresql-service.yaml", "postgresql-instance.yaml"}) {
-            final String idleRule = Files.readAllLines(rules.resolve(file)).stream()
-                .filter(line -> line.contains("pg_stat_activity_count") && line.contains("aborted"))
-                .findFirst()
-                .orElseThrow();
-            final Matcher matcher = STATE_FILTER.matcher(idleRule);
-            assertTrue(matcher.find(), file);
+    @BeforeAll
+    static void loadShippedRules() throws Exception {
+        final NamingControl namingControl = Mockito.mock(NamingControl.class);
+        Mockito.when(namingControl.formatServiceName(ArgumentMatchers.anyString()))
+               .thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.when(namingControl.formatInstanceName(ArgumentMatchers.anyString()))
+               .thenAnswer(invocation -> invocation.getArgument(0));
+        MeterEntity.setNamingControl(namingControl);
 
-            final Sample[] selected = SampleFamilyBuilder.newBuilder(new Sample[] {
-                sample("idle", 100),
-                sample("idle in transaction", 20),
-                sample("idle in transaction (aborted)", 7),
-                sample("active", 100)
-            }).build().tagMatch(new String[] {"state", matcher.group(1)}).samples;
-
-            assertEquals(Set.of("idle", "idle in transaction", "idle in transaction (aborted)"),
-                Arrays.stream(selected).map(sample -> sample.getLabels().get("state")).collect(Collectors.toSet()),
-                file);
-            assertEquals(127, Arrays.stream(selected).mapToDouble(Sample::getValue).sum(), 0, file);
-        }
+        RULES = MalRuleLoader.loadFromDataFiles(
+            Path.of("src/test/resources/scripts/mal/test-otel-rules/postgresql"));
     }
 
-    private static Sample sample(String state, double value) {
+    @Test
+    void serviceIdleSessionsIncludeSessionsIdleInAnAbortedTransaction() throws Exception {
+        assertIdleSessions(compile("postgresql-service.yaml", "idle_sessions"));
+    }
+
+    @Test
+    void instanceIdleSessionsIncludeSessionsIdleInAnAbortedTransaction() throws Exception {
+        assertIdleSessions(compile("postgresql-instance.yaml", "instance_idle_sessions"));
+    }
+
+    private static MalExpression compile(final String file, final String name) throws Exception {
+        final MalTestRule rule = RULES.values().stream()
+            .flatMap(List::stream)
+            .filter(r -> r.getSourceFile().getName().equals(file))
+            .filter(r -> r.getName().equals(name))
+            .findFirst()
+            .orElseThrow(() -> new IllegalStateException(name + " not found in " + file));
+        return new MALClassGenerator().compile(rule.getName(), rule.getFullExpression());
+    }
+
+    /**
+     * The counts are chosen so that only the three idle states add up to 127.
+     */
+    private static void assertIdleSessions(final MalExpression rule) {
+        final SampleFamily result = rule.run(ImmutableMap.of(
+            "pg_stat_activity_count", SampleFamilyBuilder.newBuilder(
+                session("idle", 100),
+                session("idle in transaction", 20),
+                session("idle in transaction (aborted)", 7),
+                session("active", 1000),
+                session("fastpath function call", 3000),
+                session("disabled", 5000)
+            ).build()));
+        assertEquals(1, result.samples.length);
+        assertEquals(127, result.samples[0].getValue(), 0);
+    }
+
+    private static Sample session(final String state, final double count) {
         return Sample.builder()
-            .name("pg_stat_activity_count")
-            .labels(ImmutableMap.of("state", state))
-            .value(value)
-            .build();
+                     .name("pg_stat_activity_count")
+                     .labels(ImmutableMap.of(
+                         "host_name", "test-host",
+                         "service_instance_id", "test-instance",
+                         "datname", "test-db",
+                         "state", state))
+                     .value(count)
+                     .timestamp(System.currentTimeMillis())
+                     .build();
     }
 }
