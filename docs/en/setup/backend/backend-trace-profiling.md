@@ -16,6 +16,8 @@ OAP and the agent use a brand-new protocol to exchange Trace Profiling data, so 
 receiver-profile:
   selector: ${SW_RECEIVER_PROFILE:default}
   default:
+    # The maximum size, in bytes, of a Go profile received through goProfileReport, both as received and after gzip decompression. A larger profile is dropped.
+    profileMaxSize: ${SW_RECEIVER_PROFILE_MAX_SIZE:31457280}
 ```
 
 ## Trace Profiling Task with Analysis
