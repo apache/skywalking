@@ -157,6 +157,7 @@
 * Fix the Elasticsearch storage doc's sample configuration that disagrees with `application.yml`. The sample set the profile data batch size with `profileDataQueryScrollBatchSize` and `SW_STORAGE_ES_QUERY_PROFILE_DATA_SCROLLING_BATCH_SIZE`, which OAP ignores; the setting is `profileDataQueryBatchSize`, with `SW_STORAGE_ES_QUERY_PROFILE_DATA_BATCH_SIZE`. It also gave `bulkActions`, `flushInterval` and `metadataQueryMaxSize` the defaults 1000, 10 and 5000; they are 5000, 5 and 10000. The BanyanDB table in the configuration vocabulary used the same wrong name, `profileDataQueryScrollBatchSize`, and now says `profileDataQueryBatchSize`.
 * Remove `maxSizeOfArrayColumn` and `numOfSearchableValuesPerTag` from the PostgreSQL storage doc's sample configuration. Both settings were removed from the SQL database storage in 9.1.0, and OAP ignores them.
 * Fix the PostgreSQL JDBC driver version in the PostgreSQL storage doc, 42.3.2, to the bundled 42.7.14, and the oldest PostgreSQL version the driver supports, 8.2, to 8.4.
+* Fix the BanyanDB global settings table in the configuration vocabulary: `profileTaskQueryMaxSize` listed the environment variable `SW_STORAGE_BANYANDB_PROFILE_TASK_QUERY_MAX_SIZE`, which OAP does not read; `bydb.yml` uses `SW_STORAGE_BANYANDB_QUERY_PROFILE_TASK_SIZE`. The default `namespace` is `sw`, not `default`. Add the missing `pprofTaskQueryMaxSize` setting to the table and to the BanyanDB storage doc's sample `bydb.yml`.
 
 
 All issues and pull requests are [here](https://github.com/apache/skywalking/issues?q=milestone:11.2.0)
