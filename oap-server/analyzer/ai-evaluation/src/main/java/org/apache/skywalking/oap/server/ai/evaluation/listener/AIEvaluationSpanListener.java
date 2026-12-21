@@ -120,7 +120,8 @@ public class AIEvaluationSpanListener implements SpanListener {
     }
 
     private static boolean isGenAISpan(final Map<String, String> tags) {
-        return StringUtil.isNotBlank(tags.get(GenAISemanticAttributes.RESPONSE_MODEL));
+        return StringUtil.isNotBlank(tags.get(GenAISemanticAttributes.RESPONSE_MODEL))
+                && GenAIContextResolver.isModelCall(tags.get(GenAISemanticAttributes.OPERATION_NAME));
     }
 
     private static Map<String, String> toRequiredTagMap(final JsonObject tags) {

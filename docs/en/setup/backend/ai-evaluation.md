@@ -19,6 +19,8 @@ For the built-in provider, set `SW_AI_EVALUATION=default`. The judge configurati
 
 AI evaluation only processes GenAI spans containing non-empty `gen_ai.input.messages` and `gen_ai.output.messages` attributes. Spans missing either attribute are skipped as incomplete.
 
+For OTLP and Zipkin, OAP applies the same [operation filter as Virtual GenAI call metrics](../service-agent/virtual-genai.md#semantic-conventions-and-compatibility) before sampling. For example, when an `invoke_agent` span and its child `chat` span both name the answering model in `gen_ai.response.model`, only the `chat` span is eligible for evaluation. The agent span generates no judge request, evaluation record or score. Each model call in a trace remains eligible separately.
+
 For Spring AI instrumented by the SkyWalking Java agent, enable message collection explicitly:
 
     SW_PLUGIN_SPRINGAI_COLLECT_INPUT_MESSAGES=true

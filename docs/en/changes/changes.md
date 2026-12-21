@@ -141,6 +141,9 @@
 * Fix the Kafka broker request rate, `meter_kafka_broker_requests_per_second`, which had no `FetchFollower` series for the fetch requests of follower replicas, though it had `FetchConsumer`. Follower fetches showed only inside `Fetch`, which Kafka counts for every fetch request.
 * Fix the RabbitMQ node outgoing-message rate to count each delivery once across all protocols, including redeliveries.
 * Fix MAL `irate()` using a stale counter value for the next rate calculation when a sample arrives out of order.
+* Enforce `SW_AI_EVALUATION_BUFFER_SIZE` across all AI evaluation queue partitions, including tasks waiting in drained batches until their evaluation starts.
+* Skip non-model operations such as `invoke_agent` when sampling OTLP and Zipkin spans for AI evaluation.
+* Fix the L1 aggregation and L2 persistence drain threads spending most of their CPU on queue bookkeeping instead of metrics. After every batch of every metric type they read every partition's size, each under the partition's lock, and sorted the partitions for the queue usage gauges (`metrics_aggregation_queue_used_percentage`), and after every batch they walked every registered metric handler to notify the types absent from it. The gauges are now read at most every 5 seconds per queue, also when the queue is idle, and a drain task that keeps finding data notifies the absent types at most every 100 ms. In a benchmark of the L1 queue with 8 drain tasks and 1,889 metric types, the drain threads used about 75% less CPU at 60,000 rows/s.
 * Give a dropped entry's reason in words in the AI agent conversation document. The AI Sessionizer now lands the reason, a `dropped` entry's `why`, as a short code such as `provider_verifies` instead of a sentence, and gives the sentence in its own `asz.view` document. The OAP copied `why` from the landed record, so its document would have held the code, and the conversation page would have shown it. It now gives the Sessionizer's sentence for each of the five codes, and writes a reason that is no code as it landed, so a file landed before the codes reads as it did.
 
 #### UI
@@ -163,6 +166,7 @@
 * Fix the PostgreSQL JDBC driver version in the PostgreSQL storage doc, 42.3.2, to the bundled 42.7.14, and the oldest PostgreSQL version the driver supports, 8.2, to 8.4.
 * Fix the BanyanDB global settings table in the configuration vocabulary: `profileTaskQueryMaxSize` listed the environment variable `SW_STORAGE_BANYANDB_PROFILE_TASK_QUERY_MAX_SIZE`, which OAP does not read; `bydb.yml` uses `SW_STORAGE_BANYANDB_QUERY_PROFILE_TASK_SIZE`. The default `namespace` is `sw`, not `default`. Add the missing `pprofTaskQueryMaxSize` setting to the table and to the BanyanDB storage doc's sample `bydb.yml`.
 * Fix the Elasticsearch storage table in the configuration vocabulary to match `application.yml`: add the missing `keyStorePath`, `keyStorePass`, `pprofTaskQueryMaxSize`, `oapAnalyzer`, `oapLogAnalyzer` and `enableCustomRouting` settings, and fix the default of `clusterNodes`, `localhost`, to `localhost:9200`.
+* Point the README and the Grafana UI doc to the SkyWalking Showcase and its skill for AI coding agents, in place of the hosted live demo, which is retired at the end of 2026. The README's screenshots link goes to the home page's gallery, as its `#arch` anchor is gone.
 
 
 All issues and pull requests are [here](https://github.com/apache/skywalking/issues?q=milestone:11.2.0)

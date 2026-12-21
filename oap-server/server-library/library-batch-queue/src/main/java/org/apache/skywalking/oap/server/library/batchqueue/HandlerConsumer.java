@@ -36,7 +36,9 @@ public interface HandlerConsumer<T> {
      * Called when there is nothing to consume. Can be used as a timer trigger
      * (e.g. flush L1 aggregation cache periodically). On an adaptive queue with more than one
      * drain task that routes by type hash, calls start after the first item of the handler's
-     * type is produced.
+     * type is produced. In handler-map mode it is also called after a batch that had no item of
+     * this handler's type, at most once per {@link BatchQueueConfig#getAbsentTypeNotifyIntervalMs()}
+     * per drain task when that is set.
      */
     default void onIdle() {
     }

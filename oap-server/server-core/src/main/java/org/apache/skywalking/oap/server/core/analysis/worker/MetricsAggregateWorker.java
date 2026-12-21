@@ -18,9 +18,7 @@
 
 package org.apache.skywalking.oap.server.core.analysis.worker;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.analysis.data.MergableBufferedData;
@@ -30,7 +28,6 @@ import org.apache.skywalking.oap.server.core.worker.AbstractWorker;
 import org.apache.skywalking.oap.server.library.batchqueue.BatchQueue;
 import org.apache.skywalking.oap.server.library.batchqueue.BatchQueueConfig;
 import org.apache.skywalking.oap.server.library.batchqueue.BatchQueueManager;
-import org.apache.skywalking.oap.server.library.batchqueue.BatchQueueStats;
 import org.apache.skywalking.oap.server.library.batchqueue.BufferStrategy;
 import org.apache.skywalking.oap.server.library.batchqueue.DrainBalancer;
 import org.apache.skywalking.oap.server.library.batchqueue.HandlerConsumer;
@@ -39,7 +36,6 @@ import org.apache.skywalking.oap.server.library.batchqueue.ThreadPolicy;
 import org.apache.skywalking.oap.server.library.module.ModuleDefineHolder;
 import org.apache.skywalking.oap.server.telemetry.TelemetryModule;
 import org.apache.skywalking.oap.server.telemetry.api.CounterMetrics;
-import org.apache.skywalking.oap.server.telemetry.api.GaugeMetrics;
 import org.apache.skywalking.oap.server.telemetry.api.MetricsCreator;
 import org.apache.skywalking.oap.server.telemetry.api.MetricsTag;
 
@@ -65,11 +61,12 @@ public class MetricsAggregateWorker extends AbstractWorker<Metrics> {
             .strategy(BufferStrategy.IF_POSSIBLE)
             .minIdleMs(1)
             .maxIdleMs(50)
+            // onIdle() flushes at most every l1FlushPeriod (500 ms by default), so a busy task need not
+            // walk every handler after each batch to find the absent types.
+            .absentTypeNotifyIntervalMs(100)
             .build();
 
-    private static final int TOP_N = 10;
-    /** slot label -> gauge instance. Keys: "total", "top1" .. "top10". */
-    private static Map<String, GaugeMetrics> QUEUE_USAGE_GAUGE;
+    private static QueueUsageGauges QUEUE_USAGE_GAUGES;
 
     private final BatchQueue<Metrics> l1Queue;
     private final long l1FlushPeriod;
@@ -111,23 +108,9 @@ public class MetricsAggregateWorker extends AbstractWorker<Metrics> {
             new MetricsTag.Values(modelName, "1", "minute")
         );
 
-        if (QUEUE_USAGE_GAUGE == null) {
-            final Map<String, GaugeMetrics> gauge = new LinkedHashMap<>();
-            gauge.put("total", metricsCreator.createGauge(
-                "metrics_aggregation_queue_used_percentage",
-                "The percentage of queue used in L1 aggregation.",
-                new MetricsTag.Keys("level", "slot"),
-                new MetricsTag.Values("1", "total")
-            ));
-            for (int i = 1; i <= TOP_N; i++) {
-                gauge.put("top" + i, metricsCreator.createGauge(
-                    "metrics_aggregation_queue_used_percentage",
-                    "The percentage of queue used in L1 aggregation.",
-                    new MetricsTag.Keys("level", "slot"),
-                    new MetricsTag.Values("1", "top" + i)
-                ));
-            }
-            QUEUE_USAGE_GAUGE = gauge;
+        if (QUEUE_USAGE_GAUGES == null) {
+            QUEUE_USAGE_GAUGES = new QueueUsageGauges(
+                metricsCreator, "1", "The percentage of queue used in L1 aggregation.");
         }
 
         // OAL metrics receive items on every incoming request (high, continuous throughput),
@@ -154,25 +137,8 @@ public class MetricsAggregateWorker extends AbstractWorker<Metrics> {
             aggregationCounter.inc();
             mergeDataCache.accept(metrics);
         }
-        updateQueueUsageGauges();
+        QUEUE_USAGE_GAUGES.refreshIfDue(l1Queue, System.nanoTime());
         flush();
-    }
-
-    private void updateQueueUsageGauges() {
-        final Map<String, GaugeMetrics> gauge = QUEUE_USAGE_GAUGE;
-        if (gauge == null) {
-            return;
-        }
-        final BatchQueueStats stats = l1Queue.stats();
-        gauge.get("total").setValue(stats.totalUsedPercentage());
-        final List<BatchQueueStats.PartitionUsage> topPartitions = stats.topN(TOP_N);
-        for (int i = 1; i <= TOP_N; i++) {
-            if (i <= topPartitions.size()) {
-                gauge.get("top" + i).setValue(topPartitions.get(i - 1).getUsedPercentage());
-            } else {
-                gauge.get("top" + i).setValue(0);
-            }
-        }
     }
 
     private void flush() {
@@ -212,6 +178,8 @@ public class MetricsAggregateWorker extends AbstractWorker<Metrics> {
 
         @Override
         public void onIdle() {
+            // Refreshed here too, or the gauges would keep their last busy reading once traffic stops.
+            QUEUE_USAGE_GAUGES.refreshIfDue(l1Queue, System.nanoTime());
             flush();
         }
     }

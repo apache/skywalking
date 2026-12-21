@@ -46,7 +46,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static java.util.stream.Collectors.toMap;
@@ -70,32 +69,6 @@ public class GenAIMeterAnalyzer implements IGenAIMeterAnalyzerService {
         // virtual-genai.md
         GenAISemanticAttributes.SERVER_TIME_TO_FIRST_TOKEN
     };
-    /**
-     * The {@code gen_ai.operation.name} values of the OpenTelemetry GenAI conventions that describe no model call of
-     * their own. Their spans can repeat the model and the token usage of the model calls under them, or of a call
-     * made earlier, so counting them counts the same tokens twice. A name outside the conventions is not listed and
-     * stays counted, since an instrumentation may have made it up for a model call.
-     */
-    private static final Set<String> NON_MODEL_CALL_OPERATIONS = Set.of(
-        "fetch_response",
-        "create_agent",
-        "execute_tool",
-        "plan",
-        "retrieval",
-        "user_speech",
-        "search_memory",
-        "create_memory",
-        "update_memory",
-        "upsert_memory",
-        "delete_memory",
-        "create_memory_store",
-        "delete_memory_store"
-    );
-    /**
-     * {@code invoke_agent}, {@code invoke_workflow}, {@code invoke_runner} and the conventions' open
-     * {@code invoke_{framework_entrypoint}} pattern.
-     */
-    private static final String INVOKE_OPERATION_PREFIX = "invoke_";
 
     private final GenAIProviderPrefixMatcher matcher;
 
@@ -200,9 +173,7 @@ public class GenAIMeterAnalyzer implements IGenAIMeterAnalyzerService {
                                         final boolean status,
                                         final long startTimeMillis) {
         final String operationName = attributes.get(GenAISemanticAttributes.OPERATION_NAME);
-        if (StringUtil.isNotBlank(operationName)
-            && (operationName.startsWith(INVOKE_OPERATION_PREFIX)
-            || NON_MODEL_CALL_OPERATIONS.contains(operationName))) {
+        if (!GenAIContextResolver.isModelCall(operationName)) {
             return null;
         }
 

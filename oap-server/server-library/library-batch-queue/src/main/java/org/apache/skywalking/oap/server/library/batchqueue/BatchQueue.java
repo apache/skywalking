@@ -250,6 +250,15 @@ public class BatchQueue<T> {
     private final int[] consecutiveIdleCycles;
 
     /**
+     * Per task, the {@link System#nanoTime()} from which the next {@code onIdle()} round for the types
+     * absent from a dispatched batch is due, per {@link BatchQueueConfig#getAbsentTypeNotifyIntervalMs()}.
+     * Like {@link #consecutiveIdleCycles}, each slot is read and written by its own task, whose passes
+     * never overlap; {@link #rebalance()} also resets every slot, under the dispatch write lock, while no
+     * pass runs.
+     */
+    private final long[] absentTypeNotifyDueNanos;
+
+    /**
      * Whether the queue is currently accepting produces and running drain loops.
      *
      * @return true if the queue is running
@@ -337,6 +346,8 @@ public class BatchQueue<T> {
         );
 
         this.consecutiveIdleCycles = new int[taskCount];
+        this.absentTypeNotifyDueNanos = new long[taskCount];
+        Arrays.fill(absentTypeNotifyDueNanos, System.nanoTime());
         this.running = true;
         // Kick off the drain loop for each task
         for (int t = 0; t < taskCount; t++) {
@@ -628,7 +639,8 @@ public class BatchQueue<T> {
      *       each group is dispatched to its registered handler. Unregistered types
      *       are logged as errors and dropped. After dispatch, owned handlers whose
      *       type was <em>not</em> in the batch receive an {@code onIdle()} call so
-     *       they can flush any accumulated data.</li>
+     *       they can flush any accumulated data, at most once per
+     *       {@code absentTypeNotifyIntervalMs} per task when that is set.</li>
      * </ol>
      *
      * @param batch     the drained items
@@ -667,9 +679,26 @@ public class BatchQueue<T> {
             }
         }
 
-        if (current != null) {
+        if (current != null && isAbsentTypeNotifyDue(taskIndex)) {
             notifyIdleAbsentTypes(taskIndex, current, grouped.keySet());
         }
+    }
+
+    /**
+     * Whether the task may run the {@code onIdle()} round for the types absent from the batch it just
+     * dispatched; when it may, the next round is pushed {@code absentTypeNotifyIntervalMs} out.
+     */
+    private boolean isAbsentTypeNotifyDue(final int taskIndex) {
+        final long intervalMs = config.getAbsentTypeNotifyIntervalMs();
+        if (intervalMs == 0) {
+            return true;
+        }
+        final long now = System.nanoTime();
+        if (now - absentTypeNotifyDueNanos[taskIndex] < 0) {
+            return false;
+        }
+        absentTypeNotifyDueNanos[taskIndex] = now + TimeUnit.MILLISECONDS.toNanos(intervalMs);
+        return true;
     }
 
     /**
@@ -838,6 +867,9 @@ public class BatchQueue<T> {
                     try {
                         if (running && this.layout == planned) {
                             this.layout = next;
+                            // A moved partition's types must not wait out their new owner's interval on
+                            // top of what they already waited on the old one.
+                            Arrays.fill(absentTypeNotifyDueNanos, System.nanoTime());
                             committed = true;
                         }
                     } finally {
