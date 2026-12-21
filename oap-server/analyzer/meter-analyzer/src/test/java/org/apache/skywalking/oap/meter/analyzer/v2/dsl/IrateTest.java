@@ -18,6 +18,7 @@
 package org.apache.skywalking.oap.meter.analyzer.v2.dsl;
 
 import com.google.common.collect.ImmutableMap;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter.CounterWindow;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,6 +37,15 @@ class IrateTest {
         assertEquals(0.0, irate("same", 20_000L, 200));
         assertEquals(0.0, irate("same", 20_000L, 220));
         assertEquals(8.0, irate("same", 30_000L, 300));
+    }
+
+    @Test
+    void replayAfterResetProducesTheSameRate() {
+        for (int run = 0; run < 2; run++) {
+            CounterWindow.INSTANCE.reset();
+            assertEquals(0.0, irate("replay", 10_000L, 100));
+            assertEquals(5.0, irate("replay", 20_000L, 150));
+        }
     }
 
     private static double irate(final String series, final long timestamp, final double value) {

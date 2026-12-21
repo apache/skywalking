@@ -83,5 +83,6 @@ public class CounterWindow {
 
     public void reset() {
         windows.clear();
+        lastElementMap.clear();
     }
 }
