@@ -38,6 +38,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -46,12 +47,14 @@ class AIEvaluationServiceTest {
     private final CounterMetrics dropped = mock(CounterMetrics.class);
     private final BlockingQueue<String> started = new LinkedBlockingQueue<>();
     private final CountDownLatch releaseOne = new CountDownLatch(1);
+    private final CountDownLatch releaseFirst = new CountDownLatch(1);
     private final CountDownLatch releaseAll = new CountDownLatch(1);
     private AIEvaluationService service;
 
     @AfterEach
     void shutdown() {
         releaseOne.countDown();
+        releaseFirst.countDown();
         releaseAll.countDown();
         BatchQueueManager.shutdown("AI_EVALUATION");
     }
@@ -77,7 +80,7 @@ class AIEvaluationServiceTest {
     }
 
     @Test
-    void releasesTheWholeDrainedBatchAndAllowsRetryOfDroppedTasks() throws InterruptedException {
+    void releasesOneSlotAsEachEvaluationStartsAndAllowsRetryOfDroppedTasks() throws InterruptedException {
         start(2, 1);
         submitAndAwaitJudge("gate");
         submit("first");
@@ -87,13 +90,18 @@ class AIEvaluationServiceTest {
 
         releaseOne.countDown();
         assertEquals("first", started.poll(10, TimeUnit.SECONDS));
-        // Both tasks have left the queue, but the second is still pending behind the first.
+        // The second task is already in the drained batch but still occupies a slot.
         submit("second");
         submit("retry");
+        verifyNoMoreInteractions(dropped);
+        submit("other");
+        verify(dropped, times(2)).inc();
+
+        releaseFirst.countDown();
+        assertEquals("second", started.poll(10, TimeUnit.SECONDS));
         submit("other");
         verifyNoMoreInteractions(dropped);
         releaseAll.countDown();
-        assertEquals("second", started.poll(10, TimeUnit.SECONDS));
         assertEquals("retry", started.poll(10, TimeUnit.SECONDS));
         assertEquals("other", started.poll(10, TimeUnit.SECONDS));
     }
@@ -122,6 +130,8 @@ class AIEvaluationServiceTest {
             started.add(id);
             if ("gate".equals(id)) {
                 releaseOne.await();
+            } else if ("first".equals(id)) {
+                releaseFirst.await();
             } else {
                 releaseAll.await();
             }

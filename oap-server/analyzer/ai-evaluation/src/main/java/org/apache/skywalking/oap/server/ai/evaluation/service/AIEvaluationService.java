@@ -129,9 +129,9 @@ public class AIEvaluationService implements IAIEvaluationService {
     }
 
     private void consume(final List<PendingEvaluation> tasks) {
-        // The entire batch has left the queue, but each task stays deduplicated until it finishes.
-        queueSlots.release(tasks.size());
         for (final PendingEvaluation task : tasks) {
+            // Tasks waiting in this drained batch still count against the buffer limit.
+            queueSlots.release();
             try {
                 evaluate(task.context, task.strategy, task.taskId);
             } finally {
