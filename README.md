@@ -36,13 +36,15 @@ microservices, cloud native and container-based architectures.
 * AI Power Enabled
   * Machine Learning (ML) and Artificial Intelligence (AI) analyze observability data to identify patterns and enhance capabilities, such as recognizing HTTP URI patterns and automatically calculating metric baselines for intelligent alerting, improving anomaly detection.
 
-# Live Demo
+# Try SkyWalking
 
 [<img src="https://skywalking.apache.org/images/home/horizon-3d-map.png" alt="SkyWalking 3D Infrastructure Map"/>](https://skywalking.apache.org/3d-map-app/#/3d/map)
 
 - Explore the [SkyWalking 3D Infrastructure Map interactive demo](https://skywalking.apache.org/3d-map-app/#/3d/map), a 3D visualization of the service topology powered by [Horizon UI](https://github.com/apache/skywalking-horizon-ui).
-- Find the [SkyWalking live demo with native UI and Grafana](https://skywalking.apache.org/#demo), and [screenshots](https://skywalking.apache.org/#arch) on our website.
-- Follow the [showcase](https://skywalking.apache.org/docs/skywalking-showcase/next/readme/) to set up a preview deployment quickly.
+- Run the SkyWalking Showcase on your own machine with your AI coding agent: the [Showcase skill](https://skywalking.apache.org/get-started/#showcase-skill) deploys it with Docker or Kubernetes and walks you through its live data. To deploy it yourself, follow the [showcase documentation](https://skywalking.apache.org/docs/skywalking-showcase/next/readme/).
+- See the [screenshots](https://skywalking.apache.org/#cloud-observability) on our website.
+
+The hosted live demo is retired at the end of 2026; the [announcement](https://skywalking.apache.org/events/retire-the-live-demo/) explains why.
 
 # Documentation
 - [Official documentation](https://skywalking.apache.org/docs/#SkyWalking)
