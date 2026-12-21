@@ -46,6 +46,9 @@ public class MathematicalFunctionOp {
         switch (opType) {
             case MQEParser.ROUND:
                 return MathematicalFunctionOp.transResult(expResult, aDouble -> {
+                    if (aDouble.isNaN() || aDouble.isInfinite()) {
+                        return aDouble;
+                    }
                     BigDecimal bd = BigDecimal.valueOf(aDouble);
                     return bd.setScale(scale, RoundingMode.HALF_UP).doubleValue();
                 });

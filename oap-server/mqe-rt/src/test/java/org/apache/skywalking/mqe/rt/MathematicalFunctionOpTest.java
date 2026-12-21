@@ -66,6 +66,17 @@ public class MathematicalFunctionOpTest {
     }
 
     @Test
+    public void roundNaNAndInfinityTest() throws Exception {
+        ExpressionResult round = MathematicalFunctionOp.doFunction1Op(
+            mockData.newSeriesNoLabeledResult(Double.NaN, Double.POSITIVE_INFINITY), MQEParser.ROUND, 2);
+        assertEquals(ExpressionResultType.TIME_SERIES_VALUES, round.getType());
+        assertEquals("100", round.getResults().get(0).getValues().get(0).getId());
+        assertEquals(Double.NaN, round.getResults().get(0).getValues().get(0).getDoubleValue());
+        assertEquals("300", round.getResults().get(0).getValues().get(1).getId());
+        assertEquals(Double.POSITIVE_INFINITY, round.getResults().get(0).getValues().get(1).getDoubleValue());
+    }
+
+    @Test
     public void seriesLabeledTest() throws Exception {
         ExpressionResult abs = MathematicalFunctionOp.doFunction0Op(
             mockData.newSeriesLabeledResult(-100.111, -300, -101.333, -301.666), MQEParser.ABS);
