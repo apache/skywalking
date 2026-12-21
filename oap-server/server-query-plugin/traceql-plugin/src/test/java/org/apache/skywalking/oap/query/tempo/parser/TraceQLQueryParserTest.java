@@ -85,6 +85,25 @@ public class TraceQLQueryParserTest {
     }
 
     @Test
+    public void testRepeatedDurationBoundsKeepTheTightestRangeInEitherOrder() {
+        assertDurationRange("{duration>500ms && duration>100ms && duration<1s && duration<2s}", 500_001L, 999_999L);
+        assertDurationRange("{duration<2s && duration<1s && duration>100ms && duration>500ms}", 500_001L, 999_999L);
+    }
+
+    @Test
+    public void testRepeatedDurationBoundsCompareInclusiveMicroseconds() {
+        assertDurationRange("{duration>100ms && duration>=100000us && duration<1s && duration<=1000ms}", 100_001L, 999_999L);
+        assertDurationRange("{duration>=500ms && duration>100ms && duration<=1s && duration<2s}", 500_000L, 1_000_000L);
+    }
+
+    private static void assertDurationRange(final String query, final long min, final long max) {
+        final TraceQLParseResult result = TraceQLQueryParser.extractParams(query);
+        assertFalse(result.hasError(), result.getErrorInfo());
+        assertEquals(min, result.getParams().getMinDuration(), query);
+        assertEquals(max, result.getParams().getMaxDuration(), query);
+    }
+
+    @Test
     public void testComplexQuery() {
         String query = "{.service.name=\"myservice\" && duration > 1s && .http.status_code=\"200\"}";
         TraceQLParseResult result = TraceQLQueryParser.extractParams(query);

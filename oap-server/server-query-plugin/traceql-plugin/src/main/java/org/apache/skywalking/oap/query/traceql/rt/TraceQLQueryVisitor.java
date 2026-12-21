@@ -117,19 +117,21 @@ public class TraceQLQueryVisitor extends TraceQLParserBaseVisitor<TraceQLParseRe
             }
             try {
                 final long durationMicros = parseDuration(value);
-                // The bounds are inclusive and the microsecond is the smallest unit TraceQL accepts here, so a strict
-                // comparison moves the bound by one microsecond instead of being silently treated as inclusive.
-                if (">".equals(operator)) {
-                    params.setMinDuration(durationMicros + 1);
-                } else if (">=".equals(operator)) {
-                    params.setMinDuration(durationMicros);
-                } else if ("<".equals(operator)) {
-                    if (durationMicros == 0) {
+                // Conditions in a spanset are ANDed. Intersect their bounds after converting strict comparisons
+                // to inclusive bounds at microsecond precision.
+                if (">".equals(operator) || ">=".equals(operator)) {
+                    final long min = ">".equals(operator) ? durationMicros + 1 : durationMicros;
+                    if (params.getMinDuration() == null || min > params.getMinDuration()) {
+                        params.setMinDuration(min);
+                    }
+                } else {
+                    if ("<".equals(operator) && durationMicros == 0) {
                         throw new IllegalArgumentException("duration < 0 matches no span");
                     }
-                    params.setMaxDuration(durationMicros - 1);
-                } else {
-                    params.setMaxDuration(durationMicros);
+                    final long max = "<".equals(operator) ? durationMicros - 1 : durationMicros;
+                    if (params.getMaxDuration() == null || max < params.getMaxDuration()) {
+                        params.setMaxDuration(max);
+                    }
                 }
             } catch (IllegalExpressionException e) {
                 throw new IllegalArgumentException(e.getMessage());
