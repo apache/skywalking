@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.ai.evaluation.context.AIEvaluationContext;
@@ -51,6 +52,7 @@ public class AIEvaluationService implements IAIEvaluationService {
     private volatile CounterMetrics invalidResponseCounter;
     private final Set<String> pendingTaskIds = ConcurrentHashMap.newKeySet();
     private final AtomicInteger nextPartition = new AtomicInteger();
+    private final Semaphore queueSlots;
     private final BatchQueue<PendingEvaluation> evaluationQueue;
 
     public AIEvaluationService(final AIEvaluationSamplingPolicy samplingPolicy,
@@ -59,6 +61,8 @@ public class AIEvaluationService implements IAIEvaluationService {
                                final int consumerThreads) {
         this.samplingPolicy = samplingPolicy;
         this.judgeModelProvider = judgeModelProvider;
+        // Rounding up the size of each BatchQueue partition can leave extra physical slots.
+        this.queueSlots = new Semaphore(bufferSize);
         this.evaluationQueue = BatchQueueManager.create(
             "AI_EVALUATION",
             BatchQueueConfig.<PendingEvaluation>builder()
@@ -114,13 +118,19 @@ public class AIEvaluationService implements IAIEvaluationService {
             return;
         }
 
-        if (!evaluationQueue.produce(new PendingEvaluation(context, strategy, taskId))) {
-            pendingTaskIds.remove(taskId);
-            increment(capacityDroppedCounter);
+        if (queueSlots.tryAcquire()) {
+            if (evaluationQueue.produce(new PendingEvaluation(context, strategy, taskId))) {
+                return;
+            }
+            queueSlots.release();
         }
+        pendingTaskIds.remove(taskId);
+        increment(capacityDroppedCounter);
     }
 
     private void consume(final List<PendingEvaluation> tasks) {
+        // The entire batch has left the queue, but each task stays deduplicated until it finishes.
+        queueSlots.release(tasks.size());
         for (final PendingEvaluation task : tasks) {
             try {
                 evaluate(task.context, task.strategy, task.taskId);
