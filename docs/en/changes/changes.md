@@ -140,6 +140,7 @@
 * Fix the PostgreSQL idle-session metrics, `meter_pg_idle_sessions` and `meter_pg_instance_idle_sessions`, which left out sessions in the state `idle in transaction (aborted)`. The rules matched the state against the regex `idle|idle in transaction|idle in transaction (aborted)`, in which the parentheses form a group instead of matching the parentheses in the state.
 * Fix the Kafka broker request rate, `meter_kafka_broker_requests_per_second`, which had no `FetchFollower` series for the fetch requests of follower replicas, though it had `FetchConsumer`. Follower fetches showed only inside `Fetch`, which Kafka counts for every fetch request.
 * Fix the RabbitMQ node outgoing-message rate to count each delivery once across all protocols, including redeliveries.
+* Fix MAL `irate()` using a stale counter value for the next rate calculation when a sample arrives out of order.
 * Enforce `SW_AI_EVALUATION_BUFFER_SIZE` across all AI evaluation queue partitions, including tasks waiting in drained batches until their evaluation starts.
 
 #### UI
