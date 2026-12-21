@@ -71,9 +71,10 @@ and `otlp-slow-sql` writes a slow statement record for a database client span ab
 names first and the deprecated spellings older SDKs still emit as fallbacks.
 
 `tal/otlp-ai-evaluation.yaml`, which lists `ai-evaluation` under `requiredModules` and so loads only with that module,
-holds `otlp-ai-evaluation`, also declared for `OTLP_GENERAL`. It samples a GenAI span, one that names the model that
-answered in `gen_ai.response.model`, for [AI evaluation](ai-evaluation.md) when the span is stored natively, and sends
-it to the module as a `GenAIEvaluationSample` source. A span stored as a Zipkin span is sampled on the Zipkin path.
+holds `otlp-ai-evaluation`, also declared for `OTLP_GENERAL`. For [AI evaluation](ai-evaluation.md), it samples
+natively stored model calls that name the answering model in `gen_ai.response.model` and sends each sample as a
+`GenAIEvaluationSample` source. The Zipkin path samples spans stored as Zipkin spans. Both paths skip non-model
+operations such as `invoke_agent`.
 Like `otlp-general`, it sees only the spans of services whose resource sets `service.layer=OTLP_GENERAL`, so a GenAI
 application whose spans should be evaluated sets it, as in [the example above](#enabling-the-analysis-for-an-application); the
 GenAI metrics do not need it.

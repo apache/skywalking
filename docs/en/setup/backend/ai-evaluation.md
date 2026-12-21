@@ -1,6 +1,6 @@
 # AI Evaluation
 
-SkyWalking can use an external OpenAI-compatible judge model to evaluate sampled GenAI spans. OAP stores each result as a `GenAIEvaluationRecord`. `SCORE` tasks can also produce the `gen_ai_model_evaluation_score_ppm` metric for the Virtual GenAI dashboard.
+SkyWalking can use an external OpenAI-compatible judge model to evaluate sampled GenAI spans. The result is stored as a `GenAIEvaluationRecord`; `SCORE` tasks also produce the `gen_ai_model_evaluation_score_ppm` metric for the Virtual GenAI dashboard.
 
 The feature is disabled by default. It applies to GenAI spans received through SkyWalking native tracing, OTLP, and Zipkin, so the corresponding GenAI instrumentation and span attributes must already be present.
 
@@ -18,6 +18,8 @@ For the built-in provider, set `SW_AI_EVALUATION=default`. The judge configurati
 ## Instrumentation prerequisites
 
 AI evaluation only processes GenAI spans containing non-empty `gen_ai.input.messages` and `gen_ai.output.messages` attributes. Spans missing either attribute are skipped as incomplete.
+
+For OTLP and Zipkin, OAP applies the same [operation filter as Virtual GenAI call metrics](../service-agent/virtual-genai.md#semantic-conventions-and-compatibility) before sampling. For example, when an `invoke_agent` span and its child `chat` span both name the answering model in `gen_ai.response.model`, only the `chat` span is eligible for evaluation. The agent span generates no judge request, evaluation record or score. Each model call in a trace remains eligible separately.
 
 For Spring AI instrumented by the SkyWalking Java agent, enable message collection explicitly:
 
@@ -100,9 +102,7 @@ Optional level rules can be configured under `level.score` and `level.boolean`. 
 
 ## Query results
 
-Evaluation records are available through the `queryGenAIEvaluationRecord` GraphQL query. Records retain the source trace reference, service, provider, model, operation, task, value, level, reason, judge model, and evaluation time. The `gen_ai_model_evaluation_score_ppm` metric groups model scores by Virtual GenAI service instance and task name.
-
-For OTLP and Zipkin, the score metric uses the same [operation filter as Virtual GenAI call metrics](../service-agent/virtual-genai.md#semantic-conventions-and-compatibility). For example, when an `invoke_agent` span and its child `chat` span both qualify for evaluation, OAP stores both records. Only the `chat` score contributes to the model average. Each evaluated model call in a trace contributes separately. This filter does not apply to SkyWalking native spans.
+Evaluation records are available through the `queryGenAIEvaluationRecord` GraphQL query. Records retain the source trace reference, service, provider, model, operation, task, value, level, reason, judge model, and evaluation time. `SCORE` results are also available through the `gen_ai_model_evaluation_score_ppm` metric, grouped by Virtual GenAI service instance and task name.
 
 The metric value is PPM. Divide it by `1000000` when displaying the original score.
 

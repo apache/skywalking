@@ -31,6 +31,8 @@ import org.apache.skywalking.oap.server.core.cache.NetworkAddressAliasCache;
 import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.config.ServerClusterConfig;
 import org.apache.skywalking.oap.server.core.source.TALFunctionProvider;
+import org.apache.skywalking.oap.server.library.util.genai.GenAIContextResolver;
+import org.apache.skywalking.oap.server.library.util.genai.GenAISemanticAttributes;
 import org.apache.skywalking.oap.trace.analyzer.v2.compiler.rt.TalConfigFunctions;
 import org.apache.skywalking.oap.trace.analyzer.v2.compiler.rt.TalGeneralFunctions;
 import org.apache.skywalking.oap.trace.analyzer.v2.compiler.rt.TalRuntimeHelper;
@@ -128,6 +130,14 @@ public class OtlpTALSourceTypeProvider implements TALSourceTypeProvider {
      */
     public String attr(final TalRuntimeHelper h, final String... keys) {
         return firstPresent(h.ctx().spanAttributes(), keys);
+    }
+
+    /**
+     * @param h the run
+     * @return whether the operation can represent a model call, including an absent or unrecognized operation
+     */
+    public boolean isGenAIModelCall(final TalRuntimeHelper h) {
+        return GenAIContextResolver.isModelCall(h.ctx().spanAttributes().get(GenAISemanticAttributes.OPERATION_NAME));
     }
 
     /**

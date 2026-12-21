@@ -40,7 +40,6 @@ import org.apache.skywalking.oap.server.core.analysis.worker.RecordStreamProcess
 import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.query.enumeration.GenAITraceRefType;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
-import org.apache.skywalking.oap.server.library.util.genai.GenAIContextResolver;
 import org.apache.skywalking.oap.server.library.util.genai.GenAISemanticAttributes;
 import org.apache.skywalking.oap.server.telemetry.api.CounterMetrics;
 
@@ -133,9 +132,6 @@ public class SpanAIEvaluationStrategy implements AIEvaluationStrategy {
                                 final List<EvaluationResult> results,
                                 final String judgeModel) {
         final long evaluationTime = context.getEndTimeMillis();
-        final String operationName = context.getTags().get(GenAISemanticAttributes.OPERATION_NAME);
-        final boolean modelCall = context.getTraceRefType() == GenAITraceRefType.SKYWALKING_NATIVE
-            || GenAIContextResolver.isModelCall(operationName);
         for (EvaluationResult result : results) {
             if (result.getValueType() == null) {
                 log.warn("Skip GenAI evaluation result without value type, task: {}", result.getName());
@@ -148,7 +144,7 @@ public class SpanAIEvaluationStrategy implements AIEvaluationStrategy {
             record.setUniqueId(GenAIEvaluationRecord.toUniqueId(taskId(context), result.getName(), evaluationTime));
             record.setTraceId(context.getTraceId());
             record.setServiceName(namingControl.formatServiceName(context.getServiceName()));
-            record.setOperationName(operationName);
+            record.setOperationName(operationName(context));
             record.setRefType(context.getTraceRefType().name());
             record.setSegmentId(context.getSegmentId());
             record.setSpanIndex(context.getSpanIndex());
@@ -167,7 +163,7 @@ public class SpanAIEvaluationStrategy implements AIEvaluationStrategy {
             record.setTimeBucket(TimeBucket.getRecordTimeBucket(evaluationTime));
             RecordStreamProcessor.getInstance().in(record);
 
-            if (modelCall && result.getValueType() == ValueType.SCORE) {
+            if (result.getValueType() == ValueType.SCORE) {
                 metricReporter.reportScore(context, result, evaluationTime);
             }
         }
@@ -201,6 +197,10 @@ public class SpanAIEvaluationStrategy implements AIEvaluationStrategy {
         final String inputMessages = context.getTags().get(GenAISemanticAttributes.INPUT_MESSAGES);
         final String outputMessages = context.getTags().get(GenAISemanticAttributes.OUTPUT_MESSAGES);
         return StringUtil.isNotBlank(inputMessages) && StringUtil.isNotBlank(outputMessages);
+    }
+
+    private static String operationName(final AIEvaluationContext context) {
+        return context.getTags().get(GenAISemanticAttributes.OPERATION_NAME);
     }
 
     private static Double numericValue(final String value) {

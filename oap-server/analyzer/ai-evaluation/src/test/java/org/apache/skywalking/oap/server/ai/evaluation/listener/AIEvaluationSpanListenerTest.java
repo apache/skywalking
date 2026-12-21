@@ -30,12 +30,15 @@ import org.apache.skywalking.oap.server.library.module.ModuleServiceHolder;
 import org.apache.skywalking.oap.server.library.util.genai.GenAISemanticAttributes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class AIEvaluationSpanListenerTest {
@@ -74,6 +77,33 @@ class AIEvaluationSpanListenerTest {
         final AIEvaluationContext context = sampledContext();
         assertEquals(GenAITraceRefType.ZIPKIN, context.getTraceRefType());
         assertEquals(SPAN_ID, context.getSpanId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"invoke_agent", "invoke_workflow", "fetch_response", "execute_tool"})
+    void skipsNonModelOperationsBeforeSampling(final String operation) {
+        listener.onZipkinSpan(genAISpan(operation));
+        verifyNoInteractions(evaluationService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"chat", "custom_operation"})
+    void samplesModelCallsAndUnrecognizedOperations(final String operation) {
+        listener.onZipkinSpan(genAISpan(operation));
+        assertEquals(operation, sampledContext().getTags().get(GenAISemanticAttributes.OPERATION_NAME));
+    }
+
+    private static ZipkinSpan genAISpan(final String operation) {
+        final JsonObject tags = new JsonObject();
+        tags.addProperty(GenAISemanticAttributes.RESPONSE_MODEL, MODEL);
+        tags.addProperty(GenAISemanticAttributes.OPERATION_NAME, operation);
+        tags.addProperty(GenAISemanticAttributes.INPUT_MESSAGES, "question");
+        tags.addProperty(GenAISemanticAttributes.OUTPUT_MESSAGES, "answer");
+        final ZipkinSpan span = new ZipkinSpan();
+        span.setTraceId(TRACE_ID);
+        span.setSpanId(SPAN_ID);
+        span.setTags(tags);
+        return span;
     }
 
     private AIEvaluationContext sampledContext() {

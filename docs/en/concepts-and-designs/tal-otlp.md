@@ -65,11 +65,12 @@ either of them stops the whole rule for this span: it adds no tag, sends no pair
 ### Functions of the OTLP input
 
 Beside the [functions for every input](tal.md#functions-for-every-input), an OTLP rule reaches the span's attributes
-and the rows its pairing writes through these functions, all null-safe and returning `""` when absent:
+and the rows its pairing writes through these functions. Attribute lookups return `""` for missing values.
 
 | Function | Returns |
 |---|---|
 | `attr(key, ...)` | the first present span attribute among the keys, rendered as a string: scalars as text, arrays joined by `,`, key-value lists as JSON, bytes as base64. Several keys let one rule serve SDKs on different semantic-convention versions: `attr("db.system.name", "db.system")` |
+| `isGenAIModelCall()` | false when `gen_ai.operation.name` identifies a non-model operation such as `invoke_agent` or `execute_tool`. A missing or unrecognized operation returns true. Check `gen_ai.response.model` separately. |
 | `hasAttr(key, ...)` | whether any of the keys is present on the span |
 | `resource(key, ...)` | the same over the resource attributes: `resource("telemetry.sdk.language")` |
 | `scopeAttr(key, ...)` | the same over the instrumentation scope's attributes |
