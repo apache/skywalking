@@ -201,8 +201,8 @@ The `Service` and `Name` columns of the panel are those of each trace's root spa
 filters may be listed under the service that started it. Expand a row to see the matched spans, or click the trace ID
 to open the whole trace.
 
-## Preview on demo.skywalking.a.o
-SkyWalking community provides a preview site for services of `General` and `Service Mesh` layers from the demo environment.
-You could take a glance through [**Preview metrics on Grafana**](https://skywalking.apache.org/#demo) of the demo deployment.
+## Preview in the Showcase
+The `grafana` feature of the [SkyWalking Showcase](https://skywalking.apache.org/docs/skywalking-showcase/next/readme/) sets up Grafana with the data sources above and dashboards for the `General` and `Service Mesh` layers, logs and traces. It is at http://localhost:3000 on Docker Compose, and on Kubernetes after `kubectl -n skywalking-showcase port-forward svc/grafana 3000:3000`.
+Deploy it on your own machine, or let your AI coding agent deploy it with the [Showcase skill](https://skywalking.apache.org/get-started/#showcase-skill).
 
-Notice, we don't provide all setups due to our monitoring target expanding fast. This demo is for helping you understand the above documents only.
+Notice, the Showcase doesn't provide all setups, as our monitoring targets expand fast. It is for helping you understand the above documents only.
