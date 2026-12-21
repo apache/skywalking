@@ -18,9 +18,7 @@
 
 package org.apache.skywalking.oap.server.core.analysis.worker;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
@@ -32,7 +30,6 @@ import org.apache.skywalking.oap.server.core.worker.AbstractWorker;
 import org.apache.skywalking.oap.server.library.batchqueue.BatchQueue;
 import org.apache.skywalking.oap.server.library.batchqueue.BatchQueueConfig;
 import org.apache.skywalking.oap.server.library.batchqueue.BatchQueueManager;
-import org.apache.skywalking.oap.server.library.batchqueue.BatchQueueStats;
 import org.apache.skywalking.oap.server.library.batchqueue.BufferStrategy;
 import org.apache.skywalking.oap.server.library.batchqueue.DrainBalancer;
 import org.apache.skywalking.oap.server.library.batchqueue.HandlerConsumer;
@@ -40,9 +37,7 @@ import org.apache.skywalking.oap.server.library.batchqueue.PartitionPolicy;
 import org.apache.skywalking.oap.server.library.batchqueue.ThreadPolicy;
 import org.apache.skywalking.oap.server.library.module.ModuleDefineHolder;
 import org.apache.skywalking.oap.server.telemetry.TelemetryModule;
-import org.apache.skywalking.oap.server.telemetry.api.GaugeMetrics;
 import org.apache.skywalking.oap.server.telemetry.api.MetricsCreator;
-import org.apache.skywalking.oap.server.telemetry.api.MetricsTag;
 
 /**
  * MetricsPersistentMinWorker is an extension of {@link MetricsPersistentWorker} and focuses on the
@@ -65,11 +60,11 @@ public class MetricsPersistentMinWorker extends MetricsPersistentWorker {
             .strategy(BufferStrategy.BLOCKING)
             .minIdleMs(1)
             .maxIdleMs(50)
+            // onIdle() only refreshes the queue usage gauges, which refresh at most every 5 s.
+            .absentTypeNotifyIntervalMs(100)
             .build();
 
-    private static final int TOP_N = 10;
-    /** slot label -> gauge instance. Keys: "total", "top1" .. "top10". */
-    private static Map<String, GaugeMetrics> QUEUE_USAGE_GAUGE;
+    private static QueueUsageGauges QUEUE_USAGE_GAUGES;
 
     private final BatchQueue<Metrics> l2Queue;
 
@@ -96,26 +91,12 @@ public class MetricsPersistentMinWorker extends MetricsPersistentWorker {
         serverStatusService = moduleDefineHolder.find(CoreModule.NAME).provider().getService(ServerStatusService.class);
         serverStatusService.registerWatcher(this);
 
-        if (QUEUE_USAGE_GAUGE == null) {
+        if (QUEUE_USAGE_GAUGES == null) {
             final MetricsCreator metricsCreator = moduleDefineHolder.find(TelemetryModule.NAME)
                                                                     .provider()
                                                                     .getService(MetricsCreator.class);
-            final Map<String, GaugeMetrics> gauge = new LinkedHashMap<>();
-            gauge.put("total", metricsCreator.createGauge(
-                "metrics_aggregation_queue_used_percentage",
-                "The percentage of queue used in L2 persistence.",
-                new MetricsTag.Keys("level", "slot"),
-                new MetricsTag.Values("2", "total")
-            ));
-            for (int i = 1; i <= TOP_N; i++) {
-                gauge.put("top" + i, metricsCreator.createGauge(
-                    "metrics_aggregation_queue_used_percentage",
-                    "The percentage of queue used in L2 persistence.",
-                    new MetricsTag.Keys("level", "slot"),
-                    new MetricsTag.Values("2", "top" + i)
-                ));
-            }
-            QUEUE_USAGE_GAUGE = gauge;
+            QUEUE_USAGE_GAUGES = new QueueUsageGauges(
+                metricsCreator, "2", "The percentage of queue used in L2 persistence.");
         }
 
         // No weight differentiation at L2. After L1 pre-aggregation, both OAL and MAL
@@ -141,23 +122,6 @@ public class MetricsPersistentMinWorker extends MetricsPersistentWorker {
         l2Queue.produce(metrics);
     }
 
-    private void updateQueueUsageGauges() {
-        final Map<String, GaugeMetrics> gauge = QUEUE_USAGE_GAUGE;
-        if (gauge == null) {
-            return;
-        }
-        final BatchQueueStats stats = l2Queue.stats();
-        gauge.get("total").setValue(stats.totalUsedPercentage());
-        final List<BatchQueueStats.PartitionUsage> topPartitions = stats.topN(TOP_N);
-        for (int i = 1; i <= TOP_N; i++) {
-            if (i <= topPartitions.size()) {
-                gauge.get("top" + i).setValue(topPartitions.get(i - 1).getUsedPercentage());
-            } else {
-                gauge.get("top" + i).setValue(0);
-            }
-        }
-    }
-
     /**
      * Deregister this worker's L2 handler for runtime-rule hot-remove. Does not flush pending
      * data — callers must invoke {@link #drainPendingRequests()} and submit the returned requests
@@ -181,8 +145,14 @@ public class MetricsPersistentMinWorker extends MetricsPersistentWorker {
     private class L2Handler implements HandlerConsumer<Metrics> {
         @Override
         public void consume(List<Metrics> data) {
-            updateQueueUsageGauges();
+            QUEUE_USAGE_GAUGES.refreshIfDue(l2Queue, System.nanoTime());
             onWork(data);
+        }
+
+        @Override
+        public void onIdle() {
+            // Refreshed here too, or the gauges would keep their last busy reading once traffic stops.
+            QUEUE_USAGE_GAUGES.refreshIfDue(l2Queue, System.nanoTime());
         }
     }
 }

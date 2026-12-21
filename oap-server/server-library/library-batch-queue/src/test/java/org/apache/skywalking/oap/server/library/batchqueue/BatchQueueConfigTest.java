@@ -80,4 +80,21 @@ public class BatchQueueConfigTest {
         assertEquals(1, config.getMinIdleMs());
         assertEquals(50, config.getMaxIdleMs());
     }
+
+    @Test
+    public void testAbsentTypeNotifyIntervalDefaultsToEveryBatch() {
+        final BatchQueueConfig<String> config = BatchQueueConfig.<String>builder()
+            .threads(ThreadPolicy.fixed(1))
+            .build();
+        assertEquals(0, config.getAbsentTypeNotifyIntervalMs());
+    }
+
+    @Test
+    public void testRejectsNegativeAbsentTypeNotifyInterval() {
+        final BatchQueueConfig<String> config = BatchQueueConfig.<String>builder()
+            .threads(ThreadPolicy.fixed(1))
+            .absentTypeNotifyIntervalMs(-1)
+            .build();
+        assertThrows(IllegalArgumentException.class, config::validate);
+    }
 }

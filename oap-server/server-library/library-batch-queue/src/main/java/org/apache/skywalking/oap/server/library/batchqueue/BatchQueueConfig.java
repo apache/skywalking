@@ -61,6 +61,16 @@ public class BatchQueueConfig<T> {
     private long maxIdleMs = 50;
 
     /**
+     * Handler-map mode: the shortest interval, per drain task, between two {@code onIdle()} rounds for
+     * the handlers whose type was absent from a batch the task just dispatched. Each round walks every
+     * registered handler, so a task that keeps finding data pays it on every batch when this is
+     * {@code 0} (the default: a round after every batch). A pass that finds no data at all notifies its
+     * handlers whatever this is set to.
+     */
+    @Builder.Default
+    private long absentTypeNotifyIntervalMs = 0;
+
+    /**
      * How long {@code shutdown()} waits for in-flight consumer invocations to finish before
      * performing the final drain. Per-queue because the bound is set by the consumer's work:
      * a gRPC peer teardown runs on the cluster topology thread and cannot wait long, while a
@@ -103,6 +113,10 @@ public class BatchQueueConfig<T> {
         }
         if (shutdownTimeoutMs < 0) {
             throw new IllegalArgumentException("shutdownTimeoutMs must be >= 0, got: " + shutdownTimeoutMs);
+        }
+        if (absentTypeNotifyIntervalMs < 0) {
+            throw new IllegalArgumentException(
+                "absentTypeNotifyIntervalMs must be >= 0, got: " + absentTypeNotifyIntervalMs);
         }
     }
 

@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
@@ -381,6 +382,176 @@ public class BatchQueueTest {
 
         Awaitility.await().atMost(3, TimeUnit.SECONDS)
             .until(() -> idleA.get() > 0 && idleB.get() > 0);
+    }
+
+    // --- Idle notification of the types absent from a batch ---
+
+    private static final int BUSY_BATCHES = 20;
+
+    /** What {@link #runBusyTask} saw: {@link MetricB}'s {@code onIdle()} counts and the batch times. */
+    private static final class BusyTask {
+        private final int idleAtSecondBatch;
+        private final int idleAtLastBatch;
+        private final long nanosFromSecondToLastBatch;
+        private final AtomicInteger idleCounter;
+
+        private BusyTask(final int idleAtSecondBatch, final int idleAtLastBatch,
+                         final long nanosFromSecondToLastBatch, final AtomicInteger idleCounter) {
+            this.idleAtSecondBatch = idleAtSecondBatch;
+            this.idleAtLastBatch = idleAtLastBatch;
+            this.nanosFromSecondToLastBatch = nanosFromSecondToLastBatch;
+            this.idleCounter = idleCounter;
+        }
+
+        /** The rounds after batches 2 .. last - 1. */
+        private int rounds() {
+            return idleAtLastBatch - idleAtSecondBatch;
+        }
+    }
+
+    /**
+     * Runs batches of {@link MetricA} back to back: A's handler produces the next A from inside
+     * {@code consume()}, so every pass finds data and the task never runs an empty pass. {@link MetricB}
+     * receives nothing, so its {@code onIdle()} calls in that window come only from the round after each
+     * batch. Stops after {@link #BUSY_BATCHES} batches once B has had {@code roundsToWaitFor} rounds
+     * since batch 2, or after 5 seconds.
+     */
+    private BusyTask runBusyTask(final String name, final long absentTypeNotifyIntervalMs,
+                                 final int roundsToWaitFor) throws Exception {
+        final AtomicInteger idleB = new AtomicInteger();
+        final AtomicInteger batches = new AtomicInteger();
+        final int[] idleAtBatch = new int[2];
+        final long[] nanosAtBatch = new long[2];
+        final CountDownLatch lastBatch = new CountDownLatch(1);
+        final BatchQueue<Object> queue = BatchQueueManager.create(name,
+            BatchQueueConfig.<Object>builder()
+                .threads(ThreadPolicy.fixed(1))
+                .absentTypeNotifyIntervalMs(absentTypeNotifyIntervalMs)
+                .bufferSize(100)
+                .build());
+        queue.addHandler(MetricA.class, data -> {
+            final int batch = batches.incrementAndGet();
+            final long now = System.nanoTime();
+            if (batch == 2) {
+                idleAtBatch[0] = idleB.get();
+                nanosAtBatch[0] = now;
+            }
+            final boolean done = batch >= BUSY_BATCHES
+                && (idleB.get() - idleAtBatch[0] >= roundsToWaitFor || now - nanosAtBatch[0] > 5_000_000_000L);
+            if (done) {
+                idleAtBatch[1] = idleB.get();
+                nanosAtBatch[1] = now;
+                lastBatch.countDown();
+            } else {
+                queue.produce(new MetricA("next"));
+            }
+        });
+        queue.addHandler(MetricB.class, new HandlerConsumer<Object>() {
+            @Override
+            public void consume(final List<Object> data) {
+            }
+
+            @Override
+            public void onIdle() {
+                idleB.incrementAndGet();
+            }
+        });
+
+        queue.produce(new MetricA("first"));
+        assertTrue(lastBatch.await(10, TimeUnit.SECONDS));
+        return new BusyTask(idleAtBatch[0], idleAtBatch[1], nanosAtBatch[1] - nanosAtBatch[0], idleB);
+    }
+
+    @Test
+    public void testAbsentTypesNotifiedAfterEveryBatchByDefault() throws Exception {
+        final BusyTask task = runBusyTask("absent-type-every-batch", 0, 0);
+        // One round after each of batches 2 .. BUSY_BATCHES - 1.
+        assertEquals(BUSY_BATCHES - 2, task.rounds());
+    }
+
+    @Test
+    public void testAbsentTypeNotifyIntervalLimitsRoundsOfBusyTask() throws Exception {
+        final BusyTask task = runBusyTask("absent-type-interval", 60_000, 0);
+        // The round after batch 1 was due; the interval holds back every later one.
+        assertEquals(0, task.rounds());
+
+        // The interval does not apply to empty passes: once A stops, the next empty pass notifies B.
+        Awaitility.await().atMost(3, TimeUnit.SECONDS)
+            .until(() -> task.idleCounter.get() > task.idleAtLastBatch);
+    }
+
+    @Test
+    public void testAbsentTypeNotifyIntervalLetsRoundsThroughAsItElapses() throws Exception {
+        final long intervalMs = 20;
+        final BusyTask task = runBusyTask("absent-type-interval-elapses", intervalMs, 3);
+        // A task that stays busy still notifies once the interval has passed, ...
+        assertTrue(task.rounds() >= 3, "rounds: " + task.rounds());
+        // ... and never sooner: n rounds are at least n - 1 intervals apart.
+        assertTrue(task.nanosFromSecondToLastBatch >= (task.rounds() - 1) * TimeUnit.MILLISECONDS.toNanos(intervalMs),
+            "rounds: " + task.rounds() + ", elapsed ns: " + task.nanosFromSecondToLastBatch);
+    }
+
+    /** Never produced: on a fixed-partition queue its owner is the task of its class hash's partition. */
+    static class IdleMetric {
+    }
+
+    @Test
+    public void testRebalanceMakesTheNextAbsentTypeRoundDue() throws Exception {
+        final int idlePartition = (IdleMetric.class.hashCode() & 0x7FFFFFFF) % 2;
+        final AtomicBoolean busy = new AtomicBoolean(true);
+        final AtomicInteger batchesA = new AtomicInteger();
+        final AtomicInteger batchesB = new AtomicInteger();
+        final AtomicInteger idleCalls = new AtomicInteger();
+        final BatchQueue<Object> queue = BatchQueueManager.create("absent-type-rebalance",
+            BatchQueueConfig.<Object>builder()
+                .threads(ThreadPolicy.fixed(2))
+                .partitions(PartitionPolicy.fixed(2))
+                // A's rows keep the idle type's task busy, B's rows the other task.
+                .partitionSelector((data, count) -> data instanceof MetricA ? idlePartition : 1 - idlePartition)
+                .balancer((throughput, owner, taskCount) -> new int[] {owner[1], owner[0]}, 3_600_000)
+                .absentTypeNotifyIntervalMs(60_000)
+                .bufferSize(100)
+                .build());
+        queue.addHandler(MetricA.class, data -> {
+            batchesA.incrementAndGet();
+            if (busy.get()) {
+                queue.produce(new MetricA("next"));
+            }
+        });
+        queue.addHandler(MetricB.class, data -> {
+            batchesB.incrementAndGet();
+            if (busy.get()) {
+                queue.produce(new MetricB("next"));
+            }
+        });
+        queue.addHandler(IdleMetric.class, new HandlerConsumer<Object>() {
+            @Override
+            public void consume(final List<Object> data) {
+            }
+
+            @Override
+            public void onIdle() {
+                idleCalls.incrementAndGet();
+            }
+        });
+
+        try {
+            queue.produce(new MetricA("first"));
+            queue.produce(new MetricB("first"));
+            // Both tasks have run the round after their first batch, so neither is due for a minute.
+            Awaitility.await().atMost(5, TimeUnit.SECONDS)
+                .until(() -> batchesA.get() > 1 && batchesB.get() > 1);
+            final int idleBeforeMove = idleCalls.get();
+
+            queue.rebalance();
+            assertEquals(1 - idlePartition, queue.getPartitionOwners()[idlePartition]);
+
+            // The idle type's new owner, busy too, runs its next round at once.
+            Awaitility.await().atMost(3, TimeUnit.SECONDS)
+                .until(() -> idleCalls.get() > idleBeforeMove);
+        } finally {
+            busy.set(false);
+        }
     }
 
     // --- Error handler ---
