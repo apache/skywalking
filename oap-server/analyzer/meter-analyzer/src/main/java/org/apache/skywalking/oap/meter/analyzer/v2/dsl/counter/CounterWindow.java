@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
@@ -42,7 +43,7 @@ public class CounterWindow {
 
     public static final CounterWindow INSTANCE = new CounterWindow();
 
-    private final Map<ID, Tuple2<Long, Double>> lastElementMap = new ConcurrentHashMap<>();
+    private final Map<ID, AtomicReference<Tuple2<Long, Double>>> lastElementMap = new ConcurrentHashMap<>();
     private final Map<ID, Queue<Tuple2<Long, Double>>> windows = new ConcurrentHashMap<>();
 
     public Tuple2<Long, Double> increase(String owner, String name, ImmutableMap<String, String> labels, Double value, long windowSize, long now) {
@@ -72,17 +73,16 @@ public class CounterWindow {
     }
 
     public Tuple2<Long, Double> pop(String owner, String name, ImmutableMap<String, String> labels, Double value, long now) {
-        ID id = new ID(owner, name, labels);
-
-        Tuple2<Long, Double> element = Tuple.of(now, value);
-        Tuple2<Long, Double> result = lastElementMap.put(id, element);
-        if (result == null) {
-            return element;
-        }
-        return result;
+        final ID id = new ID(owner, name, labels);
+        final Tuple2<Long, Double> element = Tuple.of(now, value);
+        // A late sample yields zero in irate(), but must not move the next sample's baseline backwards.
+        final Tuple2<Long, Double> previous = lastElementMap.computeIfAbsent(id, unused -> new AtomicReference<>())
+            .getAndUpdate(last -> last == null || now >= last._1 ? element : last);
+        return previous == null ? element : previous;
     }
 
     public void reset() {
         windows.clear();
+        lastElementMap.clear();
     }
 }
