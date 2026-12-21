@@ -19,12 +19,44 @@
 package org.apache.skywalking.oap.server.library.util.genai;
 
 import java.util.Map;
+import java.util.Set;
 import lombok.Data;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
 
 public final class GenAIContextResolver {
+    /**
+     * The {@code gen_ai.operation.name} values of the OpenTelemetry GenAI conventions that describe no model call of
+     * their own. Their spans can repeat the model and the token usage of the model calls under them, or of a call
+     * made earlier, so counting them counts the same tokens twice. A name outside the conventions is not listed and
+     * stays counted, since an instrumentation may have made it up for a model call.
+     */
+    private static final Set<String> NON_MODEL_CALL_OPERATIONS = Set.of(
+        "fetch_response",
+        "create_agent",
+        "execute_tool",
+        "plan",
+        "retrieval",
+        "user_speech",
+        "search_memory",
+        "create_memory",
+        "update_memory",
+        "upsert_memory",
+        "delete_memory",
+        "create_memory_store",
+        "delete_memory_store"
+    );
+    /**
+     * {@code invoke_agent}, {@code invoke_workflow}, {@code invoke_runner} and the conventions' open
+     * {@code invoke_{framework_entrypoint}} pattern.
+     */
+    private static final String INVOKE_OPERATION_PREFIX = "invoke_";
 
     private GenAIContextResolver() {
+    }
+
+    public static boolean isModelCall(final String operationName) {
+        return StringUtil.isBlank(operationName)
+            || (!operationName.startsWith(INVOKE_OPERATION_PREFIX) && !NON_MODEL_CALL_OPERATIONS.contains(operationName));
     }
 
     public static Result resolve(final Map<String, String> attributes) {
