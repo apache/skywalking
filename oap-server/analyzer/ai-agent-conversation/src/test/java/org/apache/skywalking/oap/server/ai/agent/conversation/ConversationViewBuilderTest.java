@@ -965,6 +965,49 @@ public class ConversationViewBuilderTest {
     }
 
     /**
+     * A dropped entry's reason is given in words. A record lands one of the Sessionizer's codes, and the document
+     * holds that code's sentence. A reason that is no code is given as it landed: the sentence of a file landed before
+     * the codes, or a reason an adapter outside the Sessionizer gave.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aDroppedReasonIsGivenInWords() throws Exception {
+        final Map<String, String> landedToShown = new LinkedHashMap<>();
+        landedToShown.put("provider_verifies", "a provider verifies it; a reader cannot read it");
+        landedToShown.put("provider_redacted", "the provider redacted it; a reader cannot read it");
+        landedToShown.put("in_earlier_turns", "earlier turns already carry these messages");
+        landedToShown.put("in_model_call", "a graph's own run repeats content its model call already carries");
+        landedToShown.put("not_utf8", "it holds a byte that is not valid UTF-8, which no landed line may hold");
+        landedToShown.put("a provider verifies it; a reader cannot read it", "a provider verifies it; a reader cannot read it");
+        landedToShown.put("reason_of_another_adapter", "reason_of_another_adapter");
+        final StringBuilder dropped = new StringBuilder();
+        final List<Map<String, Object>> expected = new ArrayList<>();
+        for (final Map.Entry<String, String> e : landedToShown.entrySet()) {
+            dropped.append(dropped.length() == 0 ? "" : ",")
+                   .append("{\"what\":\"signature\",\"bytes\":3,\"why\":\"").append(e.getKey()).append("\"}");
+            final Map<String, Object> drop = new LinkedHashMap<>();
+            drop.put("what", "signature");
+            drop.put("bytes", 3L);
+            drop.put("why", e.getValue());
+            expected.add(drop);
+        }
+        final Map<Long, SessionDataFile> files = new TreeMap<>();
+        files.put(1L, SessionDataFile.parse(("{\"h\":1,\"schema\":\"sd/1\",\"seq\":1,\"kind\":\"transcript\","
+            + "\"src\":\"x\",\"dialect\":\"mock/1\",\"session\":\"s\",\"stream\":\"A\"}\n"
+            + "{\"ord\":1,\"off\":0,\"sha\":\"0\",\"bytes\":1,\"dropped\":[" + dropped + "],"
+            + "\"parts\":[{\"k\":\"text\",\"text\":\"hi\"}]}\n"
+            + "{\"t\":\"end\",\"records\":1,\"digest\":\"0\"}\n").getBytes(StandardCharsets.UTF_8)));
+        final Map<String, Object> doc = view(round(
+            frameNode("stream/A", "stream", "A", 1, 1, ",\"attrs\":{\"role\":\"main\"}"),
+            frameNode("talk/a", "talk", "A", 1, 1, ""),
+            frameNode("run/a", "run", "A", 1, 1, ",\"parent\":\"talk/a\""),
+            frameNode("call/c", "llm.call", "A", 1, 1, ",\"parent\":\"run/a\""),
+            frameNode("msg/1/1:0", "message.assistant", "A", 1, 1, ",\"parent\":\"call/c\"")),
+            files, Collections.emptyList());
+        assertEquals(expected, node(doc, "msg/1/1:0").get("dropped"));
+    }
+
+    /**
      * A time before 1970 is a time like any other: a talk, its segment and its file whose records are all timed then
      * span those times, not zero. 0 stays what it is in the document, no time.
      */

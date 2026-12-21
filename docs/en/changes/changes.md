@@ -141,6 +141,7 @@
 * Fix the Kafka broker request rate, `meter_kafka_broker_requests_per_second`, which had no `FetchFollower` series for the fetch requests of follower replicas, though it had `FetchConsumer`. Follower fetches showed only inside `Fetch`, which Kafka counts for every fetch request.
 * Fix the RabbitMQ node outgoing-message rate to count each delivery once across all protocols, including redeliveries.
 * Fix MAL `irate()` using a stale counter value for the next rate calculation when a sample arrives out of order.
+* Give a dropped entry's reason in words in the AI agent conversation document. The AI Sessionizer now lands the reason, a `dropped` entry's `why`, as a short code such as `provider_verifies` instead of a sentence, and gives the sentence in its own `asz.view` document. The OAP copied `why` from the landed record, so its document would have held the code, and the conversation page would have shown it. It now gives the Sessionizer's sentence for each of the five codes, and writes a reason that is no code as it landed, so a file landed before the codes reads as it did.
 
 #### UI
 
