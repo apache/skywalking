@@ -34,6 +34,13 @@ Use for: homogeneous queues where all items are the same type (JDBC batch, singl
 Call `queue.addHandler(TypeA.class, handlerA)` per type. Drained items are grouped by `getClass()` and dispatched to matching handlers. Unregistered types are logged and dropped.
 Use for: shared queues where many metric types coexist (L1 aggregation, L2 persistence, TopN).
 
+`onIdle()` reaches a handler two ways, both only from the task that owns its type: on a pass that drains nothing,
+and after a dispatched batch that had none of its type. Each round walks every registered handler, so on a task that
+keeps finding data the second way costs a full walk per batch; `absentTypeNotifyIntervalMs` (default `0`, a round
+after every batch) sets the shortest interval between those rounds per task. A pass that drains nothing always
+notifies, and a rebalance that moves partitions makes every task's next round due at once, so a moved type does not
+wait out two intervals.
+
 ## Queue Sharing
 
 Multiple workers of the same concern share a single queue via `BatchQueueManager.getOrCreate(name, config)`.
@@ -209,6 +216,7 @@ balancer:   throughputWeighted(), 10s
 bufferSize: 20,000 per partition
 strategy:   IF_POSSIBLE
 idleMs:     1..50
+absentTypeNotifyIntervalMs: 100   -- onIdle() flushes at most every l1FlushPeriod (500 ms)
 mode:       handler map (one handler per metric class)
 ```
 
@@ -221,6 +229,7 @@ balancer:   throughputWeighted(), 10s
 bufferSize: 2,000 per partition
 strategy:   BLOCKING
 idleMs:     1..50
+absentTypeNotifyIntervalMs: 100   -- onIdle() only refreshes the queue usage gauges
 mode:       handler map (one handler per metric class)
 ```
 

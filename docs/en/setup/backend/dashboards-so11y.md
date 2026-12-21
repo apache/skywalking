@@ -41,6 +41,7 @@ Self observability monitoring provides monitoring of the status and resources of
 | Count | meter_oap_jvm_thread_blocked_count                | Thread State Count | oap self observability |
 | Count | meter_oap_jvm_thread_waiting_count                | Thread State Count | oap self observability |
 | Count per minute | meter_oap_instance_metrics_aggregation            | Aggregation (Per Minute) | oap self observability |
+| Count | meter_oap_instance_metrics_aggregation_queue_used_per_ten_thousand | Metrics queue used percentage ×100 by `level` (`1`: L1 aggregation, `2`: L2 persistence) and `slot` (`total`: the whole queue, `top1` to `top10`: its fullest partitions); divide by 100 for 0–100%. OAP reads each queue at most every 5 seconds | oap self observability |
 | ms | meter_oap_instance_mesh_latency_percentile        | Mesh Analysis Latency (ms) | oap self observability |
 | Count per minute | meter_oap_instance_trace_count                    | Trace Analysis Count (Per Minute): spans, by `protocol` | oap self observability |
 | Count per minute | meter_oap_instance_trace_analysis_error_count     | Trace Analysis Count (Per Minute) | oap self observability |
