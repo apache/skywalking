@@ -139,6 +139,7 @@
 * Limit the Go profile that `goProfileReport` buffers and parses to the new `receiver-profile` setting `profileMaxSize` (`SW_RECEIVER_PROFILE_MAX_SIZE`, 30 MiB by default), both as received and after gzip decompression, and drop the profile of an unknown task. OAP buffered a profile's chunks and inflated a gzip-compressed profile without any limit, so one oversized profile could exhaust the OAP heap, and it parsed and stored the profile of a task that does not exist, which the UI never shows because it lists profiled segments by task. Both are now dropped and logged, and the stream stays open for the agent's next profile.
 * Fix the PostgreSQL idle-session metrics, `meter_pg_idle_sessions` and `meter_pg_instance_idle_sessions`, which left out sessions in the state `idle in transaction (aborted)`. The rules matched the state against the regex `idle|idle in transaction|idle in transaction (aborted)`, in which the parentheses form a group instead of matching the parentheses in the state.
 * Fix the Kafka broker request rate, `meter_kafka_broker_requests_per_second`, which had no `FetchFollower` series for the fetch requests of follower replicas, though it had `FetchConsumer`. Follower fetches showed only inside `Fetch`, which Kafka counts for every fetch request.
+* Fix the RabbitMQ node outgoing-message rate to count each delivery once across all protocols, including redeliveries.
 
 #### UI
 
