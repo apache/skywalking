@@ -53,6 +53,8 @@ import org.apache.skywalking.oap.trace.analyzer.v2.spi.SwNativeTALSourceTypeProv
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -174,6 +176,22 @@ class OtlpAIEvaluationRuleTest {
         TestEvaluationFunctions.SAMPLE_RATE = 1_000_000;
         run(meta("svc", "OK", "otlp"), genAI);
         onlySample();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"invoke_agent", "invoke_workflow", "fetch_response", "execute_tool"})
+    void skipsNonModelOperationsEvenWithAResponseModelAndMessages(final String operation) {
+        run(meta("svc", "OK", "otlp"), span(attribute("gen_ai.response.model", MODEL),
+            attribute("gen_ai.operation.name", operation), attribute("gen_ai.input.messages", "question"),
+            attribute("gen_ai.output.messages", "answer")));
+        assertTrue(sent.isEmpty());
+    }
+
+    @Test
+    void samplesAnUnrecognizedOperation() {
+        run(meta("svc", "OK", "otlp"), span(attribute("gen_ai.response.model", MODEL),
+            attribute("gen_ai.operation.name", "custom_operation")));
+        assertEquals("custom_operation", onlySample().getTags().get("gen_ai.operation.name"));
     }
 
     private void run(final SpanMetadata meta, final Span span) {

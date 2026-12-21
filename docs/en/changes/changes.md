@@ -142,6 +142,7 @@
 * Fix the RabbitMQ node outgoing-message rate to count each delivery once across all protocols, including redeliveries.
 * Fix MAL `irate()` using a stale counter value for the next rate calculation when a sample arrives out of order.
 * Enforce `SW_AI_EVALUATION_BUFFER_SIZE` across all AI evaluation queue partitions, including tasks waiting in drained batches until their evaluation starts.
+* Skip non-model operations such as `invoke_agent` when sampling OTLP and Zipkin spans for AI evaluation.
 
 #### UI
 

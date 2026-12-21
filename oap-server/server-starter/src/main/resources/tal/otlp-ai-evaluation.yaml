@@ -34,8 +34,8 @@ rules:
         if (meta.traceStorage == "zipkin") {
           abort {}
         }
-        // A GenAI span names the model that answered
-        if (isBlank(attr("gen_ai.response.model"))) {
+        // Agent and tool spans can name the model that answered a child call.
+        if (isBlank(attr("gen_ai.response.model")) || !isGenAIModelCall()) {
           abort {}
         }
         // IAIEvaluationService.shouldSample. ai-evaluation is inactive, and samples nothing, when its judge
