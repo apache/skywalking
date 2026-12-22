@@ -21,6 +21,7 @@ package org.apache.skywalking.oap.server.ai.agent.conversation;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
@@ -1045,6 +1046,76 @@ public class ConversationViewBuilderTest {
             frameNode("stream/A", "stream", "A", 1, 1, ",\"attrs\":{\"role\":\"main\",\"records\":2147483648}")),
             files, Collections.emptyList());
         assertEquals(2147483648L, ((List<Map<String, Object>>) doc.get("streams")).get(0).get("records"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aTruncatedChangeKeepsItsCountAndItsStep() throws Exception {
+        final String dir = Fixtures.WORKSPACE_CHANGES_DIR;
+        final Map<Long, SessionDataFile> files = Fixtures.workspaceChangesDataFiles();
+        files.put(2L, truncatedRecord(dir + Fixtures.WORKSPACE_CHANGES_DATA_FILES[1]));
+        final Map<String, Object> doc = view(
+            Fixtures.bytes(dir + Fixtures.WORKSPACE_CHANGES_ROUND_FILE), files, Collections.emptyList());
+        final List<Map<String, Object>> changes = (List<Map<String, Object>>) doc.get("workspace_changes");
+        final Map<String, Object> change = changes.get(0);
+        assertEquals("tool/s2-tool", change.get("step"));
+        assertEquals(2L, change.get("changed_files"));
+        assertEquals("truncated", change.get("state"));
+        assertEquals(List.of("step", "ref", "state", "schema"), new ArrayList<>(change.keySet()).subList(0, 4));
+        assertFalse(changes.get(1).containsKey("state"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aTruncatedExecutionKeepsItsStateWhenJoined() throws Exception {
+        final String dir = Fixtures.MCP_CALLS_DIR;
+        final Map<Long, SessionDataFile> files = Fixtures.mcpCallsDataFiles();
+        files.put(2L, truncatedRecord(dir + Fixtures.MCP_CALLS_DATA_FILES[1]));
+        final Map<String, Object> doc = view(
+            Fixtures.bytes(dir + Fixtures.MCP_CALLS_ROUND_FILE), files, Collections.emptyList());
+        final List<Map<String, Object>> executions = (List<Map<String, Object>>) doc.get("tool_executions");
+        assertEquals("tool/s2-tool", executions.get(0).get("step"));
+        assertEquals("truncated", executions.get(0).get("state"));
+        assertFalse(executions.get(1).containsKey("state"));
+    }
+
+    private static SessionDataFile truncatedRecord(final String file) throws Exception {
+        final String[] lines = new String(Fixtures.bytes(file), StandardCharsets.UTF_8).split("\n", -1);
+        final JsonObject record = JsonParser.parseString(lines[1]).getAsJsonObject();
+        final JsonObject part = record.getAsJsonArray("parts").get(0).getAsJsonObject();
+        part.addProperty("state", "truncated");
+        // A change can lose its file list. An execution rewritten without an overly deep field keeps its known fields.
+        part.getAsJsonObject("data").remove("changes");
+        lines[1] = record.toString();
+        return SessionDataFile.parse(String.join("\n", lines).getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void aMissingScreenshotAffectsTheWholeMessageButNotItsTextBlock() {
+        final String text = "{\"k\":\"text\",\"text\":\"look\",\"state\":\"available\"}";
+        final String image = "{\"k\":\"media\",\"media\":\"image/png\",\"state\":\"too_large\"}";
+        final Map<String, Object> doc = messageWithParts(text, image);
+        assertEquals("look", node(doc, "input/1/1").get("text"));
+        assertEquals("too_large", node(doc, "input/1/1").get("state"));
+        assertEquals("available", node(doc, "msg/1/1:0").get("state"));
+        assertFalse(node(messageWithParts(text, text), "input/1/1").containsKey("state"));
+        final String removed = "{\"k\":\"text\",\"state\":\"removed\"}";
+        assertEquals("removed", node(messageWithParts(removed, image), "input/1/1").get("state"));
+        assertEquals("removed", node(messageWithParts(image, removed), "input/1/1").get("state"));
+    }
+
+    private static Map<String, Object> messageWithParts(final String first, final String second) {
+        final String file = "{\"h\":1,\"schema\":\"sd/1\",\"seq\":1,\"kind\":\"transcript\","
+            + "\"src\":\"x\",\"dialect\":\"mock/1\",\"session\":\"s\",\"stream\":\"A\"}\n"
+            + "{\"ord\":1,\"off\":0,\"sha\":\"0\",\"bytes\":1,\"parts\":[" + first + "," + second + "]}\n";
+        return view(round(
+            frameNode("stream/A", "stream", "A", 1, 1, ",\"attrs\":{\"role\":\"main\"}"),
+            frameNode("talk/a", "talk", "A", 1, 1, ""),
+            frameNode("run/a", "run", "A", 1, 1, ",\"parent\":\"talk/a\""),
+            frameNode("input/1/1", "message.external", "A", 1, 1, ",\"parent\":\"run/a\""),
+            "{\"t\":\"node\",\"id\":\"msg/1/1:0\",\"revision\":1,\"kind\":\"message.assistant\",\"stream\":\"A\","
+                + "\"parent\":\"run/a\",\"ref\":{\"seq\":1,\"row\":1,\"block\":0}}"),
+            Map.of(1L, SessionDataFile.parse(file.getBytes(StandardCharsets.UTF_8))), Collections.emptyList());
     }
 
     /** A round of these node and relation frames, with its header and commit, signed. */
