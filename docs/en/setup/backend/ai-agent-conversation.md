@@ -149,6 +149,11 @@ number in it is negative. No round the Sessionizer writes does. In a Session Dat
 that is not a JSON object or nests that deep. No landed line measured nests deeper than sixteen levels. The document is
 built on every call and nothing is cached.
 
+A verified round can still contain a message whose screenshot was too large to land. A step that reads the whole
+message keeps its readable text and reports `state: too_large`. A step that names one block reads only that block.
+A whole record removed by retention has state `removed`. Workspace changes and tool executions carry their data
+part's `state` after `ref` only when the part has a state other than `available`.
+
 A step's `dropped` entries name what the Sessionizer left out of a record, and `why`. A record lands the reason as a
 short code, such as `provider_verifies`, and the document gives it in words, the sentence the Sessionizer lists for
 that code under [Dropped](https://skywalking.apache.org/docs/skywalking-ai-sessionizer/next/en/formats/session-data/#dropped).
@@ -253,8 +258,9 @@ by the tool-use id, which the record names and the step's call part carries; not
 
 - `workspace_changes` lists, in time order, every record of the session's `changes` files and the runtime's own patch
   of every tool step the fold holds, each with the `step` it belongs to and the `ref` it was read from, then the
-  record's own fields as `changes/1` lists them, in its order, a data part of another shape not being a record; a
-  patch on a result record no step reads is not listed;
+  optional `state` of the data part, then the fields of `changes/1` in order. A part of another shape and a patch on a
+  result record no step reads are not listed. A record marked `truncated` can lose its hunks or its entire file list.
+  A positive `changed_files` still counts the files changed even when the list is empty;
 - `summary.changes` counts them;
 - a tool step lists the ids of its records under `changes`.
 
@@ -283,8 +289,8 @@ the milliseconds the runtime measured around the call, the size and the SHA-256 
 returned, the size and the SHA-256 of the answer; never their text. In the `asz.view` document:
 
 - `tool_executions` lists every record of the session in time order, each with the `step` it belongs to and the
-  `ref` it was read from, then the record's own fields as `execution/1` lists them, in its order, a data part of
-  another shape not being a record; records of one instant are in the order they were read;
+  `ref` it was read from, then the optional `state` of the data part and the fields of `execution/1` in order. A part of
+  another shape is skipped. Records of one instant are in the order they were read;
 - a tool step lists the ids of its records under `executions`;
 - a call to an MCP server carries `mcp_server` and `mcp_tool` in its `attrs` when its name, `mcp__<server>__<tool>`,
   splits into exactly one server and one tool. The attributes come with the round.

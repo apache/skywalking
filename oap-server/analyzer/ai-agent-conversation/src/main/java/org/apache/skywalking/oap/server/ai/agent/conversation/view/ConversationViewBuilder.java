@@ -1163,6 +1163,16 @@ public final class ConversationViewBuilder {
             if (!text.isEmpty()) {
                 content.put("text", text);
             }
+            // Retention takes precedence over a part that was already too large to land.
+            for (final SessionDataFile.Part part : rec.getParts()) {
+                if ("removed".equals(part.getState())) {
+                    content.put("state", "removed");
+                    break;
+                }
+                if ("too_large".equals(part.getState())) {
+                    content.put("state", "too_large");
+                }
+            }
             return;
         }
         if (StringUtil.isNotEmpty(p.getName())) {
@@ -1351,12 +1361,12 @@ public final class ConversationViewBuilder {
         final Map<String, String> stepOf = stepsByToolUse();
         final List<Joined<ChangesRecord>> entries = new ArrayList<>();
         final Set<String> seen = new HashSet<>();
-        final BiConsumer<Ref, String> collect = (ref, data) -> {
-            final ChangesRecord r = ChangesRecord.decode(data);
+        final BiConsumer<Ref, SessionDataFile.Part> collect = (ref, part) -> {
+            final ChangesRecord r = ChangesRecord.decode(part.data());
             // the id is the tool-use id, so two producers observing one call share it; who captured the record
             // tells them apart, and a line landed twice by an interrupted pass is the same on both counts
             if (r != null && seen.add(r.getCapturedBy() + "|" + r.getId())) {
-                entries.add(new Joined<>(r, stepOf.get(r.getTool()), ref));
+                entries.add(new Joined<>(r, stepOf.get(r.getTool()), ref, part.getState()));
             }
         };
         // the runtime's own patches, on the result records a tool step reads after its call
@@ -1405,12 +1415,12 @@ public final class ConversationViewBuilder {
         final Map<String, String> stepOf = stepsByToolUse();
         final List<Joined<ExecutionRecord>> entries = new ArrayList<>();
         final Set<String> seen = new HashSet<>();
-        final BiConsumer<Ref, String> collect = (ref, data) -> {
-            final ExecutionRecord r = ExecutionRecord.decode(data);
+        final BiConsumer<Ref, SessionDataFile.Part> collect = (ref, part) -> {
+            final ExecutionRecord r = ExecutionRecord.decode(part.data());
             // kept once by its own id: the same line landed twice, by a hook handed its event again or by an
             // interrupted pass, is one record
             if (r != null && seen.add(r.getId())) {
-                entries.add(new Joined<>(r, stepOf.get(r.getTool()), ref));
+                entries.add(new Joined<>(r, stepOf.get(r.getTool()), ref, part.getState()));
             }
         };
         for (final SessionDataFile f : filesOfKind("execution")) {
@@ -1439,17 +1449,19 @@ public final class ConversationViewBuilder {
         final R record;
         final String step;
         final Ref ref;
+        final String state;
 
-        Joined(final R record, @Nullable final String step, final Ref ref) {
+        Joined(final R record, @Nullable final String step, final Ref ref, @Nullable final String state) {
             this.record = record;
             this.step = nullToEmpty(step);
             this.ref = ref;
+            this.state = state;
         }
     }
 
     /**
      * @param byStep filled with each step's record ids, in the order of the entries
-     * @return each entry as the document lists it: its step, its reference, then the record's own fields
+     * @return each entry as the document lists it: its step, its reference, its optional state, then the record's own fields
      */
     private static <R extends ToolCallRecord> List<Map<String, Object>> listed(
         final List<Joined<R>> entries, final Map<String, List<String>> byStep) {
@@ -1458,6 +1470,9 @@ public final class ConversationViewBuilder {
             final Map<String, Object> m = new LinkedHashMap<>();
             m.put("step", e.step);
             m.put("ref", e.ref.toMap());
+            if (StringUtil.isNotEmpty(e.state) && !"available".equals(e.state)) {
+                m.put("state", e.state);
+            }
             m.putAll(e.record.fields());
             out.add(m);
             if (!e.step.isEmpty()) {
@@ -1469,14 +1484,14 @@ public final class ConversationViewBuilder {
 
     /** Hands each data part of a record to a consumer, with the reference that names the part. */
     private static void forEachDataPart(final long seq, @Nullable final SessionDataFile.Record rec,
-                                        final BiConsumer<Ref, String> consumer) {
+                                        final BiConsumer<Ref, SessionDataFile.Part> consumer) {
         if (rec == null) {
             return;
         }
         for (int b = 0; b < rec.getParts().size(); b++) {
             final SessionDataFile.Part p = rec.getParts().get(b);
             if ("data".equals(p.getKind())) {
-                consumer.accept(new Ref(seq, rec.getRow(), (long) b), p.data());
+                consumer.accept(new Ref(seq, rec.getRow(), (long) b), p);
             }
         }
     }

@@ -147,6 +147,7 @@
 * Give a dropped entry's reason in words in the AI agent conversation document. The AI Sessionizer now lands the reason, a `dropped` entry's `why`, as a short code such as `provider_verifies` instead of a sentence, and gives the sentence in its own `asz.view` document. The OAP copied `why` from the landed record, so its document would have held the code, and the conversation page would have shown it. It now gives the Sessionizer's sentence for each of the five codes, and writes a reason that is no code as it landed, so a file landed before the codes reads as it did.
 * Fix TraceQL searches returning spans outside the requested duration range when a later condition sets a weaker lower or upper bound.
 * Fix the MQE `round` function failing the whole query with a `NumberFormatException` when a value is `NaN` or infinite, such as the result of a division by zero. Such a value is now returned as it is.
+* Preserve the state of truncated workspace changes and tool executions in AI agent conversations, and report `too_large` when a step reads a whole message with a part too large to land.
 
 #### UI
 
