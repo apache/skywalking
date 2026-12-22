@@ -97,6 +97,8 @@ public class PprofSegmentParser {
      */
     public static List<SegmentInfo> parseSegments(ProfileProto.Profile profile) {
         List<String> stringTable = profile.getStringTableList();
+        Map<Long, ProfileProto.Location> locations = buildLocationMap(profile);
+        Map<Long, ProfileProto.Function> functions = buildFunctionMap(profile);
 
         // Group samples by segmentId
         Map<String, List<ProfileProto.Sample>> segmentSamples = new HashMap<>();
@@ -124,7 +126,8 @@ public class PprofSegmentParser {
             segmentInfo.setServiceInstanceId(extractServiceInstanceIdFromLabels(firstSample.getLabelList(), stringTable));
 
             // Merge call stacks from all samples
-            List<String> combinedStack = extractCombinedStackFromSamples(samples, profile);
+            List<String> combinedStack = extractCombinedStackFromSamples(
+                samples, profile, locations, functions);
             segmentInfo.setStack(combinedStack);
 
             // Calculate total sample count
@@ -197,11 +200,14 @@ public class PprofSegmentParser {
     /**
      * Extract merged call stack from samples
      */
-    private static List<String> extractCombinedStackFromSamples(List<ProfileProto.Sample> samples, ProfileProto.Profile profile) {
+    private static List<String> extractCombinedStackFromSamples(List<ProfileProto.Sample> samples,
+                                                                ProfileProto.Profile profile,
+                                                                Map<Long, ProfileProto.Location> locations,
+                                                                Map<Long, ProfileProto.Function> functions) {
         Set<String> uniqueStack = new LinkedHashSet<>();
 
         for (ProfileProto.Sample sample : samples) {
-            List<String> stack = extractStackFromSample(sample, profile);
+            List<String> stack = extractStackFromSample(sample, profile, locations, functions);
             uniqueStack.addAll(stack);
         }
 
@@ -212,6 +218,13 @@ public class PprofSegmentParser {
      * Extract call stack from a single sample
      */
     public static List<String> extractStackFromSample(ProfileProto.Sample sample, ProfileProto.Profile profile) {
+        return extractStackFromSample(sample, profile, buildLocationMap(profile), buildFunctionMap(profile));
+    }
+
+    private static List<String> extractStackFromSample(ProfileProto.Sample sample,
+                                                       ProfileProto.Profile profile,
+                                                       Map<Long, ProfileProto.Location> locations,
+                                                       Map<Long, ProfileProto.Function> functions) {
         List<String> stack = new ArrayList<>();
 
         // Traverse location_id from leaf to root
@@ -219,13 +232,29 @@ public class PprofSegmentParser {
             long locationId = sample.getLocationId(i);
 
             // Delegate signature resolution to PprofParser to avoid duplication
-            String signature = PprofParser.resolveSignature(locationId, profile);
+            String signature = PprofParser.resolveSignature(locationId, profile, locations, functions);
             if (signature != null && !signature.isEmpty()) {
                 stack.add(signature);
             }
         }
 
         return stack;
+    }
+
+    private static Map<Long, ProfileProto.Location> buildLocationMap(ProfileProto.Profile profile) {
+        Map<Long, ProfileProto.Location> locations = new HashMap<>(profile.getLocationCount());
+        for (ProfileProto.Location location : profile.getLocationList()) {
+            locations.put(location.getId(), location);
+        }
+        return locations;
+    }
+
+    private static Map<Long, ProfileProto.Function> buildFunctionMap(ProfileProto.Profile profile) {
+        Map<Long, ProfileProto.Function> functions = new HashMap<>(profile.getFunctionCount());
+        for (ProfileProto.Function function : profile.getFunctionList()) {
+            functions.put(function.getId(), function);
+        }
+        return functions;
     }
 
     /**

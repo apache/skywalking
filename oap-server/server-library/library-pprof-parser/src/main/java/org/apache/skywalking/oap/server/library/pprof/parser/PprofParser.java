@@ -28,6 +28,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PushbackInputStream;
 import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
 import org.apache.skywalking.oap.server.library.pprof.type.FrameTree;
@@ -37,6 +39,8 @@ import org.apache.skywalking.oap.server.library.pprof.type.FrameTreeBuilder;
  * Parses pprof protobuf format files and converts them to frame trees.
  */
 public class PprofParser {
+
+    public static final String UNKNOWN_SIGNATURE = "unknown";
 
     public static FrameTree dumpTree(ByteBuffer buf) throws IOException {
         byte[] bytes = new byte[buf.remaining()];
@@ -66,15 +70,79 @@ public class PprofParser {
      * (functionName:line;... when inlined, joined by ';').
      */
     public static String resolveSignature(long locationId, ProfileProto.Profile profile) {
+        return resolveSignature(locationId, profile, null, null);
+    }
+
+    public static String resolveSignature(long locationId,
+                                          ProfileProto.Profile profile,
+                                          Map<Long, ProfileProto.Location> locations,
+                                          Map<Long, ProfileProto.Function> functions) {
         if (locationId == 0) {
             return "root";
         }
-        ProfileProto.Location location = profile.getLocation((int) locationId - 1);
-        return location.getLineList().stream().map(line -> {
-            ProfileProto.Function function = profile.getFunction((int) line.getFunctionId() - 1);
-            String functionName = profile.getStringTable((int) function.getName());
+        if (locationId < 0) {
+            return UNKNOWN_SIGNATURE;
+        }
+        ProfileProto.Location location = locations == null
+            ? findLocation(locationId, profile)
+            : locations.get(locationId);
+        if (location == null) {
+            return UNKNOWN_SIGNATURE;
+        }
+        List<String> stringTable = profile.getStringTableList();
+        String signature = location.getLineList().stream().map(line -> {
+            ProfileProto.Function function = functions == null
+                ? findFunction(line.getFunctionId(), profile)
+                : functions.get(line.getFunctionId());
+            long functionNameIndex = function == null ? -1 : function.getName();
+            String functionName = functionNameIndex >= 0 && functionNameIndex < stringTable.size()
+                ? stringTable.get((int) functionNameIndex) : null;
+            if (function == null || functionName == null) {
+                return UNKNOWN_SIGNATURE + ":" + line.getLine();
+            }
             return functionName + ":" + line.getLine();
         }).collect(Collectors.joining(";"));
+        return signature.isEmpty() ? UNKNOWN_SIGNATURE : signature;
+    }
+
+    private static ProfileProto.Location findLocation(long locationId, ProfileProto.Profile profile) {
+        if (locationId <= 0) {
+            return null;
+        }
+        int count = profile.getLocationCount();
+        if (locationId <= count) {
+            ProfileProto.Location candidate = profile.getLocation((int) locationId - 1);
+            if (candidate.getId() == locationId) {
+                return candidate;
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            ProfileProto.Location candidate = profile.getLocation(i);
+            if (candidate.getId() == locationId) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static ProfileProto.Function findFunction(long functionId, ProfileProto.Profile profile) {
+        if (functionId <= 0) {
+            return null;
+        }
+        int count = profile.getFunctionCount();
+        if (functionId <= count) {
+            ProfileProto.Function candidate = profile.getFunction((int) functionId - 1);
+            if (candidate.getId() == functionId) {
+                return candidate;
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            ProfileProto.Function candidate = profile.getFunction(i);
+            if (candidate.getId() == functionId) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     /**
