@@ -87,7 +87,7 @@ Each task requires `name`, `valueType`, and `instruction`. Supported value types
 * `STRING`: a string. Use `allowedValues` to restrict the accepted values.
 * `JSON`: a JSON object.
 
-The judge must return one JSON object keyed by task name. Each task result must contain `value` and `reason`. For example:
+The judge must return one JSON object keyed by task name. OAP skips a task if either `value` or `reason` is missing or `null`. For example, a valid result looks like this:
 
 ```json
 {

@@ -148,6 +148,7 @@
 * Fix TraceQL searches returning spans outside the requested duration range when a later condition sets a weaker lower or upper bound.
 * Fix the MQE `round` function failing the whole query with a `NumberFormatException` when a value is `NaN` or infinite, such as the result of a division by zero. Such a value is now returned as it is.
 * Preserve the state of truncated workspace changes and tool executions in AI agent conversations, and report `too_large` when a step reads a whole message with a part too large to land.
+* Skip AI evaluation results with a missing or null `value` or `reason` so incomplete tasks produce no records or scores.
 
 #### UI
 
