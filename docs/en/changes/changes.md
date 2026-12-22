@@ -145,6 +145,7 @@
 * Skip non-model operations such as `invoke_agent` when sampling OTLP and Zipkin spans for AI evaluation.
 * Fix the L1 aggregation and L2 persistence drain threads spending most of their CPU on queue bookkeeping instead of metrics. After every batch of every metric type they read every partition's size, each under the partition's lock, and sorted the partitions for the queue usage gauges (`metrics_aggregation_queue_used_percentage`), and after every batch they walked every registered metric handler to notify the types absent from it. The gauges are now read at most every 5 seconds per queue, also when the queue is idle, and a drain task that keeps finding data notifies the absent types at most every 100 ms. In a benchmark of the L1 queue with 8 drain tasks and 1,889 metric types, the drain threads used about 75% less CPU at 60,000 rows/s.
 * Give a dropped entry's reason in words in the AI agent conversation document. The AI Sessionizer now lands the reason, a `dropped` entry's `why`, as a short code such as `provider_verifies` instead of a sentence, and gives the sentence in its own `asz.view` document. The OAP copied `why` from the landed record, so its document would have held the code, and the conversation page would have shown it. It now gives the Sessionizer's sentence for each of the five codes, and writes a reason that is no code as it landed, so a file landed before the codes reads as it did.
+* Fix TraceQL searches returning spans outside the requested duration range when a later condition sets a weaker lower or upper bound.
 
 #### UI
 
