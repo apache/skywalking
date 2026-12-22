@@ -41,6 +41,7 @@ import org.apache.skywalking.oap.server.core.storage.profiling.asyncprofiler.IAs
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
 import org.apache.skywalking.oap.server.library.server.grpc.GRPCHandler;
 import org.apache.skywalking.oap.server.library.util.CollectionUtils;
+import org.apache.skywalking.oap.server.library.util.StringUtil;
 import org.apache.skywalking.oap.server.network.trace.component.command.AsyncProfilerTaskCommand;
 import org.apache.skywalking.oap.server.receiver.asyncprofiler.provider.handler.stream.AsyncProfilerByteBufCollectionObserver;
 import org.apache.skywalking.oap.server.receiver.asyncprofiler.provider.handler.stream.AsyncProfilerCollectionMetaData;
@@ -112,7 +113,7 @@ public class AsyncProfilerServiceHandler extends AsyncProfilerTaskGrpc.AsyncProf
 
     public static AsyncProfilerCollectionMetaData parseMetaData(AsyncProfilerMetaData metaData, IAsyncProfilerTaskQueryDAO taskDAO) throws IOException {
         String taskId = metaData.getTaskId();
-        AsyncProfilerTask task = taskDAO.getById(taskId);
+        AsyncProfilerTask task = StringUtil.isEmpty(taskId) ? null : taskDAO.getById(taskId);
         String serviceId = IDManager.ServiceID.buildId(metaData.getService(), true);
         String serviceInstanceId = IDManager.ServiceInstanceID.buildId(serviceId, metaData.getServiceInstance());
         return AsyncProfilerCollectionMetaData.builder()

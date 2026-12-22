@@ -140,7 +140,7 @@ public class EvaluationResultParser {
     private static String getAsString(final JsonObject object, final String memberName) {
         final JsonElement element = object.get(memberName);
         if (element == null || element.isJsonNull()) {
-            return "";
+            throw new IllegalArgumentException("Missing or null evaluation result field: " + memberName);
         }
         return element.isJsonPrimitive() ? element.getAsString() : element.toString();
     }

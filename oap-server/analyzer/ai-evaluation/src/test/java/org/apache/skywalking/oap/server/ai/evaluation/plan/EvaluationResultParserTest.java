@@ -63,6 +63,48 @@ class EvaluationResultParserTest {
     }
 
     @Test
+    void shouldSkipTasksMissingRequiredFields() {
+        final EvaluationPlan plan = plan(
+            task("quality", ValueType.SCORE),
+            task("summary", ValueType.STRING),
+            task("grounded", ValueType.BOOLEAN)
+        );
+        final String content = "{"
+            + "\"quality\":{\"value\":0.95},"
+            + "\"summary\":{\"reason\":\"details\"},"
+            + "\"grounded\":{\"value\":true,\"reason\":\"supported\"}"
+            + "}";
+
+        final List<EvaluationResult> results = parser.parse(plan, content);
+
+        assertEquals(1, results.size());
+        assertEquals("grounded", results.get(0).getName());
+    }
+
+    @Test
+    void shouldReturnNoResultsWhenEachTaskHasANullField() {
+        final EvaluationPlan plan = plan(task("quality", ValueType.SCORE), task("summary", ValueType.STRING));
+        final String content = "{"
+            + "\"quality\":{\"value\":0.95,\"reason\":null},"
+            + "\"summary\":{\"value\":null,\"reason\":\"details\"}"
+            + "}";
+
+        assertEquals(0, parser.parse(plan, content).size());
+    }
+
+    @Test
+    void shouldKeepExplicitEmptyStrings() {
+        final EvaluationPlan plan = plan(task("summary", ValueType.STRING));
+        final String content = "{\"summary\":{\"value\":\"\",\"reason\":\"\"}}";
+
+        final List<EvaluationResult> results = parser.parse(plan, content);
+
+        assertEquals(1, results.size());
+        assertEquals("", results.get(0).getValue());
+        assertEquals("", results.get(0).getReason());
+    }
+
+    @Test
     void shouldParseJsonObjectValue() {
         final EvaluationPlan plan = plan(task("metadata", ValueType.JSON));
         final String content = "{"

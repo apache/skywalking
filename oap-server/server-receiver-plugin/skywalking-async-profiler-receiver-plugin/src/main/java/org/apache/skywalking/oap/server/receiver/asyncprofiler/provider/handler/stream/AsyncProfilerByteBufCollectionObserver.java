@@ -21,7 +21,6 @@ package org.apache.skywalking.oap.server.receiver.asyncprofiler.provider.handler
 
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
-import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.library.jfr.type.Arguments;
 import org.apache.skywalking.apm.network.language.asyncprofiler.v10.AsyncProfilerCollectionResponse;
@@ -53,6 +52,10 @@ public class AsyncProfilerByteBufCollectionObserver implements StreamObserver<As
 
     private AsyncProfilerCollectionMetaData taskMetaData;
     private ByteBuffer buf;
+    private int declaredSize;
+    private int receivedBytes;
+    private boolean uploadRejected;
+    private boolean responseTerminated;
 
     public AsyncProfilerByteBufCollectionObserver(IAsyncProfilerTaskQueryDAO taskDAO,
                                                   StreamObserver<AsyncProfilerCollectionResponse> responseObserver,
@@ -64,33 +67,122 @@ public class AsyncProfilerByteBufCollectionObserver implements StreamObserver<As
     }
 
     @Override
-    @SneakyThrows
     public void onNext(AsyncProfilerData asyncProfilerData) {
-        if (Objects.isNull(taskMetaData) && asyncProfilerData.hasMetaData()) {
-            taskMetaData = parseMetaData(asyncProfilerData.getMetaData(), taskDAO);
-            if (AsyncProfilingStatus.PROFILING_SUCCESS.equals(taskMetaData.getType())) {
-                int size = taskMetaData.getContentSize();
-                if (jfrMaxSize >= size) {
-                    buf = ByteBuffer.allocate(size);
-                    // Not setting type means telling the client that it can upload jfr files
-                    responseObserver.onNext(AsyncProfilerCollectionResponse.newBuilder().build());
-                } else {
-                    responseObserver.onNext(AsyncProfilerCollectionResponse.newBuilder().setType(AsyncProfilingStatus.TERMINATED_BY_OVERSIZE).build());
-                    // The size of the uploaded jfr file exceeds the acceptable range of the oap server
-                    recordAsyncProfilerTaskLog(taskMetaData.getTask(), taskMetaData.getInstanceId(),
-                            AsyncProfilerTaskLogOperationType.JFR_UPLOAD_FILE_TOO_LARGE_ERROR);
-                }
-            } else {
-                recordAsyncProfilerTaskLog(taskMetaData.getTask(), taskMetaData.getInstanceId(),
-                        AsyncProfilerTaskLogOperationType.EXECUTION_TASK_ERROR);
+        if (uploadRejected || responseTerminated) {
+            return;
+        }
+        try {
+            if (Objects.isNull(taskMetaData) && asyncProfilerData.hasMetaData()) {
+                taskMetaData = parseMetaData(asyncProfilerData.getMetaData(), taskDAO);
+                handleMetaData();
+            } else if (asyncProfilerData.hasContent()) {
+                writeContent(asyncProfilerData);
             }
-        } else if (asyncProfilerData.hasContent()) {
-            asyncProfilerData.getContent().copyTo(buf);
+        } catch (IOException | RuntimeException e) {
+            log.error("Error processing async profiler data", e);
+            terminate(Status.INTERNAL.withDescription("Error processing async profiler data"));
+        }
+    }
+
+    private void handleMetaData() {
+        AsyncProfilerTask task = taskMetaData.getTask();
+        if (task == null) {
+            uploadRejected = true;
+            log.error(
+                "AsyncProfiler instanceId:{} has not been assigned a task but still uploaded data",
+                taskMetaData.getInstanceId()
+            );
+            sendStatus(AsyncProfilingStatus.EXECUTION_TASK_ERROR);
+            return;
+        }
+        if (AsyncProfilingStatus.PROFILING_SUCCESS.equals(taskMetaData.getType())) {
+            int size = taskMetaData.getContentSize();
+            if (size <= 0) {
+                uploadRejected = true;
+                log.warn("Invalid async profiler contentSize={} for task {}", size, task.getId());
+                sendStatus(AsyncProfilingStatus.EXECUTION_TASK_ERROR);
+                recordAsyncProfilerTaskLog(
+                    task, taskMetaData.getInstanceId(),
+                    AsyncProfilerTaskLogOperationType.EXECUTION_TASK_ERROR
+                );
+                return;
+            }
+            if (size > jfrMaxSize) {
+                uploadRejected = true;
+                log.warn("Async profiler contentSize={} exceeds max size {} for task {}", size, jfrMaxSize, task.getId());
+                sendStatus(AsyncProfilingStatus.TERMINATED_BY_OVERSIZE);
+                recordAsyncProfilerTaskLog(
+                    task, taskMetaData.getInstanceId(),
+                    AsyncProfilerTaskLogOperationType.JFR_UPLOAD_FILE_TOO_LARGE_ERROR
+                );
+                return;
+            }
+            declaredSize = size;
+            receivedBytes = 0;
+            buf = ByteBuffer.allocate(size);
+            // Not setting type means telling the client that it can upload jfr files
+            sendStatus(AsyncProfilingStatus.PROFILING_SUCCESS);
+        } else {
+            uploadRejected = true;
+            sendStatus(AsyncProfilingStatus.EXECUTION_TASK_ERROR);
+            recordAsyncProfilerTaskLog(
+                task, taskMetaData.getInstanceId(),
+                AsyncProfilerTaskLogOperationType.EXECUTION_TASK_ERROR
+            );
+        }
+    }
+
+    private void writeContent(AsyncProfilerData asyncProfilerData) {
+        if (buf == null) {
+            if (!uploadRejected) {
+                terminate(Status.INVALID_ARGUMENT.withDescription(
+                    "Received JFR content before metadata"));
+            }
+            return;
+        }
+        long nextSize = (long) receivedBytes + asyncProfilerData.getContent().size();
+        if (nextSize > declaredSize) {
+            buf = null;
+            uploadRejected = true;
+            log.warn(
+                "Async profiler content exceeds declared contentSize, taskId={}, declared={}, received={}, currentChunk={}",
+                taskMetaData.getTask().getId(), declaredSize, receivedBytes, asyncProfilerData.getContent().size()
+            );
+            sendStatus(AsyncProfilingStatus.TERMINATED_BY_OVERSIZE);
+            recordAsyncProfilerTaskLog(
+                taskMetaData.getTask(), taskMetaData.getInstanceId(),
+                AsyncProfilerTaskLogOperationType.JFR_UPLOAD_FILE_TOO_LARGE_ERROR
+            );
+            return;
+        }
+        asyncProfilerData.getContent().copyTo(buf);
+        receivedBytes = (int) nextSize;
+    }
+
+    private void sendStatus(AsyncProfilingStatus status) {
+        if (responseTerminated) {
+            return;
+        }
+        if (AsyncProfilingStatus.PROFILING_SUCCESS.equals(status)) {
+            responseObserver.onNext(AsyncProfilerCollectionResponse.newBuilder().build());
+        } else {
+            responseObserver.onNext(AsyncProfilerCollectionResponse.newBuilder().setType(status).build());
+        }
+    }
+
+    private void terminate(Status status) {
+        uploadRejected = true;
+        buf = null;
+        if (!responseTerminated) {
+            responseTerminated = true;
+            responseObserver.onError(status.asRuntimeException());
         }
     }
 
     @Override
     public void onError(Throwable throwable) {
+        uploadRejected = true;
+        buf = null;
         Status status = Status.fromThrowable(throwable);
         if (Status.CANCELLED.getCode() == status.getCode()) {
             if (log.isDebugEnabled()) {
@@ -102,12 +194,22 @@ public class AsyncProfilerByteBufCollectionObserver implements StreamObserver<As
     }
 
     @Override
-    @SneakyThrows
     public void onCompleted() {
-        responseObserver.onCompleted();
-        if (Objects.nonNull(buf)) {
-            buf.flip();
+        if (!responseTerminated) {
+            responseTerminated = true;
+            responseObserver.onCompleted();
+        }
+        if (uploadRejected || Objects.isNull(buf)) {
+            buf = null;
+            return;
+        }
+        buf.flip();
+        try {
             parseAndStorageData(taskMetaData, buf);
+        } catch (IOException | RuntimeException e) {
+            log.error("Failed to parse and store async profiler data", e);
+        } finally {
+            buf = null;
         }
     }
 
