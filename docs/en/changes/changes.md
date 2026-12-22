@@ -148,7 +148,7 @@
 * Fix TraceQL searches returning spans outside the requested duration range when a later condition sets a weaker lower or upper bound.
 * Fix the MQE `round` function failing the whole query with a `NumberFormatException` when a value is `NaN` or infinite, such as the result of a division by zero. Such a value is now returned as it is.
 * Preserve the state of truncated workspace changes and tool executions in AI agent conversations, and report `too_large` when a step reads a whole message with a part too large to land.
-* Run the blocking PromQL, LogQL and TraceQL HTTP query handlers on the blocking task executor instead of the shared event loop, and name the TraceQL blocking executor for tracing.
+* Run PromQL, LogQL and TraceQL queries off the HTTP event loop. Their handlers query storage synchronously, so a slow query stalled every other HTTP request on the same event loop. They now run on the server's blocking executor. A query, which the event loop kept from timing out, now gets the server's request timeout, 10 seconds unless set with `-Dcom.linecorp.armeria.defaultRequestTimeoutMillis`, and returns HTTP 503 past it. Queries are no longer limited to the event-loop count in how many run at once: up to Armeria's blocking pool (200 threads) before JDK 25, virtual threads from JDK 25, so concurrent storage load can rise. The virtual threads that run TraceQL queries are now named `traceql-http`.
 
 #### UI
 
