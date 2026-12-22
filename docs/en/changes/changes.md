@@ -149,6 +149,7 @@
 * Fix the MQE `round` function failing the whole query with a `NumberFormatException` when a value is `NaN` or infinite, such as the result of a division by zero. Such a value is now returned as it is.
 * Preserve the state of truncated workspace changes and tool executions in AI agent conversations, and report `too_large` when a step reads a whole message with a part too large to land.
 * Skip AI evaluation results with a missing or null `value` or `reason` so incomplete tasks produce no records or scores.
+* Validate profiling metadata and content chunks in the in-memory pprof and async-profiler observers: reject unknown tasks, empty task IDs and invalid sizes before allocating buffers, reject content without valid metadata, report content larger than declared with the same oversize status and task log as the file-based observers, return `INTERNAL` gRPC errors on unexpected failures, and complete rejected response streams.
 
 #### UI
 

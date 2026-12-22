@@ -47,6 +47,10 @@ public class PprofByteBufCollectionObserver implements StreamObserver<PprofData>
     private final int pprofMaxSize;
     private PprofCollectionMetaData taskMetaData;
     private ByteBuffer buf;
+    private int declaredSize;
+    private int receivedBytes;
+    private boolean uploadRejected;
+    private boolean responseTerminated;
 
     public PprofByteBufCollectionObserver(IPprofTaskQueryDAO taskDAO,
                                           StreamObserver<PprofCollectionResponse> responseObserver,
@@ -59,52 +63,116 @@ public class PprofByteBufCollectionObserver implements StreamObserver<PprofData>
 
     @Override
     public void onNext(PprofData pprofData) {
+        if (uploadRejected || responseTerminated) {
+            return;
+        }
         try {
             if (Objects.isNull(taskMetaData) && pprofData.hasMetadata()) {
                 taskMetaData = parseMetaData(pprofData.getMetadata(), taskDAO);
-                if (PprofProfilingStatus.PPROF_PROFILING_SUCCESS.equals(taskMetaData.getType())) {
-                    int size = taskMetaData.getContentSize();
-                    if (pprofMaxSize >= size) {
-                        buf = ByteBuffer.allocate(size);
-                        // Send success response to allow client to continue uploading
-                        responseObserver.onNext(PprofCollectionResponse.newBuilder()
-                                                                       .setStatus(
-                                                                           PprofProfilingStatus.PPROF_PROFILING_SUCCESS)
-                                                                       .build());
-                    } else {
-                        responseObserver.onNext(PprofCollectionResponse.newBuilder()
-                                                                       .setStatus(
-                                                                           PprofProfilingStatus.PPROF_TERMINATED_BY_OVERSIZE)
-                                                                       .build());
-                        recordPprofTaskLog(
-                            taskMetaData.getTask(), taskMetaData.getInstanceId(),
-                            PprofTaskLogOperationType.PPROF_UPLOAD_FILE_TOO_LARGE_ERROR
-                        );
-                    }
-                } else {
-                    responseObserver.onNext(PprofCollectionResponse.newBuilder()
-                                                                   .setStatus(
-                                                                       PprofProfilingStatus.PPROF_EXECUTION_TASK_ERROR)
-                                                                   .build());
-                    recordPprofTaskLog(
-                        taskMetaData.getTask(), taskMetaData.getInstanceId(),
-                        PprofTaskLogOperationType.EXECUTION_TASK_ERROR
-                    );
-                }
+                handleMetaData();
             } else if (pprofData.hasContent()) {
-                if (buf != null) {
-                    pprofData.getContent().copyTo(buf);
-                }
+                writeContent(pprofData);
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             log.error("Error processing pprof data", e);
-            responseObserver.onError(
-                Status.INTERNAL.withDescription("Error processing pprof data: " + e.getMessage()).asRuntimeException());
+            terminate(Status.INTERNAL.withDescription("Error processing pprof data"));
+        }
+    }
+
+    private void handleMetaData() {
+        PprofTask task = taskMetaData.getTask();
+        if (task == null) {
+            uploadRejected = true;
+            log.error(
+                "Pprof instanceId:{} has not been assigned a task but still uploaded data",
+                taskMetaData.getInstanceId()
+            );
+            sendStatus(PprofProfilingStatus.PPROF_EXECUTION_TASK_ERROR);
+            return;
+        }
+        if (PprofProfilingStatus.PPROF_PROFILING_SUCCESS.equals(taskMetaData.getType())) {
+            int size = taskMetaData.getContentSize();
+            if (size <= 0) {
+                uploadRejected = true;
+                log.warn("Invalid pprof contentSize={} for task {}", size, task.getId());
+                sendStatus(PprofProfilingStatus.PPROF_EXECUTION_TASK_ERROR);
+                recordPprofTaskLog(
+                    task, taskMetaData.getInstanceId(),
+                    PprofTaskLogOperationType.EXECUTION_TASK_ERROR
+                );
+                return;
+            }
+            if (size > pprofMaxSize) {
+                uploadRejected = true;
+                log.warn("Pprof contentSize={} exceeds max size {} for task {}", size, pprofMaxSize, task.getId());
+                sendStatus(PprofProfilingStatus.PPROF_TERMINATED_BY_OVERSIZE);
+                recordPprofTaskLog(
+                    task, taskMetaData.getInstanceId(),
+                    PprofTaskLogOperationType.PPROF_UPLOAD_FILE_TOO_LARGE_ERROR
+                );
+                return;
+            }
+            declaredSize = size;
+            receivedBytes = 0;
+            buf = ByteBuffer.allocate(size);
+            // Send success response to allow client to continue uploading
+            sendStatus(PprofProfilingStatus.PPROF_PROFILING_SUCCESS);
+        } else {
+            uploadRejected = true;
+            sendStatus(PprofProfilingStatus.PPROF_EXECUTION_TASK_ERROR);
+            recordPprofTaskLog(
+                task, taskMetaData.getInstanceId(),
+                PprofTaskLogOperationType.EXECUTION_TASK_ERROR
+            );
+        }
+    }
+
+    private void writeContent(PprofData pprofData) {
+        if (buf == null) {
+            if (!uploadRejected) {
+                terminate(Status.INVALID_ARGUMENT.withDescription(
+                    "Received pprof content before metadata"));
+            }
+            return;
+        }
+        long nextSize = (long) receivedBytes + pprofData.getContent().size();
+        if (nextSize > declaredSize) {
+            buf = null;
+            uploadRejected = true;
+            log.warn(
+                "Pprof content exceeds declared contentSize, taskId={}, declared={}, received={}, currentChunk={}",
+                taskMetaData.getTask().getId(), declaredSize, receivedBytes, pprofData.getContent().size()
+            );
+            sendStatus(PprofProfilingStatus.PPROF_TERMINATED_BY_OVERSIZE);
+            recordPprofTaskLog(
+                taskMetaData.getTask(), taskMetaData.getInstanceId(),
+                PprofTaskLogOperationType.PPROF_UPLOAD_FILE_TOO_LARGE_ERROR
+            );
+            return;
+        }
+        pprofData.getContent().copyTo(buf);
+        receivedBytes = (int) nextSize;
+    }
+
+    private void sendStatus(PprofProfilingStatus status) {
+        if (!responseTerminated) {
+            responseObserver.onNext(PprofCollectionResponse.newBuilder().setStatus(status).build());
+        }
+    }
+
+    private void terminate(Status status) {
+        uploadRejected = true;
+        buf = null;
+        if (!responseTerminated) {
+            responseTerminated = true;
+            responseObserver.onError(status.asRuntimeException());
         }
     }
 
     @Override
     public void onError(Throwable throwable) {
+        uploadRejected = true;
+        buf = null;
         Status status = Status.fromThrowable(throwable);
         if (Status.CANCELLED.getCode() == status.getCode()) {
             if (log.isDebugEnabled()) {
@@ -113,19 +181,25 @@ public class PprofByteBufCollectionObserver implements StreamObserver<PprofData>
             return;
         }
         log.error("Error in receiving pprof profiling data", throwable);
-
     }
 
     @Override
     public void onCompleted() {
-        responseObserver.onCompleted();
-        if (Objects.nonNull(buf)) {
-            buf.flip();
-            try {
-                parseAndStorageData(taskMetaData, buf);
-            } catch (IOException e) {
-                log.error("Failed to parse and store pprof data", e);
-            }
+        if (!responseTerminated) {
+            responseTerminated = true;
+            responseObserver.onCompleted();
+        }
+        if (uploadRejected || Objects.isNull(buf)) {
+            buf = null;
+            return;
+        }
+        buf.flip();
+        try {
+            parseAndStorageData(taskMetaData, buf);
+        } catch (IOException | RuntimeException e) {
+            log.error("Failed to parse and store pprof data", e);
+        } finally {
+            buf = null;
         }
     }
 

@@ -44,6 +44,7 @@ import org.apache.skywalking.oap.server.core.storage.profiling.pprof.IPprofTaskQ
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
 import org.apache.skywalking.oap.server.library.server.grpc.GRPCHandler;
 import org.apache.skywalking.oap.server.library.util.CollectionUtils;
+import org.apache.skywalking.oap.server.library.util.StringUtil;
 import org.apache.skywalking.oap.server.network.trace.component.command.PprofTaskCommand;
 import org.apache.skywalking.oap.server.receiver.pprof.provider.handler.stream.PprofByteBufCollectionObserver;
 import org.apache.skywalking.oap.server.receiver.pprof.provider.handler.stream.PprofCollectionMetaData;
@@ -133,7 +134,7 @@ public class PprofServiceHandler extends PprofTaskGrpc.PprofTaskImplBase impleme
     public static PprofCollectionMetaData parseMetaData(PprofMetaData metaData,
                                                         IPprofTaskQueryDAO taskDAO) throws IOException {
         String taskId = metaData.getTaskId();
-        PprofTask task = taskDAO.getById(taskId);
+        PprofTask task = StringUtil.isEmpty(taskId) ? null : taskDAO.getById(taskId);
         String serviceId = IDManager.ServiceID.buildId(metaData.getService(), true);
         String serviceInstanceId = IDManager.ServiceInstanceID.buildId(serviceId, metaData.getServiceInstance());
 
