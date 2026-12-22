@@ -104,6 +104,17 @@ public final class ConversationViewBuilder {
         .field("what", Schema.Kind.STRING)
         .field("bytes", Schema.Kind.INTEGER)
         .optional("why", Schema.Kind.STRING);
+    /**
+     * A dropped entry's reason in words, by the code a record lands it under, as the Sessionizer's Session Data page
+     * lists them. A <code>why</code> that is no code is the reason itself: a file landed before the codes holds the
+     * sentence, and an adapter outside the Sessionizer may give a reason of its own.
+     */
+    private static final Map<String, String> DROP_REASONS = Map.of(
+        "provider_verifies", "a provider verifies it; a reader cannot read it",
+        "provider_redacted", "the provider redacted it; a reader cannot read it",
+        "in_earlier_turns", "earlier turns already carry these messages",
+        "in_model_call", "a graph's own run repeats content its model call already carries",
+        "not_utf8", "it holds a byte that is not valid UTF-8, which no landed line may hold");
 
     private final ConversationFold fold;
     private final List<RoundInput> rounds;
@@ -940,7 +951,12 @@ public final class ConversationViewBuilder {
                 if (dropped != null && dropped.size() > 0) {
                     final List<Object> drops = new ArrayList<>();
                     for (final JsonElement d : dropped) {
-                        drops.add(DROP.read(d));
+                        final Map<String, Object> drop = DROP.read(d);
+                        if (drop != null) {
+                            // the Sessionizer's document gives the reason in words, whatever the record landed
+                            drop.computeIfPresent("why", (k, why) -> DROP_REASONS.getOrDefault(why, (String) why));
+                        }
+                        drops.add(drop);
                     }
                     content.put("dropped", drops);
                 }

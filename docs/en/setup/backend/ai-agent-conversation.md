@@ -149,6 +149,12 @@ number in it is negative. No round the Sessionizer writes does. In a Session Dat
 that is not a JSON object or nests that deep. No landed line measured nests deeper than sixteen levels. The document is
 built on every call and nothing is cached.
 
+A step's `dropped` entries name what the Sessionizer left out of a record, and `why`. A record lands the reason as a
+short code, such as `provider_verifies`, and the document gives it in words, the sentence the Sessionizer lists for
+that code under [Dropped](https://skywalking.apache.org/docs/skywalking-ai-sessionizer/next/en/formats/session-data/#dropped).
+A reason that is no code is written as it landed. A file landed before the codes holds the sentence itself, so it
+reads as it did.
+
 | Parameter or header | Meaning |
 |---|---|
 | `service` | required, the service name |
