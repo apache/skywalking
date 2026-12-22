@@ -16,7 +16,16 @@
 # This file configures GenAI provider matching rules and estimated pricing.
 # Rules define how to map model names to providers and calculate token costs.
 
-#Here is a example
+# Model names and aliases match exactly unless they end in *. An exact match wins,
+# then the longest matching * prefix. Provider prefix-match rules are separate.
+# A broad pattern can silently price a future model or a differently priced variant
+# incorrectly. Prefer exact names or narrow patterns such as gpt-5.4-20* for dated models.
+# Without a match there is no price. A single provider's price applies to any span.
+# If several providers share the best match, set gen_ai.provider.name to one of them
+# (or use the legacy gen_ai.system). Otherwise there is no price, even if prefix-match
+# identifies a provider.
+
+# Example
 #- provider: ollama
 #  # If a model name starts with these strings, it will be mapped to this provider
 #  prefix-match:
@@ -56,55 +65,71 @@ providers:
       - gpt
     models:
       - name: gpt-5.4-pro
+        aliases: [gpt-5.4-pro-20*]
         # Pricing for Short context
         input-estimated-cost-per-m: 30.0
         output-estimated-cost-per-m: 180.0
       - name: gpt-5.4
+        aliases: [gpt-5.4-20*]
         # Pricing for Short context
         input-estimated-cost-per-m: 2.5
         output-estimated-cost-per-m: 15.0
       - name: gpt-5.4-mini
+        aliases: [gpt-5.4-mini-20*]
         # Pricing for Short context
         input-estimated-cost-per-m: 0.75
         output-estimated-cost-per-m: 4.5
       - name: gpt-5.4-nano
+        aliases: [gpt-5.4-nano-20*]
         # Pricing for Short context
         input-estimated-cost-per-m: 0.2
         output-estimated-cost-per-m: 1.25
       - name: gpt-5.2-pro
+        aliases: [gpt-5.2-pro-20*]
         input-estimated-cost-per-m: 21.0
         output-estimated-cost-per-m: 168.0
       - name: gpt-5.2
+        aliases: [gpt-5.2-20*]
         input-estimated-cost-per-m: 1.75
         output-estimated-cost-per-m: 14.0
       - name: gpt-5.1
+        aliases: [gpt-5.1-20*]
         input-estimated-cost-per-m: 1.25
         output-estimated-cost-per-m: 10.0
       - name: gpt-5-pro
+        aliases: [gpt-5-pro-20*]
         input-estimated-cost-per-m: 15.0
         output-estimated-cost-per-m: 120.0
       - name: gpt-5
+        aliases: [gpt-5-20*]
         input-estimated-cost-per-m: 1.25
         output-estimated-cost-per-m: 10.0
       - name: gpt-5-mini
+        aliases: [gpt-5-mini-20*]
         input-estimated-cost-per-m: 0.25
         output-estimated-cost-per-m: 2.0
       - name: gpt-5-nano
+        aliases: [gpt-5-nano-20*]
         input-estimated-cost-per-m: 0.05
         output-estimated-cost-per-m: 0.4
       - name: gpt-4.1
+        aliases: [gpt-4.1-20*]
         input-estimated-cost-per-m: 2.0
         output-estimated-cost-per-m: 8.0
-      - name: gpt-4.1-mini-2025-04-14
+      - name: gpt-4.1-mini
+        aliases: [gpt-4.1-mini-20*]
         input-estimated-cost-per-m: 0.4
         output-estimated-cost-per-m: 1.6
       - name: gpt-4.1-nano
+        aliases: [gpt-4.1-nano-20*]
         input-estimated-cost-per-m: 0.1
         output-estimated-cost-per-m: 0.4
       - name: gpt-4o
+        aliases: [gpt-4o-20*]
         input-estimated-cost-per-m: 2.5
         output-estimated-cost-per-m: 10.0
       - name: gpt-4o-mini
+        aliases: [gpt-4o-mini-20*]
         input-estimated-cost-per-m: 0.15
         output-estimated-cost-per-m: 0.6
 
@@ -113,53 +138,53 @@ providers:
       - claude
     models:
       - name: claude-4.6-opus
-        aliases: [claude-opus-4-6]
+        aliases: [claude-opus-4-6, claude-opus-4-6-20*]
         input-estimated-cost-per-m: 5.0
         output-estimated-cost-per-m: 25.0
       - name: claude-4.5-opus
-        aliases: [claude-opus-4-5]
+        aliases: [claude-opus-4-5, claude-opus-4-5-20*]
         input-estimated-cost-per-m: 5.0
         output-estimated-cost-per-m: 25.0
       - name: claude-4.1-opus
-        aliases: [claude-opus-4-1]
+        aliases: [claude-opus-4-1, claude-opus-4-1-20*]
         input-estimated-cost-per-m: 15.0
         output-estimated-cost-per-m: 75.0
       - name: claude-4-opus
-        aliases: [claude-opus-4]
+        aliases: [claude-opus-4, claude-opus-4-20*]
         input-estimated-cost-per-m: 15.0
         output-estimated-cost-per-m: 75.0
       - name: claude-4.6-sonnet
-        aliases: [claude-sonnet-4-6]
+        aliases: [claude-sonnet-4-6, claude-sonnet-4-6-20*]
         input-estimated-cost-per-m: 3.0
         output-estimated-cost-per-m: 15.0
       - name: claude-4.5-sonnet
-        aliases: [claude-sonnet-4-5]
+        aliases: [claude-sonnet-4-5, claude-sonnet-4-5-20*]
         input-estimated-cost-per-m: 3.0
         output-estimated-cost-per-m: 15.0
       - name: claude-4-sonnet
-        aliases: [claude-sonnet-4]
+        aliases: [claude-sonnet-4, claude-sonnet-4-20*]
         input-estimated-cost-per-m: 3.0
         output-estimated-cost-per-m: 15.0
       - name: claude-3.7-sonnet
-        aliases: [claude-sonnet-3-7]
+        aliases: [claude-sonnet-3-7, claude-sonnet-3-7-20*]
         # Deprecated
         input-estimated-cost-per-m: 3.0
         output-estimated-cost-per-m: 15.0
       - name: claude-4.5-haiku
-        aliases: [claude-haiku-4-5]
+        aliases: [claude-haiku-4-5, claude-haiku-4-5-20*]
         input-estimated-cost-per-m: 1.0
         output-estimated-cost-per-m: 5.0
       - name: claude-3.5-haiku
-        aliases: [claude-haiku-3-5]
+        aliases: [claude-haiku-3-5, claude-haiku-3-5-20*]
         input-estimated-cost-per-m: 0.8
         output-estimated-cost-per-m: 4.0
       - name: claude-3-opus
-        aliases: [claude-opus-3]
+        aliases: [claude-opus-3, claude-opus-3-20*]
         # Deprecated
         input-estimated-cost-per-m: 15.0
         output-estimated-cost-per-m: 75.0
       - name: claude-3-haiku
-        aliases: [claude-haiku-3]
+        aliases: [claude-haiku-3, claude-haiku-3-20*]
         input-estimated-cost-per-m: 0.25
         output-estimated-cost-per-m: 1.25
 

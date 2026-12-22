@@ -20,6 +20,8 @@ package org.apache.skywalking.oap.server.library.util.genai;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -43,11 +45,13 @@ public class GenAIModelMatcherTest {
 
         GenAIPricingConfig.Model gpt4o = new GenAIPricingConfig.Model();
         gpt4o.setName("gpt-4o");
+        gpt4o.setAliases(Collections.singletonList("gpt-4o-20*"));
         gpt4o.setInputEstimatedCostPerM(2.5);
         gpt4o.setOutputEstimatedCostPerM(10.0);
 
         GenAIPricingConfig.Model gpt4oMini = new GenAIPricingConfig.Model();
         gpt4oMini.setName("gpt-4o-mini");
+        gpt4oMini.setAliases(Collections.singletonList("gpt-4o-mini-20*"));
         gpt4oMini.setInputEstimatedCostPerM(0.15);
         gpt4oMini.setOutputEstimatedCostPerM(0.6);
 
@@ -60,19 +64,19 @@ public class GenAIModelMatcherTest {
 
         GenAIPricingConfig.Model sonnet4 = new GenAIPricingConfig.Model();
         sonnet4.setName("claude-4-sonnet");
-        sonnet4.setAliases(Collections.singletonList("claude-sonnet-4"));
+        sonnet4.setAliases(Arrays.asList("claude-sonnet-4", "claude-sonnet-4-20*"));
         sonnet4.setInputEstimatedCostPerM(3.0);
         sonnet4.setOutputEstimatedCostPerM(15.0);
 
         GenAIPricingConfig.Model sonnet45 = new GenAIPricingConfig.Model();
         sonnet45.setName("claude-4.5-sonnet");
-        sonnet45.setAliases(Collections.singletonList("claude-sonnet-4-5"));
+        sonnet45.setAliases(Arrays.asList("claude-sonnet-4-5", "claude-sonnet-4-5-20*"));
         sonnet45.setInputEstimatedCostPerM(3.0);
         sonnet45.setOutputEstimatedCostPerM(15.0);
 
         GenAIPricingConfig.Model haiku35 = new GenAIPricingConfig.Model();
         haiku35.setName("claude-3.5-haiku");
-        haiku35.setAliases(Collections.singletonList("claude-haiku-3-5"));
+        haiku35.setAliases(Arrays.asList("claude-haiku-3-5", "claude-haiku-3-5-20*"));
         haiku35.setInputEstimatedCostPerM(0.8);
         haiku35.setOutputEstimatedCostPerM(4.0);
 
@@ -112,7 +116,6 @@ public class GenAIModelMatcherTest {
         assertEquals("gpt-4o", result.getModelConfig().getName());
         assertEquals(2.5, result.getModelConfig().getInputEstimatedCostPerM(), 0.001);
 
-        // Longer prefix wins: gpt-4o-mini matches gpt-4o-mini, not gpt-4o
         result = matcher.match("gpt-4o-mini-2024-07-18");
         assertNotNull(result.getModelConfig());
         assertEquals("gpt-4o-mini", result.getModelConfig().getName());
@@ -121,18 +124,15 @@ public class GenAIModelMatcherTest {
 
     @Test
     void testAliasMatch() {
-        // Anthropic API returns claude-sonnet-4-20250514, alias claude-sonnet-4 matches
         GenAIModelMatcher.MatchResult result = matcher.match("claude-sonnet-4-20250514");
         assertNotNull(result.getModelConfig());
         assertEquals("claude-4-sonnet", result.getModelConfig().getName());
         assertEquals(3.0, result.getModelConfig().getInputEstimatedCostPerM(), 0.001);
 
-        // claude-sonnet-4-5 alias matches claude-4.5-sonnet (longer prefix wins over claude-sonnet-4)
         result = matcher.match("claude-sonnet-4-5-20250620");
         assertNotNull(result.getModelConfig());
         assertEquals("claude-4.5-sonnet", result.getModelConfig().getName());
 
-        // claude-haiku-3-5 alias matches claude-3.5-haiku
         result = matcher.match("claude-haiku-3-5-20241022");
         assertNotNull(result.getModelConfig());
         assertEquals("claude-3.5-haiku", result.getModelConfig().getName());
@@ -156,6 +156,64 @@ public class GenAIModelMatcherTest {
         assertNotNull(result.getModelConfig());
         assertEquals("deepseek-chat", result.getModelConfig().getName());
         assertEquals(0.28, result.getModelConfig().getInputEstimatedCostPerM(), 0.001);
+    }
+
+    @Test
+    void namesAndAliasesWithoutWildcardsOnlyMatchExactly() {
+        assertNull(matcher.match("deepseek-chat-v2").getModelConfig());
+        assertNull(matcher.match("claude-sonnet-4-latest").getModelConfig());
+        assertEquals("claude-4-sonnet", matcher.match("claude-sonnet-4").getModelConfig().getName());
+    }
+
+    @Test
+    void exactMatchWinsOverTheLongestWildcard() {
+        final GenAIPricingConfig.Provider provider = new GenAIPricingConfig.Provider();
+        provider.setProvider("A");
+        final GenAIPricingConfig.Model family = new GenAIPricingConfig.Model();
+        family.setName("model-*");
+        final GenAIPricingConfig.Model dated = new GenAIPricingConfig.Model();
+        dated.setName("model-20*");
+        final GenAIPricingConfig.Model exact = new GenAIPricingConfig.Model();
+        exact.setName("model-20");
+        provider.setModels(Arrays.asList(exact, dated, family));
+        final GenAIPricingConfig config = new GenAIPricingConfig();
+        config.getProviders().add(provider);
+        final GenAIModelMatcher prices = GenAIModelMatcher.build(config);
+
+        assertEquals(exact, prices.match("model-20").getModelConfig());
+        assertEquals(exact, prices.match("model-20", "B").getModelConfig());
+        assertEquals(dated, prices.match("model-2026").getModelConfig());
+        assertEquals(family, prices.match("model-other").getModelConfig());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void sharedPricesRequireAMatchingDeclaredProvider(final boolean reverse) {
+        final GenAIPricingConfig.Provider a = sharedModelProvider("A", 1);
+        final GenAIPricingConfig.Provider b = sharedModelProvider("B", 8);
+        a.getPrefixMatch().add("shared");
+        final GenAIPricingConfig config = new GenAIPricingConfig();
+        config.setProviders(reverse ? Arrays.asList(b, a) : Arrays.asList(a, b));
+        final GenAIModelMatcher prices = GenAIModelMatcher.build(config);
+
+        assertEquals("A", prices.match("shared").getProvider());
+        for (final String model : Arrays.asList("shared", "alias-2026")) {
+            assertEquals(1, prices.match(model, "A").getModelConfig().getInputEstimatedCostPerM());
+            assertEquals(8, prices.match(model, "B").getModelConfig().getInputEstimatedCostPerM());
+            assertNull(prices.match(model).getModelConfig());
+            assertNull(prices.match(model, "C").getModelConfig());
+        }
+    }
+
+    private static GenAIPricingConfig.Provider sharedModelProvider(final String name, final double inputCost) {
+        final GenAIPricingConfig.Provider provider = new GenAIPricingConfig.Provider();
+        provider.setProvider(name);
+        final GenAIPricingConfig.Model model = new GenAIPricingConfig.Model();
+        model.setName("shared");
+        model.setInputEstimatedCostPerM(inputCost);
+        model.getAliases().add("alias-20*");
+        provider.getModels().add(model);
+        return provider;
     }
 
     @Test

@@ -36,23 +36,18 @@ rules:
           // extractMetricsFromSWSpan. The raw tags; a key is not expected to repeat, and when it does the first value
           // is kept
           def genAITags = tagMap()
-          // GenAIContextResolver.resolve: the declared provider, else the legacy gen_ai.system, else the provider
-          // gen-ai-config.yml names for the model; the model lookup runs first, whichever branch is taken
           def modelName = genAITags.get("gen_ai.response.model") as String
-          def declaredProvider = genAITags.get("gen_ai.provider.name") as String
-          def legacySystem = genAITags.get("gen_ai.system") as String
-          def providerName = matchGenAIModel(modelName).provider
-          if (!isBlank(declaredProvider)) {
-            providerName = declaredProvider
-          } else if (!isBlank(legacySystem)) {
-            providerName = legacySystem
-          }
           if (isBlank(modelName)) {
             log debug "Model name is missing in span [{}], skipping GenAI analysis", span.operationName
             abort {}
           }
-          // GenAIProviderPrefixMatcher.match: the same lookup, for the model's prices; null when no model is priced
-          def pricing = matchGenAIModel(modelName).pricing
+          def declaredProvider = genAITags.get("gen_ai.provider.name") as String
+          if (isBlank(declaredProvider)) {
+            declaredProvider = genAITags.get("gen_ai.system") as String
+          }
+          def modelMatch = matchGenAIModel(modelName, declaredProvider)
+          def providerName = modelMatch.provider
+          def pricing = modelMatch.pricing
           // parseSafeLong: 0 for no value, and 0 with a warning for one that does not parse
           def inputTokens = parseLongOrZero(genAITags.get("gen_ai.usage.input_tokens") as String)
           def outputTokens = parseLongOrZero(genAITags.get("gen_ai.usage.output_tokens") as String)
