@@ -68,6 +68,7 @@ import org.apache.skywalking.oap.server.core.query.type.Pagination;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
 
+@Blocking
 public class LogQLApiHandler {
 
     private final LogQueryService logQueryService;
@@ -85,7 +86,6 @@ public class LogQLApiHandler {
 
     @Get
     @Path("/loki/api/v1/labels")
-    @Blocking
     public HttpResponse labels(
         @Param("start") Long start,
         @Param("end") Long end) throws IOException {
@@ -101,7 +101,6 @@ public class LogQLApiHandler {
 
     @Get
     @Path("/loki/api/v1/label/{label_name}/values")
-    @Blocking
     public HttpResponse labelValues(
         @Param("label_name") String labelName,
         @Param("start") Long start,
@@ -118,7 +117,6 @@ public class LogQLApiHandler {
 
     @Get
     @Path("/loki/api/v1/query_range")
-    @Blocking
     public HttpResponse rangeQuery(
         @Param("start") Long start,
         @Param("end") Long end,

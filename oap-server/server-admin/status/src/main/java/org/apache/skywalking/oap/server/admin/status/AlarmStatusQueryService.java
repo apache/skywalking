@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.server.admin.status;
 
 import com.google.gson.Gson;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.alarm.AlarmModule;
@@ -43,6 +44,12 @@ import org.apache.skywalking.oap.server.library.module.Service;
 
 @Slf4j
 public class AlarmStatusQueryService implements Service {
+    /**
+     * The whole deadline of one request's gRPC calls to the other OAP nodes: the nodes are asked one after
+     * another, so a per-call deadline would multiply by the node count and could outlast the 10-second HTTP
+     * request timeout. A node that does not answer within the remaining time is reported as that node's error.
+     */
+    private static final long SYNC_STATUS_DEADLINE_MS = 3_000L;
     private final ModuleManager moduleManager;
     private final static Gson GSON = new Gson();
     private AlarmRulesWatcher alarmRulesWatcher;
@@ -81,6 +88,7 @@ public class AlarmStatusQueryService implements Service {
     public ClusterAlarmStatus<InstanceAlarmStatus<AlarmRuleList>> getAlarmRules() {
         ClusterAlarmStatus<InstanceAlarmStatus<AlarmRuleList>> result = new ClusterAlarmStatus<>();
         List<RemoteClient> list = getRemoteClientManager().getRemoteClient();
+        final long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SYNC_STATUS_DEADLINE_MS);
         for (RemoteClient remoteClient : list) {
             String rulesInfo = null;
             String errorMsg = null;
@@ -90,7 +98,8 @@ public class AlarmStatusQueryService implements Service {
                 } else {
                     // get from remote oap in the cluster
                     RemoteServiceGrpc.RemoteServiceBlockingStub stub = RemoteServiceGrpc.newBlockingStub(
-                        remoteClient.getChannel());
+                        remoteClient.getChannel()).withDeadlineAfter(
+                        remainingMillis(deadlineNanos), TimeUnit.MILLISECONDS);
                     AlarmRequest alarmRequest = AlarmRequest.newBuilder()
                                                             .setRequestType(AlarmRequest.RequestType.GET_ALARM_RULES)
                                                             .build();
@@ -115,6 +124,7 @@ public class AlarmStatusQueryService implements Service {
     public ClusterAlarmStatus<InstanceAlarmStatus<AlarmRuleDetail>> getAlarmRuleById(String ruleId) {
         ClusterAlarmStatus<InstanceAlarmStatus<AlarmRuleDetail>> result = new ClusterAlarmStatus<>();
         List<RemoteClient> list = getRemoteClientManager().getRemoteClient();
+        final long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SYNC_STATUS_DEADLINE_MS);
         for (RemoteClient remoteClient : list) {
             String ruleDetail = null;
             String errorMsg = null;
@@ -124,7 +134,8 @@ public class AlarmStatusQueryService implements Service {
                 } else {
                     // get from remote oap in the cluster
                     RemoteServiceGrpc.RemoteServiceBlockingStub stub = RemoteServiceGrpc.newBlockingStub(
-                        remoteClient.getChannel());
+                        remoteClient.getChannel()).withDeadlineAfter(
+                        remainingMillis(deadlineNanos), TimeUnit.MILLISECONDS);
                     AlarmRequest alarmRequest = AlarmRequest.newBuilder()
                                                             .setRequestType(
                                                                 AlarmRequest.RequestType.GET_ALARM_RULE_BY_ID)
@@ -152,6 +163,7 @@ public class AlarmStatusQueryService implements Service {
     public ClusterAlarmStatus<InstanceAlarmStatus<AlarmRunningContext>> getAlarmRuleContext(String ruleId, String entityName) {
         ClusterAlarmStatus<InstanceAlarmStatus<AlarmRunningContext>> result = new ClusterAlarmStatus<>();
         List<RemoteClient> list = getRemoteClientManager().getRemoteClient();
+        final long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SYNC_STATUS_DEADLINE_MS);
         for (RemoteClient remoteClient : list) {
             String context = null;
             String errorMsg = null;
@@ -161,7 +173,8 @@ public class AlarmStatusQueryService implements Service {
                 } else {
                     // get from remote oap in the cluster
                     RemoteServiceGrpc.RemoteServiceBlockingStub stub = RemoteServiceGrpc.newBlockingStub(
-                        remoteClient.getChannel());
+                        remoteClient.getChannel()).withDeadlineAfter(
+                        remainingMillis(deadlineNanos), TimeUnit.MILLISECONDS);
                     AlarmRequest alarmRequest = AlarmRequest.newBuilder()
                                                             .setRequestType(
                                                                 AlarmRequest.RequestType.GET_ALARM_RULE_CONTEXT)
@@ -184,5 +197,13 @@ public class AlarmStatusQueryService implements Service {
             result.getOapInstances().add(runningContext);
         }
         return result;
+    }
+
+    /**
+     * @return the time left of the request's deadline, in milliseconds; at least 1, so a spent deadline fails
+     * the call at once instead of waiting
+     */
+    private static long remainingMillis(final long deadlineNanos) {
+        return Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
     }
 }

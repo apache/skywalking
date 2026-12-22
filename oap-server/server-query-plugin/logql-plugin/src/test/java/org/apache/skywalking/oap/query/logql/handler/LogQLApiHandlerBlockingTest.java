@@ -23,11 +23,8 @@ import com.linecorp.armeria.common.AggregatedHttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.server.Server;
 import com.linecorp.armeria.server.annotation.Blocking;
-import com.linecorp.armeria.server.annotation.Get;
 import io.netty.util.concurrent.EventExecutor;
-import java.lang.reflect.Method;
 import java.util.Collections;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.skywalking.oap.server.core.CoreModule;
@@ -42,8 +39,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 class LogQLApiHandlerBlockingTest {
-    private static final List<String> BLOCKING_METHODS = List.of("labels", "labelValues", "rangeQuery");
-
     private final AtomicReference<Thread> handlerThread = new AtomicReference<>();
     private Server server;
 
@@ -56,11 +51,7 @@ class LogQLApiHandlerBlockingTest {
 
     @Test
     void blockingRoutesAreAnnotated() {
-        for (Method method : LogQLApiHandler.class.getDeclaredMethods()) {
-            if (method.isAnnotationPresent(Get.class) && BLOCKING_METHODS.contains(method.getName())) {
-                Assertions.assertTrue(method.isAnnotationPresent(Blocking.class), method.getName());
-            }
-        }
+        Assertions.assertTrue(LogQLApiHandler.class.isAnnotationPresent(Blocking.class));
     }
 
     @Test

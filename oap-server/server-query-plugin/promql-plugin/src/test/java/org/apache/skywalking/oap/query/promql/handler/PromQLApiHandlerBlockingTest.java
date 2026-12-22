@@ -24,12 +24,8 @@ import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.server.Server;
 import com.linecorp.armeria.server.ServerBuilder;
 import com.linecorp.armeria.server.annotation.Blocking;
-import com.linecorp.armeria.server.annotation.Get;
-import com.linecorp.armeria.server.annotation.Post;
 import io.netty.util.concurrent.EventExecutor;
-import java.lang.reflect.Method;
 import java.util.Collections;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.skywalking.oap.query.promql.PromQLConfig;
@@ -44,9 +40,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 class PromQLApiHandlerBlockingTest {
-    private static final List<String> BLOCKING_METHODS = List.of(
-        "metadata", "labels", "labelValues", "series", "query", "query_range");
-
     private final AtomicReference<Thread> handlerThread = new AtomicReference<>();
     private Server server;
 
@@ -59,13 +52,7 @@ class PromQLApiHandlerBlockingTest {
 
     @Test
     void blockingRoutesAreAnnotated() {
-        for (Method method : PromQLApiHandler.class.getDeclaredMethods()) {
-            if (method.isAnnotationPresent(Get.class) || method.isAnnotationPresent(Post.class)) {
-                if (BLOCKING_METHODS.contains(method.getName())) {
-                    Assertions.assertTrue(method.isAnnotationPresent(Blocking.class), method.getName());
-                }
-            }
-        }
+        Assertions.assertTrue(PromQLApiHandler.class.isAnnotationPresent(Blocking.class));
     }
 
     @Test

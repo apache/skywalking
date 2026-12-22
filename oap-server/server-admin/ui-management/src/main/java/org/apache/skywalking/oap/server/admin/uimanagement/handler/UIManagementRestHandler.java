@@ -21,6 +21,7 @@ package org.apache.skywalking.oap.server.admin.uimanagement.handler;
 import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.MediaType;
+import com.linecorp.armeria.server.annotation.Blocking;
 import com.linecorp.armeria.server.annotation.Get;
 import com.linecorp.armeria.server.annotation.Param;
 import com.linecorp.armeria.server.annotation.Post;
@@ -50,6 +51,7 @@ import org.apache.skywalking.oap.server.library.module.ModuleManager;
  * query surface.
  */
 @Slf4j
+@Blocking
 public class UIManagementRestHandler {
 
     private final ModuleManager moduleManager;

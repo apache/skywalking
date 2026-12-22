@@ -24,10 +24,7 @@ import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.server.Server;
 import com.linecorp.armeria.server.annotation.Blocking;
-import com.linecorp.armeria.server.annotation.Get;
 import io.netty.util.concurrent.EventExecutor;
-import java.lang.reflect.Method;
-import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -36,9 +33,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 class TraceQLApiHandlerBlockingTest {
-    private static final List<String> BLOCKING_METHODS = List.of(
-        "queryTraceV1", "queryTrace", "search", "searchTags", "searchTagsV2", "searchTagValuesV1", "searchTagValues");
-
     private final AtomicReference<Thread> handlerThread = new AtomicReference<>();
     private Server server;
 
@@ -51,11 +45,7 @@ class TraceQLApiHandlerBlockingTest {
 
     @Test
     void blockingRoutesAreAnnotated() {
-        for (Method method : TraceQLApiHandler.class.getDeclaredMethods()) {
-            if (method.isAnnotationPresent(Get.class) && BLOCKING_METHODS.contains(method.getName())) {
-                Assertions.assertTrue(method.isAnnotationPresent(Blocking.class), method.getName());
-            }
-        }
+        Assertions.assertTrue(TraceQLApiHandler.class.isAnnotationPresent(Blocking.class));
     }
 
     @Test
