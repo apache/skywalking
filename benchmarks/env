@@ -37,7 +37,7 @@ SW_UI_IMAGE_TAG="latest"
 # BanyanDB
 ##############################################################################
 SW_BANYANDB_IMAGE_REPO="ghcr.io/apache/skywalking-banyandb"
-SW_BANYANDB_IMAGE_TAG="b67d7b17b74d603c82a02fa86c6af09492a718a2"
+SW_BANYANDB_IMAGE_TAG="754b34e0d3835011bf8b2efbbd64d1ae4a0d027f"
 
 ##############################################################################
 # SkyWalking Helm Chart

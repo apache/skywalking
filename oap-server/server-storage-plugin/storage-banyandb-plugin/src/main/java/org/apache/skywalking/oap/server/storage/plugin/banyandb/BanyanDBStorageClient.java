@@ -22,6 +22,7 @@ import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -36,8 +37,10 @@ import org.apache.skywalking.banyandb.property.v1.BanyandbProperty.ApplyRequest.
 import org.apache.skywalking.banyandb.property.v1.BanyandbProperty.DeleteResponse;
 import org.apache.skywalking.banyandb.property.v1.BanyandbProperty.Property;
 import org.apache.skywalking.banyandb.stream.v1.BanyandbStream;
+import org.apache.skywalking.banyandb.trace.v1.BanyandbTrace;
 import org.apache.skywalking.library.banyandb.v1.client.BanyanDBAPIVersion;
 import org.apache.skywalking.library.banyandb.v1.client.BanyanDBClient;
+import org.apache.skywalking.library.banyandb.v1.client.BydbQLStream;
 import org.apache.skywalking.library.banyandb.v1.client.MeasureQueryResponse;
 import org.apache.skywalking.library.banyandb.v1.client.MeasureWrite;
 import org.apache.skywalking.library.banyandb.v1.client.Options;
@@ -48,6 +51,7 @@ import org.apache.skywalking.library.banyandb.v1.client.TopNQueryResponse;
 import org.apache.skywalking.library.banyandb.v1.client.TraceQueryResponse;
 import org.apache.skywalking.library.banyandb.v1.client.TraceWrite;
 import org.apache.skywalking.library.banyandb.v1.client.Value;
+import org.apache.skywalking.library.banyandb.v1.client.grpc.HandleExceptionsWith.SupplierWithIO;
 import org.apache.skywalking.library.banyandb.v1.client.grpc.exception.BanyanDBException;
 import org.apache.skywalking.library.banyandb.v1.client.grpc.exception.InternalException;
 import org.apache.skywalking.library.banyandb.v1.client.grpc.exception.InvalidArgumentException;
@@ -286,6 +290,56 @@ public class BanyanDBStorageClient implements Client, HealthCheckable {
         } catch (BanyanDBException ex) {
             healthChecker.unHealth(ex);
             throw new IOException("fail to query trace", ex);
+        }
+    }
+
+    /**
+     * Stream the traces of a BydbQL statement. Read the stream through {@link #readStream}, which reports the server's
+     * health as the other queries do.
+     *
+     * @param timeout          how long the whole stream may take
+     * @param progressInterval how often the server reports that it is still working
+     * @param bydbql           a BydbQL query whose FROM clause targets a TRACE
+     * @param params           values bound to the {@code ?} placeholders, in order of appearance
+     * @return the stream, which the caller has to close
+     * @throws IOException if the call cannot be started
+     */
+    @SafeVarargs
+    public final BydbQLStream<BanyandbTrace.Trace> streamTrace(Duration timeout, Duration progressInterval, String bydbql,
+                                                               Serializable<BanyandbModel.TagValue>... params) throws IOException {
+        try {
+            return this.client.streamTrace(timeout, progressInterval, bydbql, params);
+        } catch (BanyanDBException ex) {
+            healthChecker.unHealth(ex);
+            throw new IOException("fail to stream trace", ex);
+        }
+    }
+
+    /**
+     * Run one read of a stream.
+     *
+     * @param read the read
+     * @param <T>  the type of what it returns
+     * @return what the read returned
+     * @throws BanyanDBException if the read failed
+     */
+    public <T> T readStream(SupplierWithIO<T, BanyanDBException> read) throws BanyanDBException {
+        try {
+            final T result = read.get();
+            this.healthChecker.health();
+            return result;
+        } catch (BanyanDBException ex) {
+            switch (ex.getStatus()) {
+                // None of these is a sign of a bad server: it refused the query, such as a page past its largest
+                // window, the reader left, or the stream took longer than it may, which a slow reader alone can cause.
+                case INVALID_ARGUMENT:
+                case CANCELLED:
+                case DEADLINE_EXCEEDED:
+                    break;
+                default:
+                    healthChecker.unHealth(ex);
+            }
+            throw ex;
         }
     }
 

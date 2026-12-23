@@ -24,9 +24,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import org.apache.skywalking.banyandb.model.v1.BanyandbModel;
+import org.apache.skywalking.banyandb.trace.v1.BanyandbTrace;
 import org.apache.skywalking.library.banyandb.v1.client.APISince;
 import org.apache.skywalking.library.banyandb.v1.client.AbstractQuery;
 import org.apache.skywalking.library.banyandb.v1.client.BanyanDBAPIVersion;
+import org.apache.skywalking.library.banyandb.v1.client.BydbQLStream;
 import org.apache.skywalking.library.banyandb.v1.client.MeasureQueryResponse;
 import org.apache.skywalking.library.banyandb.v1.client.Span;
 import org.apache.skywalking.library.banyandb.v1.client.StreamQueryResponse;
@@ -39,6 +41,7 @@ import org.apache.skywalking.library.banyandb.v1.client.metadata.Serializable;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.query.input.AttrCondition;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
 import org.apache.skywalking.oap.server.core.query.type.KeyValue;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingSpan;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingTraceContext;
@@ -472,10 +475,7 @@ public abstract class AbstractBanyanDBDAO extends AbstractDAO<BanyanDBStorageCli
                                                       Conditions where,
                                                       List<String> tagProjection,
                                                       boolean excludeSpan) throws IOException {
-        final MetadataRegistry.Schema schema = MetadataRegistry.INSTANCE.findRecordMetadata(traceModelName);
-        if (schema == null) {
-            throw new IllegalArgumentException("schema is not registered");
-        }
+        final String from = buildTraceFrom(isColdStage, traceModelName);
         final DebuggingTraceContext traceContext = DebuggingTraceContext.TRACE_CONTEXT.get();
         DebuggingSpan span = null;
         try {
@@ -483,20 +483,12 @@ public abstract class AbstractBanyanDBDAO extends AbstractDAO<BanyanDBStorageCli
             if (traceContext != null) {
                 span = traceContext.createSpan("Query BanyanDB Trace");
             }
-            final StringBuilder ql = new StringBuilder("SELECT ")
-                .append(tagProjection.isEmpty() ? "()" : String.join(", ", tagProjection))
-                .append(" FROM TRACE ")
-                .append(schema.getMetadata().name())
-                .append(" IN ").append(schema.getMetadata().getGroup());
-            if (isColdStage) {
-                ql.append(" ON ").append(BanyanDBStorageConfig.StageName.cold.name()).append(" STAGES");
-            }
-            ql.append(" TIME BETWEEN ? AND ?");
             where.limitIfAbsent(getClient().getResultWindowMaxSize());
-            ql.append(where.buildQl(debug, excludeSpan && serverParsesExcludeSpan()));
+            final String ql = "SELECT " + (tagProjection.isEmpty() ? "()" : String.join(", ", tagProjection)) + from
+                + where.buildQl(debug, excludeSpan && serverParsesExcludeSpan());
             final List<Serializable<BanyandbModel.TagValue>> params = timeBoundedParams(timestampRange, where.params());
             final TraceQueryResponse response =
-                getClient().queryTrace(ql.toString(), params.toArray(new Serializable[0]));
+                getClient().queryTrace(ql, params.toArray(new Serializable[0]));
             if (span != null) {
                 final StringBuilder msg = new StringBuilder("BydbQL: ").append(ql)
                     .append("\n Params: ").append(bindings(params));
@@ -512,6 +504,41 @@ public abstract class AbstractBanyanDBDAO extends AbstractDAO<BanyanDBStorageCli
                 traceContext.stopSpan(span);
             }
         }
+    }
+
+    /**
+     * {@link #queryTraceDebuggable(boolean, String, TimestampRange, Conditions)} as a stream, for the same statement.
+     * It has no debugging trace. Building the stream sends the call, so ask for the server's API version first.
+     *
+     * @param isColdStage    whether to target the cold lifecycle stage
+     * @param traceModelName the trace model name to resolve the schema
+     * @param timestampRange the time range bound to {@code TIME BETWEEN ? AND ?}
+     * @param where          the fluent condition builder holding the clause tail and its params
+     * @param options        how the stream runs
+     * @return the stream, which the caller has to close
+     * @throws IOException if the query cannot be started
+     */
+    @APISince(BanyanDBAPIVersion.V0_12)
+    protected BydbQLStream<BanyandbTrace.Trace> streamTrace(boolean isColdStage,
+                                                            String traceModelName,
+                                                            TimestampRange timestampRange,
+                                                            Conditions where,
+                                                            QueryStreamOptions options) throws IOException {
+        where.limitIfAbsent(getClient().getResultWindowMaxSize());
+        return getClient().streamTrace(
+            options.getTimeout(), options.getProgressInterval(),
+            "SELECT ()" + buildTraceFrom(isColdStage, traceModelName) + where.buildQl(),
+            timeBoundedParams(timestampRange, where.params()).toArray(new Serializable[0]));
+    }
+
+    private static String buildTraceFrom(boolean isColdStage, String traceModelName) {
+        final MetadataRegistry.Schema schema = MetadataRegistry.INSTANCE.findRecordMetadata(traceModelName);
+        if (schema == null) {
+            throw new IllegalArgumentException("schema is not registered");
+        }
+        return " FROM TRACE " + schema.getMetadata().name() + " IN " + schema.getMetadata().getGroup()
+            + (isColdStage ? " ON " + BanyanDBStorageConfig.StageName.cold.name() + " STAGES" : "")
+            + " TIME BETWEEN ? AND ?";
     }
 
     /**

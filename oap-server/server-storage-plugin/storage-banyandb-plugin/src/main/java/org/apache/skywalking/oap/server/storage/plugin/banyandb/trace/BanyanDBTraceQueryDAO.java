@@ -18,10 +18,13 @@
 
 package org.apache.skywalking.oap.server.storage.plugin.banyandb.trace;
 
+import com.google.protobuf.InvalidProtocolBufferException;
 import javax.annotation.Nullable;
 import org.apache.skywalking.apm.network.language.agent.v3.SegmentObject;
 import org.apache.skywalking.apm.network.language.agent.v3.SpanObject;
 import org.apache.skywalking.apm.network.language.agent.v3.SpanType;
+import org.apache.skywalking.banyandb.trace.v1.BanyandbTrace;
+import org.apache.skywalking.library.banyandb.v1.client.BanyanDBAPIVersion;
 import org.apache.skywalking.library.banyandb.v1.client.TimestampRange;
 import org.apache.skywalking.library.banyandb.v1.client.TraceQueryResponse;
 import org.apache.skywalking.oap.server.core.Const;
@@ -33,11 +36,15 @@ import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.query.PaginationUtils;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
 import org.apache.skywalking.oap.server.core.query.input.TraceQueryCondition;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStream;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamUnsupportedException;
 import org.apache.skywalking.oap.server.core.query.type.QueryOrder;
 import org.apache.skywalking.oap.server.core.query.type.Span;
 import org.apache.skywalking.oap.server.core.query.type.TraceBrief;
 import org.apache.skywalking.oap.server.core.query.type.TraceState;
 import org.apache.skywalking.oap.server.core.query.type.trace.v2.RetrievedTimeRange;
+import org.apache.skywalking.oap.server.core.query.type.trace.v2.StoredTrace;
 import org.apache.skywalking.oap.server.core.query.type.trace.v2.TracesQueryResult;
 import org.apache.skywalking.oap.server.core.storage.query.ITraceQueryV2DAO;
 import org.apache.skywalking.oap.server.core.storage.query.proto.Source;
@@ -127,17 +134,57 @@ public class BanyanDBTraceQueryDAO extends AbstractBanyanDBDAO implements ITrace
         if (resp.getTraces().size() > 1) {
             throw new IOException("More than one trace returned for traceId: " + traceId);
         }
-        List<SpanWrapper> trace = new ArrayList<>();
-        for (var span : resp.getTraces().get(0).getSpansList()) {
-            trace.add(SpanWrapper.parseFrom(span.getSpan()));
-        }
-
-        return trace;
+        return parseSpans(resp.getTraces().get(0));
     }
 
+    @Override
     public TracesQueryResult queryTraces(final TraceQueryCondition condition) throws IOException {
-        Duration duration = condition.getQueryDuration();
-        final boolean isColdStage = duration != null && duration.isColdStage();
+        final TimestampRange timestampRange = getTimestampRange(condition.getQueryDuration());
+        final List<List<SpanWrapper>> traces = new ArrayList<>();
+        final TraceQueryResponse response = queryTraceDebuggable(
+            isColdStage(condition), SegmentRecord.INDEX_NAME, timestampRange, buildConditions(condition));
+        for (final BanyandbTrace.Trace trace : response.getTraces()) {
+            traces.add(parseSpans(trace));
+        }
+        return new TracesQueryResult(traces, retrievedTimeRange(timestampRange));
+    }
+
+    @Override
+    public QueryStream<StoredTrace> streamTraces(final TraceQueryCondition condition,
+                                                 final QueryStreamOptions options) throws IOException {
+        if (!getClient().isServerCompatibleWith(BanyanDBAPIVersion.V0_12)) {
+            throw new QueryStreamUnsupportedException(
+                "a stream of traces needs BanyanDB API version 0.12 or later, use the GraphQL query queryTraces");
+        }
+        final TimestampRange timestampRange = getTimestampRange(condition.getQueryDuration());
+        return new BanyanDBTraceStream(
+            getClient(),
+            streamTrace(isColdStage(condition), SegmentRecord.INDEX_NAME, timestampRange, buildConditions(condition),
+                        options),
+            retrievedTimeRange(timestampRange));
+    }
+
+    private static boolean isColdStage(final TraceQueryCondition condition) {
+        return condition.getQueryDuration() != null && condition.getQueryDuration().isColdStage();
+    }
+
+    private static RetrievedTimeRange retrievedTimeRange(@Nullable final TimestampRange timestampRange) {
+        // A traceId lookup is the only condition allowed without queryDuration (see TraceQueryV2.queryTraces); it was
+        // bound to the largest range, i.e. everything the hot/warm stages retain up to now.
+        return timestampRange == null
+            ? new RetrievedTimeRange(0, System.currentTimeMillis())
+            : new RetrievedTimeRange(timestampRange.getBegin(), timestampRange.getEnd());
+    }
+
+    static List<SpanWrapper> parseSpans(final BanyandbTrace.Trace trace) throws InvalidProtocolBufferException {
+        final List<SpanWrapper> spans = new ArrayList<>(trace.getSpansCount());
+        for (final BanyandbTrace.Span span : trace.getSpansList()) {
+            spans.add(SpanWrapper.parseFrom(span.getSpan()));
+        }
+        return spans;
+    }
+
+    private static Conditions buildConditions(final TraceQueryCondition condition) {
         final Conditions where = Conditions.create();
         if (StringUtil.isNotBlank(condition.getTraceId())) {
             where.eq(SegmentRecord.TRACE_ID, condition.getTraceId());
@@ -194,25 +241,8 @@ public class BanyanDBTraceQueryDAO extends AbstractBanyanDBDAO implements ITrace
                 break;
         }
         PaginationUtils.Page page = PaginationUtils.INSTANCE.exchange(condition.getPaging());
-        where.limit(page.getLimit())
-            .offset(page.getFrom());
-        TimestampRange timestampRange = getTimestampRange(duration);
-        TraceQueryResponse resp = queryTraceDebuggable(
-            isColdStage, SegmentRecord.INDEX_NAME, timestampRange, where);
-        List<List<SpanWrapper>> traces = new ArrayList<>();
-        for (var t : resp.getTraces()) {
-            List<SpanWrapper> trace = new ArrayList<>();
-            for (var span : t.getSpansList()) {
-                trace.add(SpanWrapper.parseFrom(span.getSpan()));
-            }
-            traces.add(trace);
-        }
-        // A traceId lookup is the only condition allowed without queryDuration (see TraceQueryV2.queryTraces); it was
-        // bound to the largest range, i.e. everything the hot/warm stages retain up to now.
-        final RetrievedTimeRange retrievedTimeRange = timestampRange == null
-            ? new RetrievedTimeRange(0, System.currentTimeMillis())
-            : new RetrievedTimeRange(timestampRange.getBegin(), timestampRange.getEnd());
-        return new TracesQueryResult(traces, retrievedTimeRange);
+        return where.limit(page.getLimit())
+                    .offset(page.getFrom());
     }
 
     /**
