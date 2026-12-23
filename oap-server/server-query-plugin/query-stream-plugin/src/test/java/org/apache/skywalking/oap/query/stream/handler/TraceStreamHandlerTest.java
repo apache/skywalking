@@ -144,7 +144,7 @@ class TraceStreamHandlerTest {
         assertEquals("no", response.headers().get("x-accel-buffering"));
         final String[] lines = response.contentUtf8().split("\n", -1);
         assertEquals("{\"header\":{\"source\":\"traces\",\"incremental\":true,\"limit\":10,\"idsMayRepeat\":true,"
-                         + "\"retrievedTimeRange\":{\"startTime\":1,\"endTime\":2}}}", lines[0]);
+                         + "\"retrievedTimeRange\":{\"startTime\":1,\"endTime\":2},\"progressIntervalMs\":1000}}", lines[0]);
         assertEquals("{\"trace\":{\"traceId\":\"t-1\",\"spans\":[{\"traceId\":\"t-1\",\"segmentId\":\"s-1\",\"spanId\":0,"
                          + "\"parentSpanId\":-1,\"refs\":[],\"serviceCode\":null,\"serviceInstanceName\":null,"
                          + "\"startTime\":5,\"endTime\":6,\"endpointName\":\"/\u00fc\\n\",\"type\":null,\"peer\":null,"
@@ -646,7 +646,8 @@ class TraceStreamHandlerTest {
                 throw refusal;
             }
             return QueryStreamHeader.builder().incremental(true).limit(10L).idsMayRepeat(true)
-                                    .retrievedTimeRange(new RetrievedTimeRange(1, 2)).build();
+                                    .retrievedTimeRange(new RetrievedTimeRange(1, 2))
+                                    .progressInterval(Duration.ofSeconds(1)).build();
         }
 
         @Override

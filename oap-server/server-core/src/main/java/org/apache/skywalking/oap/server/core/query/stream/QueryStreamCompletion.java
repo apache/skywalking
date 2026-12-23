@@ -27,7 +27,8 @@ public enum QueryStreamCompletion {
      */
     EXHAUSTED,
     /**
-     * The query returned as many rows as its limit, so the next page may have more.
+     * The query returned as many rows as its limit, and there are more. A storage DAO makes that certain with a
+     * {@link LimitedQueryStream}.
      */
     LIMIT_REACHED
 }

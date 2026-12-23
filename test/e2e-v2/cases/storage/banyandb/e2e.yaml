@@ -64,22 +64,25 @@ verify:
     - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql tv2 ls --tags http.method=POST,http.status_code=201
       expected: ../expected/empty-traces-v2-list.yml
     # The streaming query returns the traces over HTTP/1.1 and HTTP/2: status 200, a header, a line per trace, and a trailer
-    # that counts them. BanyanDB streams them, so the header does not wait for the whole result. Prints the sentinel only when
-    # every check passes.
+    # that counts them. BanyanDB streams them, so the header does not wait for the whole result. A page of one trace has a next
+    # page and reaches its limit, and a page larger than all traces does not. Prints the sentinel only when every check passes.
     - query: |
         today=$(date -u +%Y-%m-%d)
-        body='{"condition":{"queryDuration":{"start":"'$today'","end":"'$today'","step":"DAY"},"traceState":"ALL","queryOrder":"BY_START_TIME","paging":{"pageNum":1,"pageSize":500}}}'
-        fail() { echo "$http: $1"; echo "$lines" | cut -c1-300 | head -5; exit 1; }
+        fail() { echo "$http, page size $size: $1"; echo "$lines" | cut -c1-300 | head -5; exit 1; }
         for http in --http1.1 --http2-prior-knowledge; do
-          lines=$(curl -sN $http -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$body" http://${oap_host}:${oap_12800}/query/stream/traces)
-          # curl adds the status after the last line, which ends with a line break when the answer is a stream
-          [ "$(echo "$lines" | tail -1)" = 200 ] || fail "bad status"
-          lines=$(echo "$lines" | sed '$d')
-          rows=$(echo "$lines" | grep -c '^{"trace":{"traceId":"[^"][^"]*","spans":\[{')
-          [ $rows -lt 500 ] && completion=EXHAUSTED || completion=LIMIT_REACHED
-          echo "$lines" | head -1 | grep -qE '^\{"header":\{"source":"traces","incremental":true,"limit":500,' || fail "bad header"
-          echo "$lines" | grep '^{"trace":' | grep -q '"serviceCode":"e2e-service-provider"' || fail "no trace of the provider"
-          echo "$lines" | tail -1 | grep -qE '^\{"trailer":\{"rows":'$rows',"completion":"'$completion'"\}\}$' || fail "bad trailer for $rows traces"
+          for size in 1 5000; do
+            body='{"condition":{"queryDuration":{"start":"'$today'","end":"'$today'","step":"DAY"},"traceState":"ALL","queryOrder":"BY_START_TIME","paging":{"pageNum":1,"pageSize":'$size'}}}'
+            lines=$(curl -sN $http -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$body" http://${oap_host}:${oap_12800}/query/stream/traces)
+            # curl adds the status after the last line, which ends with a line break when the answer is a stream
+            [ "$(echo "$lines" | tail -1)" = 200 ] || fail "bad status"
+            lines=$(echo "$lines" | sed '$d')
+            rows=$(echo "$lines" | grep -c '^{"trace":{"traceId":"[^"][^"]*","spans":\[{')
+            [ $size = 1 ] && completion=LIMIT_REACHED || completion=EXHAUSTED
+            [ $size != 1 ] || [ $rows = 1 ] || fail "$rows traces"
+            echo "$lines" | head -1 | grep -qE '^\{"header":\{"source":"traces","incremental":true,"limit":'$size',.*"progressIntervalMs":10000\}\}$' || fail "bad header"
+            [ $size = 1 ] || echo "$lines" | grep '^{"trace":' | grep -q '"serviceCode":"e2e-service-provider"' || fail "no trace of the provider"
+            echo "$lines" | tail -1 | grep -qE '^\{"trailer":\{"rows":'$rows',"completion":"'$completion'"\}\}$' || fail "bad trailer for $rows traces"
+          done
         done
         echo trace-stream-ok
       expected: ../expected/trace-stream-ok.yml

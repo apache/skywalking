@@ -57,7 +57,7 @@ so restart OAP after an upgrade from 0.12 or older.
 of the event.
 
 ```
-{"header":{"source":"traces","incremental":true,"limit":1000,"idsMayRepeat":false,"retrievedTimeRange":{"startTime":1798012800000,"endTime":1798013760000}}}
+{"header":{"source":"traces","incremental":true,"limit":1000,"idsMayRepeat":false,"retrievedTimeRange":{"startTime":1798012800000,"endTime":1798013760000},"progressIntervalMs":10000}}
 {"trace":{"traceId":"a1b2","spans":[{"traceId":"a1b2","segmentId":"...","spanId":0,"...":"..."}]}}
 {"progress":{"rows":1}}
 {"trace":{"traceId":"c3d4","spans":[{"traceId":"c3d4","segmentId":"...","spanId":0,"...":"..."}]}}
@@ -66,14 +66,17 @@ of the event.
 
 | Event | Occurs | Members |
 |---|---|---|
-| `header` | once, first | `source`: the name in the route.<br/>`incremental`: whether the storage streams the result, always `true` for traces.<br/>`limit`: the most rows the stream returns.<br/>`idsMayRepeat`: whether a trace may be in more than one row, see below.<br/>`retrievedTimeRange`: the time range that was read, in milliseconds. |
+| `header` | once, first | `source`: the name in the route.<br/>`incremental`: whether the storage streams the result, always `true` for traces.<br/>`limit`: the most rows the stream returns.<br/>`idsMayRepeat`: whether a trace may be in more than one row, see below.<br/>`retrievedTimeRange`: the time range that was read, in milliseconds.<br/>`progressIntervalMs`: how often a `progress` line comes while there are no rows, in milliseconds. |
 | `trace` | once per row | `traceId`, and `spans` with the fields of the GraphQL type `Span`, in the order `queryTraces` returns them. |
-| `progress` | after the header, when there are no rows to send yet | `rows`: the rows sent so far. |
-| `trailer` | once, last, on success only | `rows`: the rows sent.<br/>`completion`: `EXHAUSTED` when every matching row was sent, `LIMIT_REACHED` when the query returned `limit` rows, so the next page may have more. |
+| `progress` | after the header, when no row came for `progressIntervalMs` | `rows`: the rows sent so far. |
+| `trailer` | once, last, on success only | `rows`: the rows sent.<br/>`completion`: `EXHAUSTED` when every matching row was sent, `LIMIT_REACHED` when the query returned `limit` rows and there are more. |
 | `error` | once, last, on failure only | The object described in [Errors](#errors). |
 
 **The result is complete only when the trailer arrived.** A stream that ends with an `error` line, or with neither, returned
 a part of the result.
+
+**`LIMIT_REACHED` guarantees a next page, and `EXHAUSTED` that there is none**, at the time of the query. OAP reads one row
+more than `limit` to know it, and does not send that row. A page that is full and also the last one ends with `EXHAUSTED`.
 
 `idsMayRepeat` is `true` when the traces are read from more than one lifecycle stage of BanyanDB. A trace with segments in
 two stages can then be in two rows, each with different spans, and the second can be on another page. An attached event is
@@ -94,7 +97,7 @@ A failure before the header has its own HTTP status and an `application/problem+
 |---|---|
 | 400 | The body is not valid JSON, has an unknown field or a value that is not valid, or misses a required field. |
 | 429 | OAP already serves `maxConcurrentStreams` streams. |
-| 500 | The storage failed, or refused the query, such as a page past the largest window it reads. |
+| 500 | The storage failed, or refused the query. BanyanDB reads the first 100,000 rows of a query, and the row that OAP reads after the page has to be one of them. |
 | 501 | The storage cannot stream the query, see [which storages stream](#which-storages-stream). |
 | 503 | The query took longer than `timeout`. |
 

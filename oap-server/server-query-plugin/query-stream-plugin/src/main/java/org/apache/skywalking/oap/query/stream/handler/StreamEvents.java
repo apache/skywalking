@@ -41,6 +41,7 @@ final class StreamEvents {
         private final Long limit;
         private final boolean idsMayRepeat;
         private final RetrievedTimeRange retrievedTimeRange;
+        private final Long progressIntervalMs;
 
         Header(final String source, final QueryStreamHeader header) {
             this.source = source;
@@ -48,6 +49,8 @@ final class StreamEvents {
             this.limit = header.getLimit();
             this.idsMayRepeat = header.isIdsMayRepeat();
             this.retrievedTimeRange = header.getRetrievedTimeRange();
+            this.progressIntervalMs =
+                header.getProgressInterval() == null ? null : header.getProgressInterval().toMillis();
         }
     }
 

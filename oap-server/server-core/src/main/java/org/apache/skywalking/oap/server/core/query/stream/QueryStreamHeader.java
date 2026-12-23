@@ -18,6 +18,7 @@
 
 package org.apache.skywalking.oap.server.core.query.stream;
 
+import java.time.Duration;
 import javax.annotation.Nullable;
 import lombok.Builder;
 import lombok.Getter;
@@ -27,7 +28,7 @@ import org.apache.skywalking.oap.server.core.query.type.trace.v2.RetrievedTimeRa
  * What is known about a streamed result before its first row.
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class QueryStreamHeader {
     /**
      * False when the source cannot stream, so its query ran to the end before this header.
@@ -44,4 +45,10 @@ public class QueryStreamHeader {
     private final boolean idsMayRepeat;
     @Nullable
     private final RetrievedTimeRange retrievedTimeRange;
+    /**
+     * How often {@link QueryStream#next()} returns while there are no rows, or null when it waits until there are. It can
+     * be longer than {@link QueryStreamOptions#getProgressInterval()}.
+     */
+    @Nullable
+    private final Duration progressInterval;
 }
