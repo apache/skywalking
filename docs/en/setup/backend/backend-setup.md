@@ -177,6 +177,20 @@ For example, metrics time will be formatted like yyyyMMddHHmm in minute dimensio
 By default, SkyWalking's OAP backend chooses the **OS default timezone**.
 Please follow the Java and OS documents if you want to override the timezone.
 
+#### Does the language of the host affect the OAP?
+No. The OAP always uses English as its default locale, whatever the language of the host or the JVM is, so there is
+nothing to set. Only the UI is localized. The timezone is not affected, it still follows the OS as described above.
+
+Releases before 11.2.0 follow the locale of the host. With some languages, such as Turkish, the OAP may fail to start,
+and with others, such as German or French, query results may have a decimal comma. For these releases, add
+`-Duser.language=en -Duser.country=US` to `JAVA_OPTS`. Set the country too, because English with the country of the host,
+such as Germany, may still use a decimal comma. Keep the memory options, because `JAVA_OPTS` replaces the default ones.
+For example, with the defaults of `bin/oapService.sh`:
+
+```shell
+JAVA_OPTS="-Xms256M -Xmx4096M -Duser.language=en -Duser.country=US"
+```
+
 ## What's Next
 After setting up the backend, explore the [Marketplace](marketplace.md) to discover all available monitoring features, including language agents, service mesh observability, infrastructure monitoring, and more.
 
