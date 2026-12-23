@@ -39,9 +39,10 @@ stay, and remain the right choice for a small page.
 │ UI     │────────────────►│ query-stream module                  │
 │ CLI    │                 │  one route per source                │
 │ script │ NDJSON lines    │   traces ──► TraceQueryService ──────┼─► BanyanDB
-│        │◄────────────────│   logs ────► LogQueryService ────────┼─► BanyanDB, Elasticsearch, JDBC
-└────────┘ HTTP/1.1 or     │   pod-logs ► Kubernetes client ──────┼─► Kubernetes API, log follow
-           HTTP/2          │                                      │
+│        │◄────────────────│   otlp-traces ► OTLP trace query ────┼─► BanyanDB, Elasticsearch, JDBC
+└────────┘ HTTP/1.1 or     │   logs ────► LogQueryService ────────┼─► BanyanDB, Elasticsearch, JDBC
+           HTTP/2          │   pod-logs ► Kubernetes client ──────┼─► Kubernetes API, log follow
+                           │                                      │
                            │  shared: events, flow control,       │
                            │  cancellation, limits, errors        │
                            └──────────────────────────────────────┘
@@ -56,6 +57,7 @@ stay, and remain the right choice for a small page.
 | Route | Condition | Row event | Follow |
 |---|---|---|---|
 | `POST /query/stream/traces` | `TraceQueryCondition` | `trace` | no |
+| `POST /query/stream/otlp-traces` | [a TraceQL expression](#otlp-traces) | `otlpTrace` | no |
 | `POST /query/stream/logs` | `LogQueryCondition` | `log` | no |
 | `POST /query/stream/pod-logs` | `OndemandLogQueryCondition` | `log` | yes |
 
@@ -83,7 +85,8 @@ The body is JSON:
 ```
 
 - `condition` has the fields, names and value formats of the GraphQL input of the same name, and the same required fields.
-  [Pod logs](#on-demand-pod-logs) require two more. A client that already builds the GraphQL variables can send them.
+  [Pod logs](#on-demand-pod-logs) require two more, and [OTLP traces](#otlp-traces), which GraphQL does not have, define their
+  own. A client that already builds the GraphQL variables can send them.
 - `follow` is optional and `false` by default. `true` keeps the stream open for rows that do not exist yet. Only a source
   marked in the table above accepts it.
 - An unknown field is refused with 400 rather than ignored. A misspelled condition would otherwise widen the query without a
@@ -105,7 +108,7 @@ the type of the event:
 | Event | Occurs | Members |
 |---|---|---|
 | `header` | once, first | `source`; `incremental`, see [Sources that cannot stream](#sources-that-cannot-stream); `limit`, the most rows the stream returns, absent when there is no limit; `idsMayRepeat`, see [Rows](#rows); `retrievedTimeRange`, in milliseconds, absent when the source has none |
-| `trace`, `log` | once per row | the row, see [Rows](#rows) |
+| `trace`, `otlpTrace`, `log` | once per row | the row, see [Rows](#rows) |
 | `progress` | after the header, when no line was sent for a while | `rows`, the rows sent so far |
 | `trailer` | once, last, on success only | `rows`, the rows sent; `completion` |
 | `error` | once, last, on failure only | the problem object of [Errors](#errors) |
@@ -130,6 +133,7 @@ row or a new header member does not break it.
 
 - A `trace` row has `traceId` and `spans`, whose elements are the GraphQL `Span` type, sorted as `queryTraces` returns them.
   A trace is never split over two lines.
+- An `otlpTrace` row is one element of `traces` in the answer of the TraceQL search, see [OTLP traces](#otlp-traces).
 - A `log` row is the GraphQL `Log` type. `timestamp` is in milliseconds for both log sources. (The GraphQL
   `ondemandPodLogs` returns seconds.)
 - Rows come in the order the condition asks for, and in time order for Pod logs.
@@ -138,7 +142,8 @@ When a BanyanDB group has more than one lifecycle stage, one trace can have segm
 the pieces of a trace only when they are adjacent in the order of the query, so the stream may return the same `traceId`
 twice, with different spans. `idsMayRepeat` is then `true`. Each row counts toward `limit`, so the second can be on another
 page. An event attached to a span is left out when the storage returns it in another row than the span. OAP does not join
-the rows, because that needs the whole result in memory. `queryTrace` returns such a trace complete.
+the rows, because that needs the whole result in memory. `queryTrace` returns such a trace complete, and the TraceQL trace
+lookup does so for an OTLP trace.
 
 ### Errors
 
@@ -147,7 +152,7 @@ Before the header, a failure has its own HTTP status and an `application/problem
 
 | Status | When |
 |---|---|
-| 400 | The body is not valid JSON, has an unknown field, misses a required one, or asks a source to follow that cannot. |
+| 400 | The body is not valid JSON, has an unknown field, misses a required one, has a TraceQL expression that OAP does not support, or asks a source to follow that cannot. |
 | 404 | Pod logs: the instance has no Pod, or the Pod or the container does not exist. |
 | 429 | OAP already serves as many streams as it is configured to. |
 | 500 | The source failed. |
@@ -200,6 +205,7 @@ needs one implementation, and a route becomes incremental without a change to it
 | Route | Incremental | Not incremental | Not supported, 501 |
 |---|---|---|---|
 | `traces` | BanyanDB with trace `StreamQuery` | BanyanDB without it | Elasticsearch, OpenSearch, JDBC |
+| `otlp-traces` | BanyanDB with trace `StreamQuery` | BanyanDB without it, Elasticsearch, OpenSearch, JDBC | - |
 | `logs` | BanyanDB with stream-model `StreamQuery` | BanyanDB without it, Elasticsearch, OpenSearch, JDBC | - |
 | `pod-logs` | always, from Kubernetes | - | - |
 
@@ -215,12 +221,39 @@ What a client and OAP notice of it:
 Elasticsearch, OpenSearch and JDBC store segments and have no `queryTraces`. A page there can only count segments, so the
 segments of one trace can be on several pages, and a page can have fewer traces than it asks for. The `traces` route does not
 imitate the query with that. It answers 501, as `queryTraces` fails there. `hasQueryTracesV2Support` tells a client beforehand
-for both, and `queryBasicTraces` with `queryTrace` stay the way to read traces from these storages.
+for both, and `queryBasicTraces` with `queryTrace` stay the way to read traces from these storages. `otlp-traces` does not have
+this limit: there, these storages already group the matching spans by trace before they apply the limit.
 
 OAP decides by the API version that BanyanDB reports. The releases 0.11.x and 0.12.0 report 0.11 and do not have `StreamQuery`,
 so OAP runs the ordinary query at once. From 0.12 on OAP calls `StreamQuery`. A server that does not have it, or not for this
 kind of statement, answers `UNIMPLEMENTED` before any output, and OAP runs the ordinary query then. The version alone is not
 enough there: development builds of BanyanDB 0.13 report 0.12 with and without the call.
+
+### OTLP traces
+
+Natively stored OpenTelemetry spans are a model of their own. GraphQL does not have them. OAP searches them with TraceQL, in the
+Tempo API under `/otlp`, and that API does not stream. The route streams the same search:
+
+```json
+{
+  "condition": {
+    "query": "{ resource.service.name = \"frontend\" && duration > 1s }",
+    "queryDuration": {"start": "2026-12-23 0800", "end": "2026-12-23 0815", "step": "MINUTE"},
+    "queryOrder": "BY_START_TIME",
+    "limit": 1000,
+    "spansPerSpanSet": 3
+  }
+}
+```
+
+- `query` is what `q` of `GET /otlp/api/search` accepts, with the same meaning, and `queryDuration` is required. Without `query`
+  every trace of the time range matches.
+- An `otlpTrace` row has `traceID`, `rootServiceName`, `rootTraceName`, `startTimeUnixNano`, `durationMs`, `spanSets` and
+  `serviceStats`, as the search returns them, so a client uses one mapping for both. It is made from the compact copy of each
+  span, not from the whole span, and `GET /otlp/api/v2/traces/{traceId}` stays the way to read a whole trace.
+- An attribute always keeps its own type. The search renders an attribute as text when its type differs between the traces of
+  one answer, because Grafana needs one type per column. A stream cannot know the types of the rows that follow.
+- There is no page number, because TraceQL has none. `LIMIT_REACHED` means that more traces may match.
 
 ### On-demand Pod logs
 
@@ -236,8 +269,8 @@ has today. While it is off, the route does not exist and answers 404. The differ
 
 ### Adding a source
 
-The contract is not tied to these three. Another source, such as browser logs or natively stored OpenTelemetry spans, adds
-a route, a condition and a row event, and gets the rest from the module.
+The contract is not tied to these sources. Another one, such as browser logs or Zipkin spans, adds a route, a condition and a
+row event, and gets the rest from the module.
 
 ### Alternatives considered
 
@@ -246,13 +279,19 @@ a route, a condition and a row event, and gets the rest from the module.
   and a client that uses `fetch` gains nothing from the extra framing.
 - **WebSocket.** Nothing flows from the client after the request, and it needs a protocol of its own for flow control.
 - **gRPC.** Browsers cannot call it without a proxy.
+- **Tempo's streaming protocol for OTLP traces.** TraceQL as a language has no streaming. Tempo streams a search through the gRPC
+  service `StreamingQuerier`, which Grafana uses when the streaming option of the data source is on. It would serve Grafana and
+  not this contract: it is gRPC, and it has no logs. OAP also could not tell its data sources apart, because it serves
+  native, Zipkin and OTLP traces on one port under three paths, and Grafana opens the gRPC connection with the host and port
+  only. It can be added to the TraceQL module later, on the same storage query.
 - **One JSON array.** A strict parser accepts it only when it is complete, and it has no place for an error or a trailer.
 
 ### Out of scope
 
 - Following stored traces or logs. BanyanDB's `StreamQuery` is a finite scan.
 - Resuming a broken stream. A client runs the query again.
-- PromQL, LogQL and TraceQL, whose protocols are defined by other projects.
+- Streaming in the PromQL, LogQL and Tempo APIs, whose protocols are defined by other projects. The streaming option of a Tempo
+  data source in Grafana stays unsupported.
 
 ## Imported Dependencies libs and their licenses.
 
