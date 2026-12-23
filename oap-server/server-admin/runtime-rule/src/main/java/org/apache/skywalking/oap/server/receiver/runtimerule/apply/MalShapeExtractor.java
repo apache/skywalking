@@ -22,6 +22,7 @@ import com.google.common.base.Strings;
 import java.io.StringReader;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import org.apache.commons.lang3.StringUtils;
@@ -160,7 +161,7 @@ public final class MalShapeExtractor {
             final ExpressionMetadata md = DSL.extractMetadata(fullExpression);
             final String dataType = chooseDataType(md);
             final String downSamplingStr =
-                CaseUtils.toCamelCase(md.getDownsampling().toString().toLowerCase(), false, '_');
+                CaseUtils.toCamelCase(md.getDownsampling().toString().toLowerCase(Locale.ROOT), false, '_');
             final String functionName = String.format("%s%s",
                 downSamplingStr, StringUtils.capitalize(dataType));
             return new MalShape(functionName, md.getScopeType());

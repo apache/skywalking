@@ -20,6 +20,7 @@ package org.apache.skywalking.oal.v2.util;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class ClassMethodUtil {
     /**
@@ -55,15 +56,15 @@ public class ClassMethodUtil {
     }
 
     public static String toGetMethod(String attribute) {
-        return "get" + attribute.substring(0, 1).toUpperCase() + attribute.substring(1);
+        return "get" + attribute.substring(0, 1).toUpperCase(Locale.ROOT) + attribute.substring(1);
     }
 
     public static String toSetMethod(String attribute) {
-        return "set" + attribute.substring(0, 1).toUpperCase() + attribute.substring(1);
+        return "set" + attribute.substring(0, 1).toUpperCase(Locale.ROOT) + attribute.substring(1);
     }
 
     public static String toIsMethod(String attribute) {
-        return "is" + attribute.substring(0, 1).toUpperCase() + attribute.substring(1);
+        return "is" + attribute.substring(0, 1).toUpperCase(Locale.ROOT) + attribute.substring(1);
     }
 
     /**

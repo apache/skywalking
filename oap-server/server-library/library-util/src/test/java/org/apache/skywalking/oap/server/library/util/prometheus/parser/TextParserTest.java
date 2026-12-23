@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.LinkedList;
+import java.util.Locale;
 import java.util.Queue;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
@@ -125,6 +126,20 @@ public class TextParserTest {
                 assertThat(mf).isEqualTo(expected);
             }
             assertThat(mfNum).isEqualTo(3);
+        }
+    }
+
+    /**
+     * In a Turkish locale "histogram".toUpperCase() is "H\u0130STOGRAM", which is no {@link MetricType}.
+     */
+    @Test
+    public void parseTextInTurkishLocale() throws IOException {
+        final Locale original = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            parseTextSuccessfully();
+        } finally {
+            Locale.setDefault(original);
         }
     }
 }

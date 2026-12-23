@@ -24,6 +24,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oal.v2.metadata.MetricsHolder;
 import org.apache.skywalking.oal.v2.metadata.SourceColumn;
@@ -568,6 +569,6 @@ public class MetricDefinitionEnricher {
     }
 
     private String firstLetterUpper(String source) {
-        return source.substring(0, 1).toUpperCase() + source.substring(1);
+        return source.substring(0, 1).toUpperCase(Locale.ROOT) + source.substring(1);
     }
 }
