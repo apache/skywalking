@@ -151,6 +151,9 @@
 * Skip AI evaluation results with a missing or null `value` or `reason` so incomplete tasks produce no records or scores.
 * Validate profiling metadata and content chunks in the in-memory pprof and async-profiler observers: reject unknown tasks, empty task IDs and invalid sizes before allocating buffers, reject content without valid metadata, report content larger than declared with the same oversize status and task log as the file-based observers, return `INTERNAL` gRPC errors on unexpected failures, and complete rejected response streams.
 * Fix Virtual GenAI pricing for `gpt-4.1-mini` and shared model names or aliases. Use the declared provider's price for shared matches and leave ambiguous calls unpriced. **Upgrade note:** Model names and aliases in `gen-ai-config.yml` now match exactly by default. Add explicit trailing `*` patterns such as `gpt-4o-20*` to custom configurations that relied on implicit prefixes, or dated models will lose their estimated cost. Prices for retired models have been removed. If you still use one through another host, add its price to your own configuration.
+* Add the estimated prices of the current GenAI models to `gen-ai-config.yml`, such as the GPT-5.5 to GPT-6.3, Claude 5, Gemini 4, DeepSeek V4, GLM-5.4, Qwen4, Kimi K3 and MiniMax-M4 series, and refresh the prices listed in CNY. Map model names that start with `hy3`, `hy4`, `MiniMax` or `ministral` to their providers.
+* Leave Virtual GenAI calls without an estimated cost out of the `gen_ai_provider_*_estimated_cost` and `gen_ai_model_*_estimated_cost` metrics. They counted as zero and lowered the average cost. A provider or model with no priced call now has no cost data instead of zero.
+* Fix two causes of flaky e2e cases: the DSL debugging cases started a session before the runtime rule was committed, and a container hostname such as `3034011685e3` was read as a number.
 
 #### UI
 

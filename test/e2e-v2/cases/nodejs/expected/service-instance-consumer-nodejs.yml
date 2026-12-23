@@ -23,7 +23,7 @@
   - name: OS Name
     value: linux
   - name: hostname
-    value: {{ notEmpty .value }}
+    value: '{{ notEmpty .value }}'
   - name: "Process No."
     value: {{ notEmpty .value }}
   - name: ipv4s

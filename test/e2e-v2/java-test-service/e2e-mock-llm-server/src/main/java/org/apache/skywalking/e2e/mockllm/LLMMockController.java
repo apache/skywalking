@@ -19,12 +19,14 @@
 package org.apache.skywalking.e2e.mockllm;
 
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
 import java.time.Instant;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/llm")
@@ -135,12 +137,15 @@ public class LLMMockController {
     }
 
     @PostMapping(value = "/otlp/v1/chat/completions", produces = "application/json")
-    public Object otlpCompletions() {
+    public Object otlpCompletions(@RequestBody Map<String, Object> request) {
+        // Like OpenAI, answer with the dated version of a model alias.
+        final Object requestModel = request.get("model");
+        final Object model = "gpt-4.1-mini".equals(requestModel) ? "gpt-4.1-mini-2025-04-14" : requestModel;
         return "{" +
                 "    \"id\": \"chatcmpl-DNhDGYUo62qPZjSFntcM7rlLXLCBr\"," +
                 "    \"object\": \"chat.completion\"," +
                 "    \"created\": 1774540026," +
-                "    \"model\": \"gpt-4.1-mini-2025-04-14\"," +
+                "    \"model\": \"" + model + "\"," +
                 "    \"choices\": [" +
                 "        {" +
                 "            \"index\": 0," +

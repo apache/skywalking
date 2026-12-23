@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
 import socketserver
 from http.server import BaseHTTPRequestHandler
 from openai import OpenAI
@@ -21,14 +22,18 @@ client = OpenAI(
     timeout=120.0,
 )
 
+# Each request calls all of these models.
+MODELS = os.environ.get("OPENAI_MODELS", "gpt-4.1-mini").split(",")
+
 class AIRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         try:
-            response = client.chat.completions.create(
-                model="gpt-4.1-mini",
-                messages=[{"role": "user", "content": "Tell me a joke."}]
-            )
+            for model in MODELS:
+                response = client.chat.completions.create(
+                    model=model,
+                    messages=[{"role": "user", "content": "Tell me a joke."}]
+                )
             content = response.choices[0].message.content
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')

@@ -77,16 +77,18 @@ echo "${status_body}" | jq -e '.injectionEnabled == true' >/dev/null \
 log "=== Phase 1: apply runtime-rule LAL seed (shared with lal-statement case) ==="
 admin runtime-rule add --catalog "${RR_CATALOG}" --name "${RR_NAME}" -f "${SEED_LAL}" >/dev/null \
     || fail "addOrUpdate ${RR_CATALOG}/${RR_NAME} failed"
+# The rule row turns ACTIVE before the rule is committed locally, and only the commit makes it debuggable.
+# localState turns RUNNING after the commit.
 deadline=$(( $(date +%s) + 60 ))
 status=""
 while (( $(date +%s) < deadline )); do
     status="$(admin runtime-rule list 2>/dev/null \
         | jq -r --arg c "${RR_CATALOG}" --arg n "${RR_NAME}" \
-            '.rules[] | select(.catalog == $c and .name == $n) | .status' | head -1)"
-    [ "${status}" = "ACTIVE" ] && break
+            '.rules[] | select(.catalog == $c and .name == $n) | .status + "/" + .localState' | head -1)"
+    [ "${status}" = "ACTIVE/RUNNING" ] && break
     sleep 2
 done
-[ "${status}" = "ACTIVE" ] || fail "runtime-rule did not reach ACTIVE within 60s (saw '${status}')"
+[ "${status}" = "ACTIVE/RUNNING" ] || fail "runtime-rule did not reach ACTIVE/RUNNING within 60s (saw '${status}')"
 log "✓ seed applied: ${RR_CATALOG}/${RR_NAME} ACTIVE"
 
 # --- Phase 2: install with granularity=block (default) --------------------------------
