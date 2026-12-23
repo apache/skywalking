@@ -19,6 +19,8 @@
 package org.apache.skywalking.oap.server.core.alarm.provider;
 
 import com.google.common.collect.Lists;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import lombok.Getter;
 import lombok.Setter;
 import org.apache.skywalking.mqe.rt.exception.IllegalExpressionException;
@@ -208,6 +210,98 @@ public class RunningRuleTest {
     @Test
     public void testMultipleMetricsNoAlarm() throws IllegalExpressionException {
         multipleMetricsAlarm("sum((endpoint_percent < 75) * (endpoint_cpm < 99)) >= 3", 0);
+    }
+
+    @Test
+    public void testMetricBesideTrendIsEvaluatedInPeriod() throws IllegalExpressionException {
+        // The period is 5 minutes, the window keeps 5 more for increase(endpoint_cpm, 5).
+        String expression = "sum(endpoint_percent < 75) >= 3 && sum(increase(endpoint_cpm, 5) > 0) >= 1";
+        // 2 of the 3 matched values are older than the period
+        Assertions.assertEquals(0, checkBesideTrend(expression, 7, 5, 1).size());
+        // the oldest minute of the period is included
+        Assertions.assertEquals(1, checkBesideTrend(expression, 4, 2, 1).size());
+    }
+
+    @Test
+    public void testMetricBesideTrendSnapshotCoversPeriod() throws IllegalExpressionException {
+        List<AlarmMessage> alarmMessages = checkBesideTrend(
+            "sum(endpoint_percent < 75) >= 1 && sum(increase(endpoint_cpm, 5) > 0) >= 1", 7, 1);
+        Assertions.assertEquals(1, alarmMessages.size());
+        JsonObject snapshot = alarmMessages.get(0).getMqeMetricsSnapshot();
+        Assertions.assertEquals(5, countSnapshotValues(snapshot, "endpoint_percent"));
+        // the trend is calculated from the values of the whole window
+        Assertions.assertEquals(10, countSnapshotValues(snapshot, "endpoint_cpm"));
+
+        // the same metric in and outside the trend keeps the values of the trend, whichever comes first
+        for (String expression : List.of(
+            "sum(increase(endpoint_cpm, 5) > 0) >= 1 && sum(endpoint_cpm > 100) >= 1",
+            "sum(endpoint_cpm > 100) >= 1 && sum(increase(endpoint_cpm, 5) > 0) >= 1")) {
+            alarmMessages = checkBesideTrend(expression);
+            Assertions.assertEquals(1, alarmMessages.size());
+            Assertions.assertEquals(
+                10, countSnapshotValues(alarmMessages.get(0).getMqeMetricsSnapshot(), "endpoint_cpm"));
+        }
+    }
+
+    @Test
+    public void testNoAlarmWithTrendAfterMetricsStop() throws IllegalExpressionException {
+        RunningRule runningRule = createBesideTrendRule(
+            "sum(endpoint_percent) < 10 || sum(increase(endpoint_cpm, 5) > 1000) >= 1");
+
+        DateTime now = DateTime.now();
+        runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(now.getMillis()), 70));
+        // the window has values for 5 minutes more than the period
+        for (int minutes = 0; minutes <= 10; minutes++) {
+            runningRule.moveTo(now.plusMinutes(minutes).toLocalDateTime());
+            Assertions.assertEquals(0, runningRule.check().size());
+        }
+    }
+
+    @Test
+    public void testLabeledMetricBesideTrendIsEvaluatedInPeriod() throws IllegalExpressionException {
+        String expression =
+            "sum(endpoint_multiple_values{p='99'} > 10) >= 2 && sum(increase(endpoint_cpm, 5) > 0) >= 1";
+        Assertions.assertEquals(0, checkBesideTrend(expression, 7, 1).size());
+        Assertions.assertEquals(1, checkBesideTrend(expression, 4, 1).size());
+    }
+
+    /**
+     * Check a rule whose period is 5 minutes. endpoint_cpm grows from 100 to 200 in the latest 5 minutes,
+     * endpoint_percent is 70 and endpoint_multiple_values{p='99'} is 20 at each of the given minutes.
+     */
+    private List<AlarmMessage> checkBesideTrend(String expression,
+                                                int... minutesAgo) throws IllegalExpressionException {
+        RunningRule runningRule = createBesideTrendRule(expression);
+
+        DateTime now = DateTime.now();
+        runningRule.in(getMetaInAlarm(123, "endpoint_cpm"),
+            getMetrics(TimeBucket.getMinuteTimeBucket(now.getMillis()), 200));
+        runningRule.in(getMetaInAlarm(123, "endpoint_cpm"),
+            getMetrics(TimeBucket.getMinuteTimeBucket(now.minusMinutes(5).getMillis()), 100));
+        for (int minutes : minutesAgo) {
+            long timeBucket = TimeBucket.getMinuteTimeBucket(now.minusMinutes(minutes).getMillis());
+            runningRule.in(getMetaInAlarm(123), getMetrics(timeBucket, 70));
+            runningRule.in(getMetaInAlarm(123, "endpoint_multiple_values"),
+                getLabeledValueMetrics(timeBucket, "{p=99},20"));
+        }
+        return getAlarmFiringMessageList(runningRule.check());
+    }
+
+    private RunningRule createBesideTrendRule(String expression) throws IllegalExpressionException {
+        AlarmRule alarmRule = new AlarmRule(null);
+        alarmRule.setAlarmRuleName("beside_trend_rule");
+        alarmRule.setExpression(expression);
+        alarmRule.setPeriod(5);
+        alarmRule.setMessage("");
+        alarmRule.setTags(new HashMap<>());
+        return new RunningRule(alarmRule, null);
+    }
+
+    private int countSnapshotValues(JsonObject snapshot, String metricName) {
+        return JsonParser.parseString(snapshot.get(metricName).getAsString())
+                         .getAsJsonArray().get(0)
+                         .getAsJsonObject().getAsJsonArray("values")
+                         .size();
     }
 
     private void multipleMetricsAlarm(String expression, int alarmMsgSize) throws IllegalExpressionException {

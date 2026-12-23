@@ -140,7 +140,9 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
             result.setError("Unsupported value type: " + dataType);
             return result;
         }
-        if (!(ctx.parent instanceof MQEParser.TrendOPContext)) {
+        result.setResults(mqeValuesList);
+        boolean isTrend = ctx.parent instanceof MQEParser.TrendOPContext;
+        if (!isTrend) {
             //Trim the redundant data
             result.getResults().forEach(resultValues -> {
                 List<MQEValue> mqeValues = resultValues.getValues();
@@ -149,9 +151,11 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
                 }
             });
         }
-        result.setResults(mqeValuesList);
         result.setType(ExpressionResultType.TIME_SERIES_VALUES);
-        this.mqeMetricsSnapshot.addProperty(snapshotMetricName, GSON.toJson(mqeValuesList));
+        // A metric used both in and outside a trend keeps the values of the trend, they cover the period too.
+        if (isTrend || !this.mqeMetricsSnapshot.has(snapshotMetricName)) {
+            this.mqeMetricsSnapshot.addProperty(snapshotMetricName, GSON.toJson(mqeValuesList));
+        }
         return result;
     }
 
