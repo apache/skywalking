@@ -139,14 +139,17 @@ public class TalConfigFunctions implements TALFunctionProvider {
     // ==================== GenAI ====================
 
     /**
-     * {@code GenAIModelMatcher.getInstance().match(model)}: the provider {@code GenAIContextResolver.resolve} asks
-     * for, and the prices {@code GenAIProviderPrefixMatcher.match} reads, from {@code gen-ai-config.yml}.
+     * Resolve the provider and prices from {@code gen-ai-config.yml}.
      *
      * @param h     the run
      * @param model the model a span names
-     * @return the match for the model's longest prefix
+     * @return the inferred provider and any unambiguous price for the exact match or longest wildcard prefix
      */
     public GenAIModelMatch matchGenAIModel(final TalRuntimeHelper h, final String model) {
-        return new GenAIModelMatch(GenAIModelMatcher.getInstance().match(model));
+        return matchGenAIModel(h, model, null);
+    }
+
+    public GenAIModelMatch matchGenAIModel(final TalRuntimeHelper h, final String model, final String provider) {
+        return new GenAIModelMatch(GenAIModelMatcher.getInstance().match(model, provider));
     }
 }

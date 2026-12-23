@@ -29,8 +29,8 @@ The GenAI operation span should have the following properties:
 
 SkyWalking uses `gen-ai-config.yml` to map model names to providers and configure cost estimation.
 
-When the `gen_ai.provider.name` tag is present in the span, it is used directly. Otherwise, SkyWalking matches the model name
-against `prefix-match` rules to identify the provider. For example, a model name starting with `gpt` is mapped to `openai`.
+SkyWalking uses `gen_ai.provider.name`, then the legacy `gen_ai.system` tag. If neither names a provider, SkyWalking
+matches the model name against `prefix-match` rules. For example, a model name starting with `gpt` is mapped to `openai`.
 
 To configure cost estimation, add `models` with pricing under the provider:
 
@@ -42,9 +42,29 @@ providers:
     - gpt
   models:
     - name: gpt-4o
+      aliases: [gpt-4o-20*]
       input-estimated-cost-per-m: 2.5    # estimated cost per 1,000,000 input tokens
       output-estimated-cost-per-m: 10    # estimated cost per 1,000,000 output tokens
 ```
+
+### How SkyWalking selects a price
+
+Model names and aliases match exactly unless they end in `*`. For example, `gpt-4o` matches only
+`gpt-4o`, and the alias `gpt-4o-20*` also covers `gpt-4o-2024-08-06`. An exact match wins over
+any wildcard. Among wildcards, the longest matching prefix wins.
+
+Prefer exact names. A wildcard can silently assign the wrong price to a future model or a variant
+with a different price. Keep the prefix as narrow as possible. For example, `gpt-5.4-20*` covers
+dated versions while `gpt-5.4-*` also covers `gpt-5.4-mini`.
+
+SkyWalking selects the price only from providers that configured the best match.
+
+- With one provider, SkyWalking uses its price even if the span names another provider or none.
+- With several providers, set `gen_ai.provider.name` to one of them to select its price.
+  SkyWalking uses `gen_ai.system` only if the provider tag is missing or blank.
+  A provider inferred from `prefix-match` cannot resolve a shared price.
+- If no model matches, or a shared price remains ambiguous, the call counts as zero in the average
+  estimated cost for both the provider and the model. SkyWalking still counts calls, latency and token usage.
 
 ## Metrics
 

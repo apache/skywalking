@@ -25,6 +25,7 @@ import org.apache.skywalking.apm.network.common.v3.KeyStringValuePair;
 import org.apache.skywalking.apm.network.language.agent.v3.RefType;
 import org.apache.skywalking.apm.network.language.agent.v3.SegmentObject;
 import org.apache.skywalking.apm.network.language.agent.v3.SegmentReference;
+import org.apache.skywalking.apm.network.language.agent.v3.SpanLayer;
 import org.apache.skywalking.apm.network.language.agent.v3.SpanObject;
 import org.apache.skywalking.apm.network.language.agent.v3.SpanType;
 import org.apache.skywalking.oap.server.core.CoreModule;
@@ -36,9 +37,12 @@ import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.config.group.EndpointNameGrouping;
 import org.apache.skywalking.oap.server.core.dsl.DslSourceRef;
 import org.apache.skywalking.oap.server.core.source.DefaultScopeDefine;
+import org.apache.skywalking.oap.server.core.source.GenAIModelAccess;
+import org.apache.skywalking.oap.server.core.source.GenAIProviderAccess;
 import org.apache.skywalking.oap.server.core.source.ISource;
 import org.apache.skywalking.oap.server.core.source.NetworkAddressAliasSetup;
 import org.apache.skywalking.oap.server.core.source.Segment;
+import org.apache.skywalking.oap.server.core.source.ServiceInstance;
 import org.apache.skywalking.oap.server.core.source.ServiceMeta;
 import org.apache.skywalking.oap.server.core.source.SourceReceiver;
 import org.apache.skywalking.oap.server.core.source.TALFunctionProvider;
@@ -47,6 +51,7 @@ import org.apache.skywalking.oap.server.library.module.ModuleManager;
 import org.apache.skywalking.oap.server.library.module.ModuleProviderHolder;
 import org.apache.skywalking.oap.server.library.module.ModuleServiceHolder;
 import org.apache.skywalking.oap.server.testing.dsl.DslClassOutput;
+import org.apache.skywalking.oap.trace.analyzer.v2.ShippedRules;
 import org.apache.skywalking.oap.trace.analyzer.v2.compiler.TALClassGenerator;
 import org.apache.skywalking.oap.trace.analyzer.v2.compiler.TALFunctionRegistry;
 import org.apache.skywalking.oap.trace.analyzer.v2.dsl.spec.FilterSpec;
@@ -572,6 +577,34 @@ class TALNativeConstructsTest {
             assertTrue(e.getMessage().contains(rule.getValue()) && e.getMessage().contains("inputType otlp"),
                 e.getMessage());
         }
+    }
+
+    @Test
+    void nativeGenAIPricingRespectsTheDeclaredProvider() throws Exception {
+        for (final Class<?> source : List.of(ServiceInstance.class, GenAIProviderAccess.class, GenAIModelAccess.class)) {
+            if (DefaultScopeDefine.classOf(source.getSimpleName()) == null) {
+                new DefaultScopeDefine.Listener().notify(source);
+            }
+        }
+        final TalExpression rule = compile(ShippedRules.configs("native-virtual-genai").getRules().get(0).getDsl());
+        final SpanObject span = span(0, "chat").toBuilder().setSpanType(SpanType.Exit).setSpanLayer(SpanLayer.GenAI)
+            .addTags(KeyStringValuePair.newBuilder().setKey("gen_ai.provider.name").setValue("A"))
+            .addTags(KeyStringValuePair.newBuilder().setKey("gen_ai.response.model").setValue("shared-model"))
+            .addTags(KeyStringValuePair.newBuilder().setKey("gen_ai.usage.input_tokens").setValue("1000")).build();
+        segment(span);
+        final ExecutionContext ctx = run(span, new Object[0]);
+        rule.execute(filterSpec, ctx);
+        final QueuedBuild build = ctx.getQueuedBuilds().get(0);
+        rule.executeBuild(build.getIndex(), filterSpec, run(span, new Object[0]), build.getCaptured());
+
+        final GenAIProviderAccess provider = sent.stream().filter(GenAIProviderAccess.class::isInstance)
+            .map(GenAIProviderAccess.class::cast).findFirst().orElseThrow();
+        final GenAIModelAccess model = sent.stream().filter(GenAIModelAccess.class::isInstance)
+            .map(GenAIModelAccess.class::cast).findFirst().orElseThrow();
+        assertEquals("A", provider.getName());
+        assertEquals("A", model.getServiceName());
+        assertEquals(1000, provider.getTotalEstimatedCost());
+        assertEquals(1000, model.getTotalEstimatedCost());
     }
 
     // ==================== Harness ====================

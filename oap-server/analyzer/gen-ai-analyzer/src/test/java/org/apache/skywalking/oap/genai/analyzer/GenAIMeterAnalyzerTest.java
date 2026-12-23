@@ -434,6 +434,52 @@ public class GenAIMeterAnalyzerTest {
         assertNull(analyzer.extractMetricsFromZipkinSpan(failedCall));
     }
 
+    @Test
+    void zipkinPricingRespectsTheDeclaredProvider() {
+        final JsonObject tags = new JsonObject();
+        tags.addProperty(GenAISemanticAttributes.OPERATION_NAME, "chat");
+        tags.addProperty(GenAISemanticAttributes.RESPONSE_MODEL, "shared-model");
+        tags.addProperty(GenAISemanticAttributes.USAGE_INPUT_TOKENS, "1000");
+        tags.addProperty(GenAISemanticAttributes.SYSTEM_NAME, "B");
+        tags.addProperty(GenAISemanticAttributes.PROVIDER_NAME, "A");
+        final ZipkinSpan span = new ZipkinSpan();
+        span.setTimestamp(1_000_000_000L);
+        span.setDuration(5_000_000L);
+        span.setTags(tags);
+
+        assertEquals(1000, analyzer.extractMetricsFromZipkinSpan(span).getTotalEstimatedCost());
+        tags.addProperty(GenAISemanticAttributes.PROVIDER_NAME, "B");
+        assertEquals(8000, analyzer.extractMetricsFromZipkinSpan(span).getTotalEstimatedCost());
+    }
+
+    @Test
+    void otlpUsesTheLegacySystemForASharedVersionedAlias() {
+        final Map<String, String> attributes = Map.of(
+            GenAISemanticAttributes.SYSTEM_NAME, "A",
+            GenAISemanticAttributes.REQUEST_MODEL, "shared-alias-2026",
+            GenAISemanticAttributes.USAGE_INPUT_TOKENS, "1000"
+        );
+        final GenAIMetrics metrics = analyzer.extractMetricsFromOTLPSpan(otlpSpan(attributes, "STATUS_CODE_ERROR"));
+        assertEquals("A", metrics.getProviderName());
+        assertEquals(1000, metrics.getTotalEstimatedCost());
+    }
+
+    @Test
+    void inferredProviderDoesNotDisambiguateSharedPrices() {
+        final Map<String, String> attributes = new HashMap<>();
+        attributes.put(GenAISemanticAttributes.RESPONSE_MODEL, "shared-model");
+        attributes.put(GenAISemanticAttributes.USAGE_INPUT_TOKENS, "1000");
+        final GenAIMetrics inferred = analyzer.extractMetricsFromOTLPSpan(otlpSpan(attributes, "STATUS_CODE_OK"));
+        assertEquals("A", inferred.getProviderName());
+        assertEquals(1000, inferred.getInputTokens());
+        assertEquals(0, inferred.getTotalEstimatedCost());
+
+        attributes.put(GenAISemanticAttributes.PROVIDER_NAME, "A");
+        attributes.put(GenAISemanticAttributes.RESPONSE_MODEL, "shared-model-pro-2026");
+        final GenAIMetrics longer = analyzer.extractMetricsFromOTLPSpan(otlpSpan(attributes, "STATUS_CODE_OK"));
+        assertEquals(12000, longer.getTotalEstimatedCost());
+    }
+
     private static Map<String, String> chatAttributes() {
         final Map<String, String> attributes = new HashMap<>();
         attributes.put(GenAISemanticAttributes.OPERATION_NAME, "chat");

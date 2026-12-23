@@ -38,7 +38,11 @@ public class GenAIProviderPrefixMatcher {
     }
 
     public MatchResult match(String modelName) {
-        GenAIModelMatcher.MatchResult result = GenAIModelMatcher.getInstance().match(modelName);
+        return match(modelName, null);
+    }
+
+    public MatchResult match(final String modelName, final String declaredProvider) {
+        final GenAIModelMatcher.MatchResult result = GenAIModelMatcher.getInstance().match(modelName, declaredProvider);
         GenAIConfig.Model modelConfig = toModuleModel(result.getModelConfig());
         return new MatchResult(result.getProvider(), modelConfig);
     }

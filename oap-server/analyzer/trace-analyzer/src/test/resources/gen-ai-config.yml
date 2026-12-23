@@ -22,3 +22,13 @@ providers:
       - name: gpt-4.1-mini
         input-estimated-cost-per-m: 0.4
         output-estimated-cost-per-m: 1.6
+
+  - provider: A
+    models:
+      - name: shared-model
+        input-estimated-cost-per-m: 1
+  - provider: B
+    prefix-match: [shared]
+    models:
+      - name: shared-model
+        input-estimated-cost-per-m: 8

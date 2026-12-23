@@ -293,7 +293,8 @@ its page lists, and a module can add more, see [Extension points](#extension-poi
 | `formatInstanceName(name)` | the instance name after the length limit; a truncation logs |
 | `formatEndpointName(service, endpoint)` | the endpoint unchanged when either argument is empty; otherwise the name after the length limit and the [endpoint grouping](../setup/backend/endpoint-grouping-rules.md), which keeps per-service state |
 | `buildServiceId(name, normal)` | the service id, as `IDManager.ServiceID.buildId` builds it |
-| `matchGenAIModel(model)` | the match for the model's longest prefix in `gen-ai-config.yml`: `provider`, `unknown` when none or when the model is empty, and `pricing`, the matched model's `inputEstimatedCostPerM` and `outputEstimatedCostPerM`, `null` when no model matches |
+| `matchGenAIModel(model)` | `provider` comes from the longest `prefix-match` in `gen-ai-config.yml`, or `unknown`. For `pricing`, an exact model name or alias wins, then the longest prefix marked with a trailing `*`. Returns `null` pricing if no entry matches or several providers share the best match. |
+| `matchGenAIModel(model, provider)` | returns the supplied provider and selects its price among providers sharing the best match. A sole price applies to any provider. An unresolved match has `null` pricing. A blank provider gives the one-argument result. See [how SkyWalking selects a price](../setup/service-agent/virtual-genai.md#how-skywalking-selects-a-price). |
 | `evaluationActive()`, `evaluationSampleRate()` | contributed by `ai-evaluation`, in a file that lists it under `requiredModules`: whether the module evaluates, false when its judge configuration is incomplete, and its `sampleRate`, the traces sampled out of 1,000,000 |
 | `buildInstanceId(serviceId, name)` | the instance id, as `IDManager.ServiceInstanceID.buildId` builds it |
 | `buildEndpointId(serviceId, name)` | the endpoint id, as `IDManager.EndpointID.buildId` builds it |
