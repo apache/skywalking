@@ -63,3 +63,14 @@ cases:
     expected: expected/metrics-has-value.yml
   - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=gen_ai_model_avg_estimated_cost --service-id=b3BlbmFp.0 --instance-name=gpt-4.1-mini-2025-04-14
     expected: expected/metrics-has-value.yml
+
+  # The provider also gets calls to a model without a price. They must not lower the average: every priced call
+  # costs 12 * 0.4 + 22 * 1.6 = 40.
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=gen_ai_model_call_cpm --service-id=b3BlbmFp.0 --instance-name=e2e-unpriced-model
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression="min(gen_ai_provider_avg_estimated_cost)" --service-id=b3BlbmFp.0
+    expected: expected/avg-estimated-cost.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression="is_present(gen_ai_model_total_estimated_cost)" --service-id=b3BlbmFp.0 --instance-name=e2e-unpriced-model
+    expected: expected/metrics-not-present.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression="is_present(gen_ai_model_avg_estimated_cost)" --service-id=b3BlbmFp.0 --instance-name=e2e-unpriced-model
+    expected: expected/metrics-not-present.yml

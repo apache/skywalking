@@ -68,6 +68,7 @@ SkyWalking selects the price only from providers that configured the best match.
 
 The estimated cost metrics cover only the calls with a cost above zero. A call without a price or without tokens does not
 lower the average, and a provider or model with no such call has no cost data.
+Costs are rounded to a millionth of the currency unit, so the cost of a call with only a few tokens can round to zero.
 
 ## Metrics
 
