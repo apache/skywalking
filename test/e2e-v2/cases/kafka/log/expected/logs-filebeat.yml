@@ -38,7 +38,7 @@ logs:
   - key: logfile
     value: /tmp/skywalking-logs/logback/e2e-service-provider.log
   - key: hostname
-    value: {{ notEmpty .value }}
+    value: '{{ notEmpty .value }}'
   - key: agent
     value: filebeat
   - key: agentVersion
@@ -46,7 +46,7 @@ logs:
   - key: agentId
     value: {{ notEmpty .value }}
   - key: agentName
-    value: {{ notEmpty .value }}
+    value: '{{ notEmpty .value }}'
   {{- end }}
 - servicename: e2e-service-provider
   serviceid: {{ b64enc "e2e-service-provider" }}.1
@@ -69,7 +69,7 @@ logs:
   - key: logfile
     value: /tmp/skywalking-logs/log4j2/e2e-service-provider.log
   - key: hostname
-    value: {{ notEmpty .value }}
+    value: '{{ notEmpty .value }}'
   - key: agent
     value: filebeat
   - key: agentVersion
@@ -77,6 +77,6 @@ logs:
   - key: agentId
     value: {{ notEmpty .value }}
   - key: agentName
-    value: {{ notEmpty .value }}
+    value: '{{ notEmpty .value }}'
   {{- end }}
 {{- end }}

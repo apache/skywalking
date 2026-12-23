@@ -60,6 +60,8 @@ services:
     environment:
       OPENAI_BASE_URL: http://mock-llm-server:9090/llm/otlp/v1
       OPENAI_API_KEY: xxxxxxxxxxxxxxxxxxxxxxxx
+      # gen-ai-config.yml has no price for the second model.
+      OPENAI_MODELS: gpt-4.1-mini,e2e-unpriced-model
       OTEL_TRACES_EXPORTER: otlp
       OTEL_EXPORTER_OTLP_ENDPOINT: http://oap:11800
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc

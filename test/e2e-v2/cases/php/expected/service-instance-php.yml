@@ -25,7 +25,7 @@
   - name: OS Name
     value: {{ notEmpty .value }}
   - name: hostname
-    value: {{ notEmpty .value }}
+    value: '{{ notEmpty .value }}'
   - name: ipv4s
     value: {{ notEmpty .value }}
   {{- end}}

@@ -18,12 +18,16 @@
 
 package org.apache.skywalking.oap.server.starter.config;
 
+import java.io.IOException;
 import org.apache.skywalking.oap.server.library.util.genai.GenAIModelMatcher;
 import org.apache.skywalking.oap.server.library.util.genai.GenAIPricingConfig;
+import org.apache.skywalking.oap.server.library.util.genai.GenAIPricingConfigLoader;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GenAIPricingTest {
     @Test
@@ -50,5 +54,24 @@ class GenAIPricingTest {
         assertNull(result.getModelConfig());
         assertNull(matcher.match("gpt-5").getModelConfig());
         assertNull(matcher.match("gpt-5-2025-08-07").getModelConfig());
+    }
+
+    @Test
+    void everyBundledModelIsPricedAndBelongsToItsProvider() throws IOException {
+        final GenAIModelMatcher matcher = GenAIModelMatcher.getInstance();
+        for (final GenAIPricingConfig.Provider provider : GenAIPricingConfigLoader.load().getProviders()) {
+            if ("ollama".equals(provider.getProvider())) {
+                // A template for self-hosted models, which have no public price
+                continue;
+            }
+            assertFalse(provider.getModels().isEmpty(), provider.getProvider());
+            for (final GenAIPricingConfig.Model model : provider.getModels()) {
+                final GenAIModelMatcher.MatchResult result = matcher.match(model.getName());
+                assertEquals(provider.getProvider(), result.getProvider(), model.getName());
+                assertEquals(model.getName(), result.getModelConfig().getName());
+                assertTrue(model.getInputEstimatedCostPerM() > 0, model.getName());
+                assertTrue(model.getOutputEstimatedCostPerM() > 0, model.getName());
+            }
+        }
     }
 }
