@@ -226,7 +226,7 @@ Before the header, a failure has its own HTTP status and an `application/problem
 | Status | When |
 |---|---|
 | 400 | The body is not valid JSON, has an unknown field, misses a required one, has a TraceQL expression that OAP does not support, or asks a source to follow that cannot. |
-| 404 | Pod logs: the instance has no Pod, or the Pod or the container does not exist. |
+| 404 | Pod logs: the instance has no Pod, or the Pod or the container does not exist or has not started yet. |
 | 429 | OAP already serves as many streams as it is configured to. |
 | 500 | The source failed, or refused the query, such as a page past the largest window of the storage. |
 | 501 | The storage does not have the query of the route, see [Sources that cannot stream](#sources-that-cannot-stream). |
@@ -245,7 +245,7 @@ by line as the lines arrive, and does not wait for the end of the body. There is
 A proxy between the client and OAP must not buffer the response. OAP sends `X-Accel-Buffering: no`, which turns off the buffer
 of nginx, and `Cache-Control: no-store`. The proxy's read timeout must be longer than the `timeout` of the
 stream, because nothing is sent before the header, nor while OAP waits for a source that cannot stream. For a stream that
-follows, it must be longer than the progress interval.
+follows, it must be longer than the wait for the header, and than the progress interval.
 
 ### Flow control and cancellation
 
@@ -339,11 +339,15 @@ The route keeps the rules of the GraphQL `ondemandPodLogs`: it is off unless `SW
 the Pod through the instance's `namespace` and `pod` properties, and needs no permission beyond the `get` on `pods/log` it
 has today. While it is off, the route does not exist and answers 404. The differences come from streaming:
 
-- Lines are filtered and sent one at a time. There is no 10,000-line cap and no copy of the log in memory.
+- Lines are filtered and sent one at a time. There is no 10,000-line cap and no copy of the log in memory. A very long line
+  is cut into rows of about 1 MiB.
 - `serviceInstanceId`, and `duration` with its `start`, `end` and `step`, are required. The GraphQL type has them optional,
   but its resolver fails without them.
 - With `follow`, the stream starts at `duration.start` and stays open past `duration.end`. Without it, it ends there.
 - The Kubernetes API sends nothing while a container is quiet, so OAP times the `progress` lines itself.
+- The logs are read over HTTP/1.1, with a connection for each stream. The Kubernetes client that the rest of OAP shares sends
+  its requests over one HTTP/2 connection. A few clients that do not read would use up its flow control window, and every
+  other request of OAP to Kubernetes would wait for them.
 
 ### Adding a source
 
