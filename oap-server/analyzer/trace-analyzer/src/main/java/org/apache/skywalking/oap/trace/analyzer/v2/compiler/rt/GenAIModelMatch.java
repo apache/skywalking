@@ -24,8 +24,7 @@ import org.apache.skywalking.oap.server.library.util.genai.GenAIModelMatcher;
 import org.apache.skywalking.oap.server.library.util.genai.GenAIPricingConfig;
 
 /**
- * What {@code matchGenAIModel(model)} answers: the provider {@code gen-ai-config.yml} names for the model's longest
- * matching prefix, {@code unknown} when none, and the matched model's prices, null when no model matches.
+ * The declared or inferred provider and the matched prices returned by {@code matchGenAIModel}.
  */
 @Getter
 public class GenAIModelMatch implements ToJson {

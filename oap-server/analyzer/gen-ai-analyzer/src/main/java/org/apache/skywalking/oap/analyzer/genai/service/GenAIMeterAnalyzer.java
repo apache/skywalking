@@ -91,20 +91,17 @@ public class GenAIMeterAnalyzer implements IGenAIMeterAnalyzerService {
                         (v1, v2) -> v1
                 ));
 
-        final GenAIContextResolver.Result resolvedContext = GenAIContextResolver.resolve(tags);
-        String modelName = resolvedContext.getModelName();
-
+        final String modelName = tags.get(GenAISemanticAttributes.RESPONSE_MODEL);
         if (StringUtil.isBlank(modelName)) {
             if (log.isDebugEnabled()) {
                 log.debug("Model name is missing in span [{}], skipping GenAI analysis", span.getOperationName());
             }
             return null;
         }
-        String provider = resolvedContext.getProviderName();
-
-        GenAIProviderPrefixMatcher.MatchResult matchResult = matcher.match(modelName);
-
-        GenAIConfig.Model modelConfig = matchResult.getModelConfig();
+        final GenAIProviderPrefixMatcher.MatchResult matchResult =
+            matcher.match(modelName, GenAIContextResolver.declaredProvider(tags));
+        final String provider = matchResult.getProvider();
+        final GenAIConfig.Model modelConfig = matchResult.getModelConfig();
 
         long inputTokens = parseSafeLong(tags.get(GenAISemanticAttributes.USAGE_INPUT_TOKENS));
         long outputTokens = parseSafeLong(tags.get(GenAISemanticAttributes.USAGE_OUTPUT_TOKENS));
@@ -178,25 +175,18 @@ public class GenAIMeterAnalyzer implements IGenAIMeterAnalyzerService {
         }
 
         // A call that failed before the provider answered has no response model; the requested one still names it.
-        String calledModel = attributes.get(GenAISemanticAttributes.RESPONSE_MODEL);
-        if (StringUtil.isBlank(calledModel)) {
-            calledModel = attributes.get(GenAISemanticAttributes.REQUEST_MODEL);
+        String modelName = attributes.get(GenAISemanticAttributes.RESPONSE_MODEL);
+        if (StringUtil.isBlank(modelName)) {
+            modelName = attributes.get(GenAISemanticAttributes.REQUEST_MODEL);
         }
-        if (StringUtil.isBlank(calledModel)) {
+        if (StringUtil.isBlank(modelName)) {
             return null;
         }
 
-        final Map<String, String> contextTags = new HashMap<>();
-        contextTags.put(GenAISemanticAttributes.RESPONSE_MODEL, calledModel);
-        putAttribute(contextTags, attributes, GenAISemanticAttributes.PROVIDER_NAME);
-        putAttribute(contextTags, attributes, GenAISemanticAttributes.SYSTEM_NAME);
-        final GenAIContextResolver.Result resolvedContext = GenAIContextResolver.resolve(contextTags);
-        String modelName = resolvedContext.getModelName();
-        String provider = resolvedContext.getProviderName();
-
-        GenAIProviderPrefixMatcher.MatchResult matchResult = matcher.match(modelName);
-
-        GenAIConfig.Model modelConfig = matchResult.getModelConfig();
+        final GenAIProviderPrefixMatcher.MatchResult matchResult =
+            matcher.match(modelName, GenAIContextResolver.declaredProvider(attributes));
+        final String provider = matchResult.getProvider();
+        final GenAIConfig.Model modelConfig = matchResult.getModelConfig();
 
         long inputTokens = parseSafeLong(attributes.get(GenAISemanticAttributes.USAGE_INPUT_TOKENS));
         long outputTokens = parseSafeLong(attributes.get(GenAISemanticAttributes.USAGE_OUTPUT_TOKENS));
@@ -231,15 +221,6 @@ public class GenAIMeterAnalyzer implements IGenAIMeterAnalyzerService {
         }
         // SkyWalking Java Agent 9.7 and 9.8
         return parseSafeInt(tags.get(GenAISemanticAttributes.SERVER_TIME_TO_FIRST_TOKEN));
-    }
-
-    private static void putAttribute(final Map<String, String> target,
-                                     final Map<String, String> source,
-                                     final String key) {
-        final String value = source.get(key);
-        if (StringUtil.isNotBlank(value)) {
-            target.put(key, value);
-        }
     }
 
     @Override

@@ -66,21 +66,13 @@ public final class GenAIContextResolver {
     static Result resolve(final Map<String, String> attributes,
                           final GenAIModelMatcher modelMatcher) {
         final String modelName = attributes.get(GenAISemanticAttributes.RESPONSE_MODEL);
-        final String declaredProvider = attributes.get(GenAISemanticAttributes.PROVIDER_NAME);
-        final String legacySystem = attributes.get(GenAISemanticAttributes.SYSTEM_NAME);
-        final GenAIModelMatcher.MatchResult modelMatch = modelMatcher.match(modelName);
+        final GenAIModelMatcher.MatchResult match = modelMatcher.match(modelName, declaredProvider(attributes));
+        return new Result(match.getProvider(), modelName);
+    }
 
-        final String providerName;
-        if (StringUtil.isNotBlank(declaredProvider)) {
-            providerName = declaredProvider;
-        } else if (StringUtil.isNotBlank(legacySystem)) {
-            providerName = legacySystem;
-        } else if (modelMatch.hasMatchedProvider()) {
-            providerName = modelMatch.getProvider();
-        } else {
-            providerName = modelMatch.getProvider();
-        }
-        return new Result(providerName, modelName);
+    public static String declaredProvider(final Map<String, String> attributes) {
+        final String provider = attributes.get(GenAISemanticAttributes.PROVIDER_NAME);
+        return StringUtil.isNotBlank(provider) ? provider : attributes.get(GenAISemanticAttributes.SYSTEM_NAME);
     }
 
     @Data

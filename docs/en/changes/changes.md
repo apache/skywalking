@@ -150,6 +150,7 @@
 * Preserve the state of truncated workspace changes and tool executions in AI agent conversations, and report `too_large` when a step reads a whole message with a part too large to land.
 * Skip AI evaluation results with a missing or null `value` or `reason` so incomplete tasks produce no records or scores.
 * Validate profiling metadata and content chunks in the in-memory pprof and async-profiler observers: reject unknown tasks, empty task IDs and invalid sizes before allocating buffers, reject content without valid metadata, report content larger than declared with the same oversize status and task log as the file-based observers, return `INTERNAL` gRPC errors on unexpected failures, and complete rejected response streams.
+* Fix Virtual GenAI pricing for `gpt-4.1-mini` and shared model names or aliases. Use the declared provider's price for shared matches and leave ambiguous calls unpriced. **Upgrade note:** Model names and aliases in `gen-ai-config.yml` now match exactly by default. Add explicit trailing `*` patterns such as `gpt-4o-20*` to custom configurations that relied on implicit prefixes, or dated models will lose their estimated cost. Prices for retired models have been removed. If you still use one through another host, add its price to your own configuration.
 
 #### UI
 
