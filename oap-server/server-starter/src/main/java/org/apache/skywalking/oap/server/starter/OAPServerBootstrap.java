@@ -18,6 +18,7 @@
 
 package org.apache.skywalking.oap.server.starter;
 
+import java.util.Locale;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.RunningMode;
@@ -36,6 +37,10 @@ import static org.apache.skywalking.oap.server.library.module.TerminalFriendlyTa
 @Slf4j
 public class OAPServerBootstrap {
     public static void start() {
+        // Only the UI is localized. Nothing in the OAP should depend on the language of the host, such as the case of
+        // a name (Turkish has a dotted and a dotless i) or the decimal separator of a query result.
+        Locale.setDefault(Locale.ENGLISH);
+
         ModuleManager manager = new ModuleManager("Apache SkyWalking OAP");
         final TerminalFriendlyTable bootingParameters = manager.getBootingParameters();
 
