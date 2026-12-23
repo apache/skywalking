@@ -38,7 +38,7 @@ stay, and remain the right choice for a small page.
 ┌────────┐ POST condition  ┌──────────────────────────────────────┐
 │ UI     │────────────────►│ query-stream module                  │
 │ CLI    │                 │  one route per source                │
-│ script │ NDJSON lines    │   traces ──► TraceQueryService ──────┼─► BanyanDB, Elasticsearch, JDBC
+│ script │ NDJSON lines    │   traces ──► TraceQueryService ──────┼─► BanyanDB
 │        │◄────────────────│   logs ────► LogQueryService ────────┼─► BanyanDB, Elasticsearch, JDBC
 └────────┘ HTTP/1.1 or     │   pod-logs ► Kubernetes client ──────┼─► Kubernetes API, log follow
            HTTP/2          │                                      │
@@ -62,6 +62,9 @@ stay, and remain the right choice for a small page.
 The routes are served where the other native query APIs are, the `query-server` port or the core REST port. They belong to
 a new module, `query-stream`, and not to the GraphQL provider: they share no protocol with it, and either can be removed
 without the other.
+
+`traces` is the streaming form of the GraphQL `queryTraces`, the Trace V2 query, and is served by the storages that have that
+query. [Sources that cannot stream](#sources-that-cannot-stream) lists what each storage does.
 
 ### Request
 
@@ -112,12 +115,13 @@ the type of the event:
 | Value | Meaning |
 |---|---|
 | `EXHAUSTED` | Every matching row was sent. |
-| `LIMIT_REACHED` | The query filled its page, so the next page may have more. The page counts what the storage pages by, which is `limit` traces or, on a storage of segments, `limit` segments. The stream can have fewer rows then. |
+| `LIMIT_REACHED` | The query returned `limit` rows, so the next page may have more. |
 | `SOURCE_ENDED` | Follow only: the source has ended, such as a container that stopped. |
 | `TIME_LIMIT` | Follow only: the longest time a stream may follow has passed. The client may open a new one. |
 
 **A result is complete only when its trailer arrived.** A stream that ends with an `error` line, or with neither, delivered
-a part of the result, and a client must not present it as the whole.
+a part of the result, and a client must not present it as the whole. A client that reads page by page asks for the next one
+when `completion` is `LIMIT_REACHED`.
 
 A client ignores an event, or a member of an event, that it does not know. This is how the contract grows: a new kind of
 row or a new header member does not break it.
@@ -147,6 +151,7 @@ Before the header, a failure has its own HTTP status and an `application/problem
 | 404 | Pod logs: the instance has no Pod, or the Pod or the container does not exist. |
 | 429 | OAP already serves as many streams as it is configured to. |
 | 500 | The source failed. |
+| 501 | The storage does not have the query of the route, see [Sources that cannot stream](#sources-that-cannot-stream). |
 | 503 | The source did not answer in time. |
 
 After the header the status is already sent, so the same problem object becomes the `error` line, and the response then
@@ -154,10 +159,13 @@ ends normally.
 
 ### HTTP/1.1 and HTTP/2
 
-The format does not depend on the HTTP version. HTTP/1.1 carries it as a chunked body and HTTP/2 as data frames, on the
-same port, with or without TLS. There is no protocol-specific code or configuration.
+The response is streamed in both HTTP versions, on the same port, with or without TLS, and the client chooses the version.
+Without TLS, HTTP/2 works with prior knowledge or by an upgrade from HTTP/1.1. HTTP/1.1 carries the response as a chunked body
+and HTTP/2 as data frames. There is no `Content-Length`. `application/x-ndjson` names only the format, so a client reads line
+by line as the lines arrive, and does not wait for the end of the body. There is no protocol-specific code or configuration.
 
-A proxy between the client and OAP must not buffer the response. Its read timeout must be longer than the `timeout` of the
+A proxy between the client and OAP must not buffer the response. OAP sends `X-Accel-Buffering: no`, which turns off the buffer
+of nginx, and `Cache-Control: no-store`. The proxy's read timeout must be longer than the `timeout` of the
 stream, because nothing is sent before the header, nor while OAP waits for a source that cannot stream. For a stream that
 follows, it must be longer than the progress interval.
 
@@ -184,26 +192,35 @@ the others.
 
 ### Sources that cannot stream
 
-Every route streams to the client, whatever the source is. Only BanyanDB also streams to OAP, so only there does a query
-run end to end without a result waiting in between. For any other stored source OAP waits for the ordinary, blocking query,
-then sends its rows in the same events, with `incremental` set to `false` in the header. The client needs one
-implementation, and a route becomes incremental without a change to it once the storage can stream. A blocking query cannot
-be cancelled: if the client disconnects, it still runs to its end, as a GraphQL query does.
+Every route streams to the client. Only BanyanDB also streams to OAP, so only there does a query of a storage run end to end
+without a result waiting in between. For a storage that has the query of a route but cannot stream it, OAP waits for the
+ordinary, blocking query, then sends its rows in the same events, with `incremental` set to `false` in the header. The client
+needs one implementation, and a route becomes incremental without a change to it once the storage can stream.
 
-| Route | Incremental | Not incremental |
+| Route | Incremental | Not incremental | Not supported, 501 |
+|---|---|---|---|
+| `traces` | BanyanDB with trace `StreamQuery` | BanyanDB without it | Elasticsearch, OpenSearch, JDBC |
+| `logs` | BanyanDB with stream-model `StreamQuery` | BanyanDB without it, Elasticsearch, OpenSearch, JDBC | - |
+| `pod-logs` | always, from Kubernetes | - | - |
+
+What a client and OAP notice of it:
+
+| | Incremental | Not incremental |
 |---|---|---|
-| `traces` | BanyanDB with trace `StreamQuery` | BanyanDB without it, Elasticsearch, OpenSearch, JDBC |
-| `logs` | BanyanDB with stream-model `StreamQuery` | BanyanDB without it, Elasticsearch, OpenSearch, JDBC |
-| `pod-logs` | always, from Kubernetes | - |
+| The first row is sent | as soon as the source has it | after the whole query |
+| OAP holds | the rows in flight | the whole result |
+| A slow client | holds the source back | has no effect on the query |
+| A client that disconnects | stops the query | leaves the query to run to its end, as a GraphQL query does |
 
-Elasticsearch, OpenSearch and JDBC store segments and have no `queryTraces`. There the `traces` route runs
-`queryBasicTraces` for the page of segments, then looks up each of their traces once, as `queryTrace` does, at most one
-ahead of the client. A client that leaves stops the lookups that are left. The page size counts segments there, so there
-can be fewer rows than `limit`.
+Elasticsearch, OpenSearch and JDBC store segments and have no `queryTraces`. A page there can only count segments, so the
+segments of one trace can be on several pages, and a page can have fewer traces than it asks for. The `traces` route does not
+imitate the query with that. It answers 501, as `queryTraces` fails there. `hasQueryTracesV2Support` tells a client beforehand
+for both, and `queryBasicTraces` with `queryTrace` stay the way to read traces from these storages.
 
-OAP finds out by calling `StreamQuery`: a BanyanDB that does not have it, or not for this kind of statement, answers
-`UNIMPLEMENTED` before any output. The API version of the server does not tell, because development builds of BanyanDB 0.13
-have the call and still report 0.12.
+OAP decides by the API version that BanyanDB reports. The releases 0.11.x and 0.12.0 report 0.11 and do not have `StreamQuery`,
+so OAP runs the ordinary query at once. From 0.12 on OAP calls `StreamQuery`. A server that does not have it, or not for this
+kind of statement, answers `UNIMPLEMENTED` before any output, and OAP runs the ordinary query then. The version alone is not
+enough there: development builds of BanyanDB 0.13 report 0.12 with and without the call.
 
 ### On-demand Pod logs
 
@@ -246,8 +263,8 @@ None.
 The API is new. The GraphQL queries, the storage structure and the agent protocols do not change. The module is on by
 default; a client that calls the routes on an OAP without them gets 404 and falls back to GraphQL.
 
-BanyanDB does not need to be upgraded. One without `StreamQuery` is served as described in
-[Sources that cannot stream](#sources-that-cannot-stream).
+BanyanDB does not need to be upgraded, and the `traces` route needs BanyanDB. What a BanyanDB without `StreamQuery` and the
+other storages do is described in [Sources that cannot stream](#sources-that-cannot-stream).
 
 ## General usage docs
 
