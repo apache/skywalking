@@ -229,7 +229,7 @@ Before the header, a failure has its own HTTP status and an `application/problem
 | 404 | Pod logs: the instance has no Pod, or the Pod or the container does not exist or has not started yet. |
 | 429 | OAP already serves as many streams as it is configured to. |
 | 500 | The source failed, or refused the query, such as a page past the largest window of the storage. |
-| 501 | The storage does not have the query of the route, see [Sources that cannot stream](#sources-that-cannot-stream). |
+| 501 | The storage does not support the route, see [Sources that cannot stream](#sources-that-cannot-stream). |
 | 503 | The source did not answer in time. |
 
 After the header the status is already sent, so the same problem object becomes the `error` line, and the response then
@@ -272,15 +272,15 @@ the others.
 ### Sources that cannot stream
 
 Every route streams to the client. Only BanyanDB also streams to OAP, so only there does a query of a storage run end to end
-without a result waiting in between. For a storage that has the query of a route but cannot stream it, OAP waits for the
-ordinary, blocking query, then sends its rows in the same events, with `incremental` set to `false` in the header. The client
-needs one implementation, and a route becomes incremental without a change to it once the storage can stream.
+without a result waiting in between. Elasticsearch, OpenSearch and JDBC cannot stream. Where they have the query of a route,
+OAP waits for the ordinary, blocking query, then sends its rows in the same events, with `incremental` set to `false` in the
+header. The client needs one implementation for both.
 
 | Route | Incremental | Not incremental | Not supported, 501 |
 |---|---|---|---|
-| `traces` | BanyanDB with trace `StreamQuery` | BanyanDB without it | Elasticsearch, OpenSearch, JDBC |
-| `otlp-traces` | BanyanDB with trace `StreamQuery` | BanyanDB without it, Elasticsearch, OpenSearch, JDBC | - |
-| `logs` | BanyanDB with stream-model `StreamQuery` | BanyanDB without it, Elasticsearch, OpenSearch, JDBC | - |
+| `traces` | BanyanDB with trace `StreamQuery` | - | BanyanDB without it, Elasticsearch, OpenSearch, JDBC |
+| `otlp-traces` | BanyanDB with trace `StreamQuery` | Elasticsearch, OpenSearch, JDBC | BanyanDB without it |
+| `logs` | BanyanDB with stream-model `StreamQuery` | Elasticsearch, OpenSearch, JDBC | BanyanDB without it |
 | `pod-logs` | always, from Kubernetes | - | - |
 
 What a client and OAP notice of it:
@@ -294,18 +294,18 @@ What a client and OAP notice of it:
 
 Elasticsearch, OpenSearch and JDBC store segments and have no `queryTraces`. A page there can only count segments, so the
 segments of one trace can be on several pages, and a page can have fewer traces than it asks for. The `traces` route does not
-imitate the query with that. It answers 501, as `queryTraces` fails there. `hasQueryTracesV2Support` tells a client beforehand
-for both, and `queryBasicTraces` with `queryTrace` stay the way to read traces from these storages. `otlp-traces` does not have
-this limit: there, these storages already group the matching spans by trace before they apply the limit.
+imitate the query with that. It answers 501, as `queryTraces` fails there. `queryBasicTraces` with `queryTrace` stay the way to
+read traces from these storages. `otlp-traces` does not have this limit: there, these storages already group the matching spans
+by trace before they apply the limit.
 
-OAP decides by the API version that BanyanDB reports. The releases 0.11.x and 0.12.0 report 0.11 and do not have `StreamQuery`,
-so OAP runs the ordinary query at once. From 0.12 on OAP calls `StreamQuery`. A server that does not have it, or not for this
-kind of statement, answers `UNIMPLEMENTED` before any output, and OAP runs the ordinary query then. The version alone is not
-enough there: development builds of BanyanDB 0.13 report 0.12 with and without the call.
+On BanyanDB the routes only use `StreamQuery`. The one for traces needs API version 0.12, which the releases since 0.13 have.
+The API version is not the release: 0.12.0 is a release of API version 0.11. On an older BanyanDB the routes answer 501, and the
+APIs that exist stay the way to query it: `queryTraces` for traces, TraceQL for OTLP traces, and `queryLogs` for logs.
 
-The ordinary query keeps the limits it has for GraphQL. On BanyanDB it has 30 seconds of its own, also when `timeout` is longer.
-BanyanDB releases before 0.13 do not report a scan that fails on the way, so there a trailer only says that the query ended, and the
-result can miss traces.
+A client that gets 501 from `traces` asks `hasQueryTracesV2Support`, as it does today: `true` means `queryTraces`, `false` means
+`queryBasicTraces` with `queryTrace`.
+
+The ordinary query of a storage that cannot stream keeps the limits it has in the API that exists.
 
 ### OTLP traces
 
@@ -384,8 +384,8 @@ None.
 The API is new. The GraphQL queries, the storage structure and the agent protocols do not change. The module is on by
 default; a client that calls the routes on an OAP without them gets 404 and falls back to GraphQL.
 
-BanyanDB does not need to be upgraded, and the `traces` route needs BanyanDB. What a BanyanDB without `StreamQuery` and the
-other storages do is described in [Sources that cannot stream](#sources-that-cannot-stream).
+BanyanDB does not need to be upgraded for the APIs that exist. The routes that read from it need one with `StreamQuery`. A
+client uses the APIs that exist when a route answers 501, see [Sources that cannot stream](#sources-that-cannot-stream).
 
 ## General usage docs
 
