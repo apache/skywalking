@@ -42,7 +42,7 @@
 #      # Estimated cost for every 1,000,000 output (completion) tokens
 #      output-estimated-cost-per-m: 1
 
-last-updated: 2026-03-23
+last-updated: 2026-12-23
 
 # --- IMPORTANT NOTES
 # 1. ESTIMATED COSTS ONLY: The pricing values below are for estimation purposes
@@ -56,7 +56,10 @@ last-updated: 2026-03-23
 #
 # 4. USER RESPONSIBILITY & CURRENCY: Users are encouraged to verify current rates regularly.
 #    Default unit is USD; prices from providers using other currencies have been
-#    converted based on exchange rates at the time of update.
+#    converted based on exchange rates at the time of update (1 USD = 6.71 CNY).
+#
+# 5. TIERED PRICES: When a price depends on the prompt length or the time of day,
+#    the lowest standard tier is used. Discounts that end are not applied.
 
 
 providers:
@@ -64,6 +67,68 @@ providers:
     prefix-match:
       - gpt
     models:
+      - name: gpt-6.3-astra
+        aliases: [gpt-6.3-astra-law, gpt-6.3-astra-healthcare]
+        # Pricing for Short context
+        input-estimated-cost-per-m: 8.0
+        output-estimated-cost-per-m: 40.0
+      - name: gpt-6.2-astra
+        aliases: [gpt-6.2-astra-law, gpt-6.2-astra-healthcare]
+        # Pricing for Short context
+        input-estimated-cost-per-m: 8.0
+        output-estimated-cost-per-m: 40.0
+      - name: gpt-6-astra
+        aliases: [gpt-6-astra-law, gpt-6-astra-healthcare]
+        # Pricing for Short context
+        input-estimated-cost-per-m: 10.0
+        output-estimated-cost-per-m: 50.0
+      - name: gpt-6.2-sol
+        aliases: [gpt-6.2-sol-healthcare]
+        # Pricing for Short context
+        input-estimated-cost-per-m: 2.0
+        output-estimated-cost-per-m: 10.0
+      - name: gpt-6.1-sol
+        aliases: [gpt-6.1-sol-healthcare]
+        # Pricing for Short context
+        input-estimated-cost-per-m: 2.0
+        output-estimated-cost-per-m: 10.0
+      - name: gpt-6-sol
+        # Pricing for Short context
+        input-estimated-cost-per-m: 2.0
+        output-estimated-cost-per-m: 10.0
+      - name: gpt-6.1-terra
+        aliases: [gpt-6.1-terra-healthcare]
+        # Pricing for Short context
+        input-estimated-cost-per-m: 1.0
+        output-estimated-cost-per-m: 5.0
+      - name: gpt-6-luna
+        aliases: [gpt-6-luna-healthcare]
+        # Pricing for Short context
+        input-estimated-cost-per-m: 0.1
+        output-estimated-cost-per-m: 0.5
+      - name: gpt-5.6-sol
+        aliases: [gpt-5.6]
+        # Pricing for Short context
+        input-estimated-cost-per-m: 5.0
+        output-estimated-cost-per-m: 30.0
+      - name: gpt-5.6-terra
+        # Pricing for Short context
+        input-estimated-cost-per-m: 2.0
+        output-estimated-cost-per-m: 12.0
+      - name: gpt-5.6-luna
+        # Pricing for Short context
+        input-estimated-cost-per-m: 0.2
+        output-estimated-cost-per-m: 1.2
+      - name: gpt-5.5-pro
+        aliases: [gpt-5.5-pro-20*]
+        # Pricing for Short context
+        input-estimated-cost-per-m: 30.0
+        output-estimated-cost-per-m: 180.0
+      - name: gpt-5.5
+        aliases: [gpt-5.5-20*]
+        # Pricing for Short context
+        input-estimated-cost-per-m: 5.0
+        output-estimated-cost-per-m: 30.0
       - name: gpt-5.4-pro
         aliases: [gpt-5.4-pro-20*]
         # Pricing for Short context
@@ -117,6 +182,43 @@ providers:
     prefix-match:
       - claude
     models:
+      - name: claude-fable-5-2
+        input-estimated-cost-per-m: 8.0
+        output-estimated-cost-per-m: 40.0
+      - name: claude-fable-5-1
+        input-estimated-cost-per-m: 10.0
+        output-estimated-cost-per-m: 50.0
+      - name: claude-fable-5
+        input-estimated-cost-per-m: 10.0
+        output-estimated-cost-per-m: 50.0
+      - name: claude-opus-5-6
+        input-estimated-cost-per-m: 4.0
+        output-estimated-cost-per-m: 20.0
+      - name: claude-opus-5-5
+        input-estimated-cost-per-m: 4.0
+        output-estimated-cost-per-m: 20.0
+      - name: claude-opus-5
+        input-estimated-cost-per-m: 5.0
+        output-estimated-cost-per-m: 25.0
+      - name: claude-opus-4-8
+        input-estimated-cost-per-m: 5.0
+        output-estimated-cost-per-m: 25.0
+      - name: claude-opus-4-7
+        input-estimated-cost-per-m: 5.0
+        output-estimated-cost-per-m: 25.0
+      - name: claude-sonnet-5-6
+        input-estimated-cost-per-m: 2.0
+        output-estimated-cost-per-m: 10.0
+      - name: claude-sonnet-5-5
+        input-estimated-cost-per-m: 2.0
+        output-estimated-cost-per-m: 10.0
+      - name: claude-sonnet-5
+        input-estimated-cost-per-m: 2.0
+        output-estimated-cost-per-m: 10.0
+      - name: claude-haiku-5-5
+        # For prompts up to 100,000 tokens
+        input-estimated-cost-per-m: 0.1
+        output-estimated-cost-per-m: 0.5
       - name: claude-4.6-opus
         aliases: [claude-opus-4-6, claude-opus-4-6-20*]
         input-estimated-cost-per-m: 5.0
@@ -138,6 +240,33 @@ providers:
     prefix-match:
         - gemini
     models:
+        # --- Gemini 4 Series ---
+      - name: gemini-4-carbon
+        input-estimated-cost-per-m: 4.0
+        output-estimated-cost-per-m: 20.0
+      - name: gemini-4-neon
+        input-estimated-cost-per-m: 3.0
+        output-estimated-cost-per-m: 15.0
+      - name: gemini-4-hydrogen
+        input-estimated-cost-per-m: 1.5
+        output-estimated-cost-per-m: 7.5
+      - name: gemini-helium
+        input-estimated-cost-per-m: 1.5
+        output-estimated-cost-per-m: 7.5
+
+        # --- Gemini 3.5 to 3.8 Series ---
+      - name: gemini-3.8-flash
+        # Standard price from January 1, 2027
+        input-estimated-cost-per-m: 1.5
+        output-estimated-cost-per-m: 7.5
+      - name: gemini-3.6-flash
+        # Standard price from January 1, 2027
+        input-estimated-cost-per-m: 1.5
+        output-estimated-cost-per-m: 7.5
+      - name: gemini-3.5-flash-lite
+        input-estimated-cost-per-m: 0.3
+        output-estimated-cost-per-m: 2.5
+
         # --- Gemini 3.1 Series ---
       - name: gemini-3.1-pro-preview
 
@@ -173,74 +302,244 @@ providers:
   - provider: mistral
     prefix-match:
       - mistral
+      - ministral
     models:
+      - name: mistral-5-flash
+        aliases: [mistral-5-0-flash]
+        input-estimated-cost-per-m: 0.21
+        output-estimated-cost-per-m: 0.6
+      - name: mistral-5-nano
+        aliases: [mistral-5-0-nano]
+        input-estimated-cost-per-m: 0.105
+        output-estimated-cost-per-m: 0.3
+      - name: mistral-large-4-0
+        aliases: [mistral-large-4]
+        input-estimated-cost-per-m: 0.7
+        output-estimated-cost-per-m: 2.1
       - name: mistral-large-3
+        aliases: [mistral-large-2512]
         input-estimated-cost-per-m: 0.5
         output-estimated-cost-per-m: 1.5
       - name: mistral-small-4
+        aliases: [mistral-small-2603]
         input-estimated-cost-per-m: 0.15
         output-estimated-cost-per-m: 0.6
+      - name: ministral-14b-2512
+        input-estimated-cost-per-m: 0.2
+        output-estimated-cost-per-m: 0.2
+      - name: ministral-8b-2512
+        input-estimated-cost-per-m: 0.15
+        output-estimated-cost-per-m: 0.15
+      - name: ministral-3b-2512
+        input-estimated-cost-per-m: 0.1
+        output-estimated-cost-per-m: 0.1
 
   - provider: deepseek
     prefix-match:
       - deepseek
+    models:
+      - name: deepseek-flash
+        aliases: [deepseek-v4-flash, deepseek-v4-flash-vision-exp]
+        # Off-peak price without a cache hit. The peak price is twice as high.
+        input-estimated-cost-per-m: 0.15
+        output-estimated-cost-per-m: 0.6
+      - name: deepseek-v4-pro
+        # Off-peak price without a cache hit. The peak price is twice as high.
+        input-estimated-cost-per-m: 0.66
+        output-estimated-cost-per-m: 1.98
 
   - provider: bytedance
     prefix-match:
       - doubao
+    models:
+      - name: doubao-seed-evolving
+        input-estimated-cost-per-m: 0.45
+        output-estimated-cost-per-m: 2.24
+      - name: doubao-seed-2-2-turbo
+        aliases: [doubao-seed-2-2-turbo-2*]
+        input-estimated-cost-per-m: 0.45
+        output-estimated-cost-per-m: 2.24
+      - name: doubao-seed-2-1-pro
+        aliases: [doubao-seed-2-1-pro-2*]
+        input-estimated-cost-per-m: 0.89
+        output-estimated-cost-per-m: 4.47
+      - name: doubao-seed-2-1-turbo
+        aliases: [doubao-seed-2-1-turbo-2*]
+        input-estimated-cost-per-m: 0.45
+        output-estimated-cost-per-m: 2.24
+      - name: doubao-seed-2-1-lite
+        aliases: [doubao-seed-2-1-lite-2*]
+        input-estimated-cost-per-m: 0.12
+        output-estimated-cost-per-m: 0.4
+      - name: doubao-seed-2-0-lite
+        aliases: [doubao-seed-2-0-lite-2*]
+        # Input [0, 32K]
+        input-estimated-cost-per-m: 0.09
+        output-estimated-cost-per-m: 0.54
+      - name: doubao-seed-2-0-mini
+        aliases: [doubao-seed-2-0-mini-2*]
+        # Input [0, 32K]
+        input-estimated-cost-per-m: 0.03
+        output-estimated-cost-per-m: 0.3
 
   - provider: zhipu_ai
     prefix-match:
       - glm
     models:
+      - name: glm-5.4
+        input-estimated-cost-per-m: 1.19
+        output-estimated-cost-per-m: 4.17
+      - name: glm-5.3
+        input-estimated-cost-per-m: 1.19
+        output-estimated-cost-per-m: 4.17
+      - name: glm-5.3-flash
+        input-estimated-cost-per-m: 0.12
+        output-estimated-cost-per-m: 0.42
+      - name: glm-5.3-flashx
+        aliases: [glm-5.3-flashx-legal]
+        input-estimated-cost-per-m: 0.3
+        output-estimated-cost-per-m: 1.04
+      - name: glm-5.2
+        input-estimated-cost-per-m: 1.19
+        output-estimated-cost-per-m: 4.17
+      - name: glm-5.1
+        # Input [0, 32)
+        input-estimated-cost-per-m: 0.89
+        output-estimated-cost-per-m: 3.58
       - name: glm-5-turbo
         # Input [0, 32)
-        input-estimated-cost-per-m: 0.73
-        output-estimated-cost-per-m: 3.20
+        input-estimated-cost-per-m: 0.75
+        output-estimated-cost-per-m: 3.28
       - name: glm-5
         # Input [0, 32)
-        input-estimated-cost-per-m: 0.58
-        output-estimated-cost-per-m: 2.61
+        input-estimated-cost-per-m: 0.6
+        output-estimated-cost-per-m: 2.68
       - name: glm-4.7
         # Input [0, 32)
-        input-estimated-cost-per-m: 0.29
-        output-estimated-cost-per-m: 1.16
+        input-estimated-cost-per-m: 0.3
+        output-estimated-cost-per-m: 1.19
       - name: glm-4.5-air
         # Input [0, 32)
         input-estimated-cost-per-m: 0.12
-        output-estimated-cost-per-m: 0.29
+        output-estimated-cost-per-m: 0.3
       - name: glm-4.7-flashx
         # For 200K context
         input-estimated-cost-per-m: 0.07
-        output-estimated-cost-per-m: 0.44
+        output-estimated-cost-per-m: 0.45
 
   - provider: alibaba
     prefix-match:
       - qwen
     models:
+      - name: qwen4-max
+        input-estimated-cost-per-m: 1.49
+        output-estimated-cost-per-m: 4.47
+      - name: qwen4-35b-a3b
+        input-estimated-cost-per-m: 0.06
+        output-estimated-cost-per-m: 0.36
+      - name: qwen3.8-max
+        aliases: [qwen3.8-max-0902]
+        input-estimated-cost-per-m: 1.79
+        output-estimated-cost-per-m: 5.37
+      - name: qwen3.8-flash
+        input-estimated-cost-per-m: 0.12
+        output-estimated-cost-per-m: 0.4
+      - name: qwen3.8-2.4t-a95b
+        input-estimated-cost-per-m: 1.79
+        output-estimated-cost-per-m: 5.37
+      - name: qwen3.8-27b
+        input-estimated-cost-per-m: 0.45
+        output-estimated-cost-per-m: 1.79
+      - name: qwen3.7-max
+        aliases: [qwen3.7-max-20*]
+        input-estimated-cost-per-m: 1.79
+        output-estimated-cost-per-m: 5.37
+      - name: qwen3.7-plus
+        aliases: [qwen3.7-plus-20*]
+        # Lowest input tier
+        input-estimated-cost-per-m: 0.3
+        output-estimated-cost-per-m: 1.19
+      - name: qwen3.7-flash
+        aliases: [qwen3.7-flash-20*]
+        # Lowest input tier
+        input-estimated-cost-per-m: 0.03
+        output-estimated-cost-per-m: 0.12
+      - name: qwen3.6-plus
+        aliases: [qwen3.6-plus-20*]
+        # Lowest input tier
+        input-estimated-cost-per-m: 0.3
+        output-estimated-cost-per-m: 1.79
+      - name: qwen3.6-flash
+        aliases: [qwen3.6-flash-20*]
+        # Lowest input tier
+        input-estimated-cost-per-m: 0.18
+        output-estimated-cost-per-m: 1.07
+      - name: qwen3.6-35b-a3b
+        input-estimated-cost-per-m: 0.27
+        output-estimated-cost-per-m: 1.61
+      - name: qwen3.6-27b
+        input-estimated-cost-per-m: 0.45
+        output-estimated-cost-per-m: 2.68
       - name: qwen3.5-plus
         aliases: [qwen3.5-plus-20*]
         # Lowest output price
         input-estimated-cost-per-m: 0.12
-        output-estimated-cost-per-m: 0.70
+        output-estimated-cost-per-m: 0.72
       - name: qwen3.5-flash
         aliases: [qwen3.5-flash-20*]
         # Lowest output price
         input-estimated-cost-per-m: 0.03
-        output-estimated-cost-per-m: 0.29
+        output-estimated-cost-per-m: 0.3
 
   - provider: tencent
     prefix-match:
       - hunyuan
       - Tencent
+      - hy3
+      - hy4
+    models:
+      - name: hy4
+        input-estimated-cost-per-m: 0.89
+        output-estimated-cost-per-m: 2.68
+      - name: hy4-flash
+        input-estimated-cost-per-m: 0.07
+        output-estimated-cost-per-m: 0.3
+      - name: hy3
+        input-estimated-cost-per-m: 0.15
+        output-estimated-cost-per-m: 0.6
 
   - provider: moonshot
     prefix-match:
       - kimi
+    models:
+      - name: kimi-k3.1-pro
+        input-estimated-cost-per-m: 2.0
+        output-estimated-cost-per-m: 10.0
+      - name: kimi-k3.1-pro-highspeed
+        input-estimated-cost-per-m: 4.0
+        output-estimated-cost-per-m: 20.0
+      - name: kimi-k3
+        input-estimated-cost-per-m: 3.0
+        output-estimated-cost-per-m: 15.0
 
   - provider: minimax
     prefix-match:
       - minimax
+      - MiniMax
+    models:
+      - name: MiniMax-M4
+        input-estimated-cost-per-m: 0.8
+        output-estimated-cost-per-m: 3.1
+      - name: MiniMax-M4-Highspeed
+        input-estimated-cost-per-m: 1.6
+        output-estimated-cost-per-m: 6.2
+      - name: MiniMax-M3.1-Flash
+        input-estimated-cost-per-m: 0.15
+        output-estimated-cost-per-m: 0.6
+      - name: MiniMax-M3
+        # Input up to 512K tokens
+        input-estimated-cost-per-m: 0.3
+        output-estimated-cost-per-m: 1.2
 
   - provider: ollama
     # OLLAMA (Local Models): This section serves as a template for self-hosted models.

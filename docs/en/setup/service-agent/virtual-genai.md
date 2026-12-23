@@ -63,8 +63,11 @@ SkyWalking selects the price only from providers that configured the best match.
 - With several providers, set `gen_ai.provider.name` to one of them to select its price.
   SkyWalking uses `gen_ai.system` only if the provider tag is missing or blank.
   A provider inferred from `prefix-match` cannot resolve a shared price.
-- If no model matches, or a shared price remains ambiguous, the call counts as zero in the average
-  estimated cost for both the provider and the model. SkyWalking still counts calls, latency and token usage.
+- If no model matches, or a shared price remains ambiguous, the call has no estimated cost. SkyWalking still counts
+  calls, latency and token usage.
+
+The estimated cost metrics cover only the calls with a cost above zero. A call without a price or without tokens does not
+lower the average, and a provider or model with no such call has no cost data.
 
 ## Metrics
 
@@ -75,7 +78,7 @@ The following metrics are available at the **provider** (service) level:
 - `gen_ai_provider_latency_percentile` - Latency percentiles
 - `gen_ai_provider_input_tokens_sum / avg` - Input token usage
 - `gen_ai_provider_output_tokens_sum / avg` - Output token usage
-- `gen_ai_provider_total_estimated_cost / avg_estimated_cost` - Estimated cost
+- `gen_ai_provider_total_estimated_cost / avg_estimated_cost` - Estimated cost of the calls that have one
 
 The following metrics are available at the **model** (service instance) level:
 - `gen_ai_model_call_cpm` - Calls per minute
@@ -84,7 +87,7 @@ The following metrics are available at the **model** (service instance) level:
 - `gen_ai_model_ttft_avg / percentile` - Time to first token (streaming only)
 - `gen_ai_model_input_tokens_sum / avg` - Input token usage
 - `gen_ai_model_output_tokens_sum / avg` - Output token usage
-- `gen_ai_model_total_estimated_cost / avg_estimated_cost` - Estimated cost
+- `gen_ai_model_total_estimated_cost / avg_estimated_cost` - Estimated cost of the calls that have one
 
 ## Requirement
 
