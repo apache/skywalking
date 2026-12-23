@@ -112,7 +112,7 @@ the type of the event:
 | Value | Meaning |
 |---|---|
 | `EXHAUSTED` | Every matching row was sent. |
-| `LIMIT_REACHED` | The query found as many rows as its `limit`. There may be more. |
+| `LIMIT_REACHED` | The query filled its page, so the next page may have more. The page counts what the storage pages by, which is `limit` traces or, on a storage of segments, `limit` segments. The stream can have fewer rows then. |
 | `SOURCE_ENDED` | Follow only: the source has ended, such as a container that stopped. |
 | `TIME_LIMIT` | Follow only: the longest time a stream may follow has passed. The client may open a new one. |
 
