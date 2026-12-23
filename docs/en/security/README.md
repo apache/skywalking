@@ -64,7 +64,7 @@ Two modules split them, so each port can be bound, firewalled, and given TLS on 
 | Module | Setting | What moves to the new port |
 |--------|---------|----------------------------|
 | `receiver-sharing-server` | `SW_RECEIVER_GRPC_PORT`, `SW_RECEIVER_SHARING_REST_PORT` | The gRPC and HTTP receivers agents, Envoy, and OpenTelemetry report to. See [Setup External Communication Channels](../setup/backend/backend-expose.md). |
-| `query-server` | `SW_QUERY_SERVER_REST_PORT` | GraphQL, the AI agent conversation view and files, and `/status/config/ttl`. See [Query server](../setup/backend/backend-expose.md#query-server). |
+| `query-server` | `SW_QUERY_SERVER_REST_PORT` | GraphQL, the streaming query API, the AI agent conversation view and files, and `/status/config/ttl`. See [Query server](../setup/backend/backend-expose.md#query-server). |
 
 With the receiver ports and the query port all set, no receiver or query traffic is left on the core
 ports: the core gRPC port carries the cluster traffic between OAP nodes and the gRPC health check, and

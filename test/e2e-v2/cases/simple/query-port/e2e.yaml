@@ -62,7 +62,7 @@ verify:
       expected: ../expected/metrics-has-value.yml
     - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12810}/graphql metrics exec --expression=instance_jvm_memory_heap --instance-name=provider1 --service-name=e2e-service-provider
       expected: ../expected/metrics-has-value.yml
-    # GraphQL, the TTL lookup and the conversation view answer on the query port and no longer on
+    # GraphQL, the streaming query, the TTL lookup and the conversation view answer on the query port and no longer on
     # the core REST port. No handler left on the core REST port accepts POST, so its server answers
     # every POST with 405. Prints the sentinel only when every check passes.
     - query: |
@@ -71,6 +71,8 @@ verify:
         check() { [ "$2" = "$3" ] || { echo "$1: got $2, want $3"; exit 1; }; }
         check "graphql on query port" "$(code -X POST -H 'Content-Type: application/json' -d "$graphql" http://${oap_host}:${oap_12810}/graphql)" 200
         check "graphql on core REST" "$(code -X POST -H 'Content-Type: application/json' -d "$graphql" http://${oap_host}:${oap_12800}/graphql)" 405
+        check "stream on query port" "$(code -X POST -d '{}' http://${oap_host}:${oap_12810}/query/stream/traces)" 400
+        check "stream on core REST" "$(code -X POST -d '{}' http://${oap_host}:${oap_12800}/query/stream/traces)" 405
         check "ttl on query port" "$(code http://${oap_host}:${oap_12810}/status/config/ttl)" 200
         check "ttl on core REST" "$(code http://${oap_host}:${oap_12800}/status/config/ttl)" 404
         check "conversation view on query port" "$(code http://${oap_host}:${oap_12810}/ai-agent/conversations/none/v1/view)" 400

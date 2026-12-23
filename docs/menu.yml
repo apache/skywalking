@@ -412,6 +412,8 @@ catalog:
                 path: "/en/api/metrics-query-expression"
               - name: "Deprecated APIs"
                 path: "/en/api/query-protocol-deprecated"
+          - name: "Streaming Query API"
+            path: "/en/api/streaming-query"
           - name: "PromQL APIs"
             path: "/en/api/promql-service"
           - name: "LogQL APIs"
