@@ -145,6 +145,79 @@ page. An event attached to a span is left out when the storage returns it in ano
 the rows, because that needs the whole result in memory. `queryTrace` returns such a trace complete, and the TraceQL trace
 lookup does so for an OTLP trace.
 
+### Compared with the existing queries
+
+A trace itself is the same as in the query that exists today. What changes is what is around it: one document becomes one line
+per trace, between a header and a trailer.
+
+#### Traces: GraphQL and the stream
+
+`queryTraces` answers with one document:
+
+```json
+{"data":{"queryTraces":{
+  "traces":[
+    {"spans":[{"traceId":"a1b2","segmentId":"…","spanId":0,"…":"…"}]},
+    {"spans":[{"traceId":"c3d4","segmentId":"…","spanId":0,"…":"…"}]}
+  ],
+  "retrievedTimeRange":{"startTime":1798012800000,"endTime":1798013760000}
+}}}
+```
+
+`POST /query/stream/traces` answers with lines:
+
+```
+{"header":{"source":"traces","incremental":true,"limit":1000,"idsMayRepeat":false,"retrievedTimeRange":{"startTime":1798012800000,"endTime":1798013760000}}}
+{"trace":{"traceId":"a1b2","spans":[{"traceId":"a1b2","segmentId":"…","spanId":0,"…":"…"}]}}
+{"trace":{"traceId":"c3d4","spans":[{"traceId":"c3d4","segmentId":"…","spanId":0,"…":"…"}]}}
+{"trailer":{"rows":2,"completion":"EXHAUSTED"}}
+```
+
+| | GraphQL `queryTraces` | `POST /query/stream/traces` |
+|---|---|---|
+| Condition | `TraceQueryCondition` | the same |
+| A trace | `spans` | `traceId` and the same `spans` |
+| Fields of a span | those the query selects | all fields of the GraphQL type `Span` |
+| `retrievedTimeRange` | after the traces | in the header, before them |
+| Is there a next page | the client compares the number of traces with `pageSize` | `completion` in the trailer |
+| The same trace twice | no | possible when `idsMayRepeat` is `true`, see [Rows](#rows) |
+| A failure | `errors` in the document | an HTTP status before the header, an `error` line after it |
+| `debuggingTrace` | on request | not available |
+
+#### OTLP traces: the TraceQL search and the stream
+
+`GET /otlp/api/search` answers with one document:
+
+```json
+{"traces":[
+  {"traceID":"5b8a…","rootServiceName":"frontend","rootTraceName":"GET /cart","startTimeUnixNano":"1798012805000000000","durationMs":120,
+   "spanSets":[{"matched":2,"spans":[{"spanID":"00f0…","startTimeUnixNano":"1798012805000000000","durationNanos":"120000000",
+     "attributes":[{"key":"service.name","value":{"stringValue":"frontend"}},{"key":"http.response.status_code","value":{"intValue":"200"}}]}]}],
+   "serviceStats":{"frontend":{"spanCount":3,"errorCount":0},"cart":{"spanCount":1,"errorCount":0}}},
+  {"traceID":"9c1d…","…":"…"}
+]}
+```
+
+`POST /query/stream/otlp-traces` answers with lines, and each element of `traces` is one of them:
+
+```
+{"header":{"source":"otlp-traces","incremental":true,"limit":1000,"idsMayRepeat":false,"retrievedTimeRange":{"startTime":1798012800000,"endTime":1798013760000}}}
+{"otlpTrace":{"traceID":"5b8a…","rootServiceName":"frontend","rootTraceName":"GET /cart","startTimeUnixNano":"1798012805000000000","durationMs":120,"spanSets":[{"matched":2,"spans":[…]}],"serviceStats":{"frontend":{"spanCount":3,"errorCount":0},"cart":{"spanCount":1,"errorCount":0}}}}
+{"otlpTrace":{"traceID":"9c1d…","…":"…"}}
+{"trailer":{"rows":2,"completion":"EXHAUSTED"}}
+```
+
+| | TraceQL `GET /otlp/api/search` | `POST /query/stream/otlp-traces` |
+|---|---|---|
+| Endpoint | the Tempo API, on the TraceQL port | with the other stream routes |
+| Condition | `q`, `start`, `end`, `limit`, `spss` and `coldStage` in the URL | `query`, `queryDuration`, `queryOrder`, `limit` and `spansPerSpanSet` in the body; the cold stage is part of `queryDuration` |
+| Order | newest first | `queryOrder`, by start time or by duration |
+| A trace | `traceID`, `rootServiceName`, `rootTraceName`, `startTimeUnixNano`, `durationMs`, `spanSets`, `serviceStats` | the same |
+| An attribute whose type differs between spans | text on every span of the answer | its own type on each span |
+| Are there more traces | the client compares the number of traces with `limit` | `completion` in the trailer |
+| The same trace twice | no | possible when `idsMayRepeat` is `true`, see [Rows](#rows) |
+| A failure | an HTTP status with an `error` member | an HTTP status before the header, an `error` line after it |
+
 ### Errors
 
 Before the header, a failure has its own HTTP status and an `application/problem+json` body
@@ -155,7 +228,7 @@ Before the header, a failure has its own HTTP status and an `application/problem
 | 400 | The body is not valid JSON, has an unknown field, misses a required one, has a TraceQL expression that OAP does not support, or asks a source to follow that cannot. |
 | 404 | Pod logs: the instance has no Pod, or the Pod or the container does not exist. |
 | 429 | OAP already serves as many streams as it is configured to. |
-| 500 | The source failed. |
+| 500 | The source failed, or refused the query, such as a page past the largest window of the storage. |
 | 501 | The storage does not have the query of the route, see [Sources that cannot stream](#sources-that-cannot-stream). |
 | 503 | The source did not answer in time. |
 
@@ -176,9 +249,10 @@ follows, it must be longer than the progress interval.
 
 ### Flow control and cancellation
 
-OAP pulls. It asks the source for rows at most one write ahead of what the client has taken, so a slow client holds back
-the source: gRPC flow control stops the BanyanDB scans, and TCP flow control stops the Kubernetes API. OAP holds the
-rows in flight and never the result.
+OAP pulls. It asks the source for more rows only after the client has taken the ones before, except for the last write, so a
+slow client holds back the source: gRPC flow control stops the BanyanDB scans, and TCP flow control stops the Kubernetes API.
+OAP holds one or two messages of the source and never the result. A message of BanyanDB has up to 256 traces or about 2 MiB,
+or one trace when that is larger.
 
 A client that disconnects cancels the source at once, also while OAP is waiting for its next row. The same happens when the
 stream ends for any other reason.
@@ -229,6 +303,10 @@ so OAP runs the ordinary query at once. From 0.12 on OAP calls `StreamQuery`. A 
 kind of statement, answers `UNIMPLEMENTED` before any output, and OAP runs the ordinary query then. The version alone is not
 enough there: development builds of BanyanDB 0.13 report 0.12 with and without the call.
 
+The ordinary query keeps the limits it has for GraphQL. On BanyanDB it has 30 seconds of its own, also when `timeout` is longer.
+BanyanDB releases before 0.13 do not report a scan that fails on the way, so there a trailer only says that the query ended, and the
+result can miss traces.
+
 ### OTLP traces
 
 Natively stored OpenTelemetry spans are a model of their own. GraphQL does not have them. OAP searches them with TraceQL, in the
@@ -246,13 +324,13 @@ Tempo API under `/otlp`, and that API does not stream. The route streams the sam
 }
 ```
 
-- `query` is what `q` of `GET /otlp/api/search` accepts, with the same meaning, and `queryDuration` is required. Without `query`
+- `query` is what `q` of `GET /otlp/api/search` accepts, with the same meaning, and `queryDuration` and `limit` are required. Without `query`
   every trace of the time range matches.
-- An `otlpTrace` row has `traceID`, `rootServiceName`, `rootTraceName`, `startTimeUnixNano`, `durationMs`, `spanSets` and
-  `serviceStats`, as the search returns them, so a client uses one mapping for both. It is made from the compact copy of each
+- An `otlpTrace` row is the same object as in the search, so a client uses one mapping for both. The
+  [comparison](#otlp-traces-the-traceql-search-and-the-stream) shows them side by side. It is made from the compact copy of each
   span, not from the whole span, and `GET /otlp/api/v2/traces/{traceId}` stays the way to read a whole trace.
-- An attribute always keeps its own type. The search renders an attribute as text when its type differs between the traces of
-  one answer, because Grafana needs one type per column. A stream cannot know the types of the rows that follow.
+- An attribute always keeps its own type. The search renders an attribute as text when the spans of one answer differ in it,
+  because Grafana needs one type per column. A stream cannot know the types of the rows that follow.
 - There is no page number, because TraceQL has none. `LIMIT_REACHED` means that more traces may match.
 
 ### On-demand Pod logs
