@@ -92,7 +92,7 @@ A failure before the header has its own HTTP status and an `application/problem+
 
 | Status | When |
 |---|---|
-| 400 | The body is not valid JSON, has an unknown field, or misses a required one. |
+| 400 | The body is not valid JSON, has an unknown field or a value that is not valid, or misses a required field. |
 | 429 | OAP already serves `maxConcurrentStreams` streams. |
 | 500 | The storage failed, or refused the query, such as a page past the largest window it reads. |
 | 501 | The storage cannot stream the query, see [which storages stream](#which-storages-stream). |

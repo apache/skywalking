@@ -444,6 +444,17 @@ class TraceStreamHandlerTest {
         verifyNoInteractions(TRACES);
     }
 
+    @ParameterizedTest
+    @CsvSource({"serviceInstanceId,bad", "serviceInstanceId,c3Zj.1_*", "endpointId,bad", "endpointId,c3Zj.1_*"})
+    void refusesAnIdTheStorageCannotRead(final String field, final String id) {
+        final AggregatedHttpResponse response = post("h1c", REQUEST.replaceFirst(
+            "\\{\"condition\":\\{", "{\"condition\":{\"" + field + "\":\"" + id + "\","));
+
+        assertEquals(400, response.status().code());
+        assertTrue(response.contentUtf8().contains("condition." + field + " is not the ID of"), response.contentUtf8());
+        verifyNoInteractions(TRACES);
+    }
+
     @Test
     void refusesABodyThatIsNotJson() {
         for (final String body : List.of("", "{", REQUEST + "{}")) {

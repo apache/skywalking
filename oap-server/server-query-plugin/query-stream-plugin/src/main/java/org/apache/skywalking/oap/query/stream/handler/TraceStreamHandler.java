@@ -23,8 +23,10 @@ import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.server.ServiceRequestContext;
 import com.linecorp.armeria.server.annotation.Post;
+import javax.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
 import org.apache.skywalking.oap.server.core.UnexpectedException;
+import org.apache.skywalking.oap.server.core.analysis.IDManager;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
 import org.apache.skywalking.oap.server.core.query.TraceQueryService;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
@@ -78,6 +80,7 @@ public class TraceStreamHandler {
         if ((long) condition.getPaging().getPageNum() * condition.getPaging().getPageSize() > Integer.MAX_VALUE) {
             throw new BadStreamRequestException("condition.paging is past the last row a query can reach");
         }
+        validateIds(condition.getServiceInstanceId(), condition.getEndpointId());
         if (condition.getTags() != null) {
             for (final Tag tag : condition.getTags()) {
                 if (tag == null || tag.getKey() == null) {
@@ -106,6 +109,27 @@ public class TraceStreamHandler {
             }
         } catch (IllegalArgumentException | UnexpectedException e) {
             throw new BadStreamRequestException("condition.queryDuration is not valid: " + e.getMessage());
+        }
+    }
+
+    /**
+     * The storage takes the service out of these IDs, which fails the query when they are not valid.
+     */
+    private static void validateIds(@Nullable final String serviceInstanceId,
+                                    @Nullable final String endpointId) throws BadStreamRequestException {
+        if (StringUtil.isNotEmpty(serviceInstanceId)) {
+            try {
+                IDManager.ServiceInstanceID.analysisId(serviceInstanceId);
+            } catch (IllegalArgumentException | UnexpectedException e) {
+                throw new BadStreamRequestException("condition.serviceInstanceId is not the ID of a service instance");
+            }
+        }
+        if (StringUtil.isNotEmpty(endpointId)) {
+            try {
+                IDManager.EndpointID.analysisId(endpointId);
+            } catch (IllegalArgumentException | UnexpectedException e) {
+                throw new BadStreamRequestException("condition.endpointId is not the ID of an endpoint");
+            }
         }
     }
 }
