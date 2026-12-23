@@ -21,6 +21,7 @@ package org.apache.skywalking.oap.server.analyzer.provider.trace;
 import com.google.common.base.Splitter;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -47,14 +48,14 @@ public class CacheReadLatencyThresholdsAndWatcher extends ConfigChangeWatcher {
         for (String setting : settings) {
             List<String> typeValue = Splitter.on(":").splitToList(setting);
             if (typeValue.size() == 2) {
-                newThresholds.put(typeValue.get(0).trim().toLowerCase(), Integer.parseInt(typeValue.get(1).trim()));
+                newThresholds.put(typeValue.get(0).trim().toLowerCase(Locale.ROOT), Integer.parseInt(typeValue.get(1).trim()));
             }
         }
         thresholds.set(newThresholds);
     }
 
     public int getThreshold(String type) {
-        type = type.toLowerCase();
+        type = type.toLowerCase(Locale.ROOT);
         if (thresholds.get().containsKey(type)) {
             return thresholds.get().get(type);
         } else {

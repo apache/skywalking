@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.analyzer.provider.trace;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -45,7 +46,7 @@ public class DBLatencyThresholdsAndWatcher extends ConfigChangeWatcher {
         for (String setting : settings) {
             String[] typeValue = setting.split(":");
             if (typeValue.length == 2) {
-                newThresholds.put(typeValue[0].trim().toLowerCase(), Integer.parseInt(typeValue[1].trim()));
+                newThresholds.put(typeValue[0].trim().toLowerCase(Locale.ROOT), Integer.parseInt(typeValue[1].trim()));
             }
         }
 
@@ -53,7 +54,7 @@ public class DBLatencyThresholdsAndWatcher extends ConfigChangeWatcher {
     }
 
     public int getThreshold(String type) {
-        type = type.toLowerCase();
+        type = type.toLowerCase(Locale.ROOT);
         if (thresholds.get().containsKey(type)) {
             return thresholds.get().get(type);
         } else {

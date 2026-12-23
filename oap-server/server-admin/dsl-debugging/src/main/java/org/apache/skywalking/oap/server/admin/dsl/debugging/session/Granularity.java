@@ -18,6 +18,8 @@
 
 package org.apache.skywalking.oap.server.admin.dsl.debugging.session;
 
+import java.util.Locale;
+
 /**
  * Per-session capture granularity. Applies to DSLs whose probe surface
  * exposes both a coarse-grained (per stage) and fine-grained (per
@@ -64,6 +66,6 @@ public enum Granularity {
 
     /** Lower-cased name used on the REST + cluster wire ({@code "block"} / {@code "statement"}). */
     public String wireName() {
-        return name().toLowerCase();
+        return name().toLowerCase(Locale.ROOT);
     }
 }

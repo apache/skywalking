@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.core.config;
 
 import java.util.List;
+import java.util.Locale;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.library.module.Service;
 
@@ -29,9 +30,9 @@ public class DownSamplingConfigService implements Service {
 
     public DownSamplingConfigService(List<String> downsampling) {
         downsampling.forEach(value -> {
-            if (DownSampling.Hour.getName().toLowerCase().equals(value.toLowerCase())) {
+            if (DownSampling.Hour.getName().toLowerCase(Locale.ROOT).equals(value.toLowerCase(Locale.ROOT))) {
                 shouldToHour = true;
-            } else if (DownSampling.Day.getName().toLowerCase().equals(value.toLowerCase())) {
+            } else if (DownSampling.Day.getName().toLowerCase(Locale.ROOT).equals(value.toLowerCase(Locale.ROOT))) {
                 shouldToDay = true;
             }
         });

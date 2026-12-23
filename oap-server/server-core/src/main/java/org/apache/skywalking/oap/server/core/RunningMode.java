@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.core;
 
 import com.google.common.base.Strings;
+import java.util.Locale;
 
 /**
  * The running mode of the OAP server.
@@ -33,7 +34,7 @@ public class RunningMode {
         if (Strings.isNullOrEmpty(mode)) {
             return;
         }
-        RunningMode.MODE = mode.toLowerCase();
+        RunningMode.MODE = mode.toLowerCase(Locale.ROOT);
     }
 
     /**

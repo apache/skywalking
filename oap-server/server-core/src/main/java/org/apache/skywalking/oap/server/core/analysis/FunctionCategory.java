@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.core.analysis;
 
 import java.lang.annotation.Annotation;
+import java.util.Locale;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import org.apache.skywalking.oap.server.core.Const;
@@ -39,11 +40,11 @@ public enum FunctionCategory {
     public static String uniqueFunctionName(final Class<?> aClass) {
         Annotation annotation = doGetAnnotation(aClass, MeterFunction.class);
         if (annotation != null) {
-            return (METER.getName() + Const.LINE + ((MeterFunction) annotation).functionName()).toLowerCase();
+            return (METER.getName() + Const.LINE + ((MeterFunction) annotation).functionName()).toLowerCase(Locale.ROOT);
         }
         annotation = doGetAnnotation(aClass, MetricsFunction.class);
         if (annotation != null) {
-            return (METRICS.getName() + Const.LINE + ((MetricsFunction) annotation).functionName()).toLowerCase();
+            return (METRICS.getName() + Const.LINE + ((MetricsFunction) annotation).functionName()).toLowerCase(Locale.ROOT);
         }
         return "";
     }
