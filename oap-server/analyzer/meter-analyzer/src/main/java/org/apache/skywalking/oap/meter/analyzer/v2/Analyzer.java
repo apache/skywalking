@@ -24,7 +24,6 @@ import com.google.common.collect.ImmutableMap;
 import io.vavr.Tuple;
 import io.vavr.Tuple2;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
@@ -484,7 +483,7 @@ public class Analyzer {
     private void createMetric(final ScopeType scopeType,
                               final String dataType,
                               final DownsamplingType downsamplingType) {
-        String downSamplingStr = CaseUtils.toCamelCase(downsamplingType.toString().toLowerCase(Locale.ROOT), false, '_');
+        String downSamplingStr = CaseUtils.toCamelCase(downsamplingType.toString().toLowerCase(), false, '_');
         String functionName = String.format("%s%s", downSamplingStr, StringUtils.capitalize(dataType));
         // Default path (startup): pool + neighbor null → MeterSystem uses its own default pool
         // + MeterClassPackageHolder as loader neighbor. Runtime-rule path: caller provided a

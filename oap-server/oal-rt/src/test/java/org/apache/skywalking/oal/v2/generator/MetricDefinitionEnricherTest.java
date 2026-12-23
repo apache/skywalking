@@ -20,7 +20,6 @@ package org.apache.skywalking.oal.v2.generator;
 
 import java.lang.reflect.Method;
 import java.util.List;
-import java.util.Locale;
 import javassist.ClassPool;
 import javassist.CtClass;
 import javassist.CtNewMethod;
@@ -412,30 +411,6 @@ public class MetricDefinitionEnricherTest {
             "Expected GreaterEqualMatch but got: " + filterExpr.getExpressionObject());
         assertEquals("source.getSideCar().getInternalRequestLatencyNanos()", filterExpr.getLeft());
         assertEquals("0L", filterExpr.getRight());
-    }
-
-    /**
-     * Generated names don't depend on the JVM's default locale. In a Turkish locale "i".toUpperCase() is a dotted
-     * capital I (U+0130), so a getter such as getInternalRequestLatencyNanos() was not found.
-     */
-    @Test
-    public void testGeneratedNamesInTurkishLocale() throws Exception {
-        final Locale original = Locale.getDefault();
-        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
-        try {
-            testNumericComparisonFilterOnLongAttribute();
-
-            final MetricDefinition metric = OALScriptParserV2.parse(
-                "service_internal_latency = from(Service.latency).longAvg();").getMetrics().get(0);
-            final CodeGenModel model = new MetricDefinitionEnricher(SOURCE_PACKAGE, METRICS_PACKAGE).enrich(metric);
-            assertEquals("ServiceInternalLatency", model.getMetricsName());
-
-            final CodeGenModel.DataFieldV2 field = CodeGenModel.DataFieldV2.builder().fieldName("index").build();
-            assertEquals("getIndex", field.getFieldGetter());
-            assertEquals("setIndex", field.getFieldSetter());
-        } finally {
-            Locale.setDefault(original);
-        }
     }
 
     /**

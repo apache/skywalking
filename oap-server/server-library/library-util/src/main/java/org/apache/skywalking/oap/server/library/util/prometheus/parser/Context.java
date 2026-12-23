@@ -21,7 +21,6 @@ package org.apache.skywalking.oap.server.library.util.prometheus.parser;
 import com.google.common.collect.Maps;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.tuple.Pair;
@@ -53,7 +52,7 @@ public class Context {
     private final long now;
 
     void addAllowedNames(String type) {
-        this.type = MetricType.valueOf(type.toUpperCase(Locale.ROOT));
+        this.type = MetricType.valueOf(type.toUpperCase());
         allowedNames.clear();
         switch (this.type) {
             case COUNTER:
