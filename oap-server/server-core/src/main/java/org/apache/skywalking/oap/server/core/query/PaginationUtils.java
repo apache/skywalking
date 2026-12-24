@@ -26,10 +26,23 @@ public enum PaginationUtils {
     INSTANCE;
 
     public Page exchange(Pagination paging) {
+        if (paging == null) {
+            throw new IllegalArgumentException("Pagination must not be null");
+        }
         int limit = paging.getPageSize();
-        int from = paging.getPageSize() * ((paging.getPageNum() == 0 ? 1 : paging.getPageNum()) - 1);
+        if (limit <= 0) {
+            throw new IllegalArgumentException("pageSize must be greater than 0");
+        }
+        int pageNum = paging.getPageNum();
+        if (pageNum < 0) {
+            throw new IllegalArgumentException("pageNum must not be negative");
+        }
+        long from = (long) limit * (Math.max(pageNum, 1) - 1L);
+        if (from > Integer.MAX_VALUE || from + limit > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Pagination offset is out of range");
+        }
 
-        return new Page(from, limit);
+        return new Page((int) from, limit);
     }
 
     @Data

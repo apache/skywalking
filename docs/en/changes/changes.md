@@ -163,6 +163,9 @@
 * Fix MQE and PromQL returning decimals with a comma, such as `12,5` instead of `12.5`, when the JVM's default locale writes them so, such as German, French or Turkish.
 * The OAP now always uses English as its default locale, whatever the language of the host is.
 * Fix the pprof parser leaving its gzip stream open when it parses a profile from memory: the decompressor's native memory was held until the next garbage collection.
+* Validate pagination parameters in `PaginationUtils`: reject negative page numbers, non-positive page sizes, and overflowing offsets instead of sending negative `from`/`limit` values to storage, and compute the JDBC event query's `limit + offset` in `long`.
+* Validate PromQL query parameters and metric regexes: reject negative or non-numeric limits (0 disables the limit for series, labels and label values), reject malformed timestamps and invalid regexes with a `bad_data` error instead of throwing, and stop `/api/v1/series` from overwriting its error status with success.
+* Accept the boolean literal `true` in TraceQL spanset filters (`{true}`, `{true && ...}`).
 * Fix an alarm rule with `increase` or `rate` evaluating its other metrics over more minutes than its `period`: the window is enlarged by the trend range for the trend only, but the extra minutes were left in the other metrics too, so `sum(service_resp_time > 1000) >= 3 && sum(increase(service_cpm, 5) > 0) >= 1` with a `period` of 5 counted the response times of 10 minutes and could fire or stay firing on values older than the period. The metrics snapshot of the alarm showed them as well. A rule with `increase` or `rate` also no longer matches for an entity that has reported nothing for a whole `period`. A `period` below 1 is now refused when the rules are read.
 
 #### UI

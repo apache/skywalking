@@ -21,6 +21,8 @@ package org.apache.skywalking.oap.query.traceql.handler;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.protobuf.ByteString;
+import com.linecorp.armeria.common.AggregatedHttpResponse;
+import com.linecorp.armeria.common.HttpStatus;
 import io.opentelemetry.proto.common.v1.AnyValue;
 import io.opentelemetry.proto.common.v1.KeyValue;
 import io.opentelemetry.proto.resource.v1.Resource;
@@ -50,6 +52,8 @@ import org.mockito.ArgumentCaptor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
@@ -131,6 +135,34 @@ class OTLPTraceQLSpanCompactTest {
         assertEquals("[\"checkout-1\"]", tagValues("resource.service.instance.id").toString());
         // an attribute the copy dropped has no values
         assertEquals("[]", tagValues("span.user.id").toString());
+    }
+
+    @Test
+    void shouldAcceptTrueAndRefuseFalseInSearch() throws Exception {
+        final AggregatedHttpResponse allSpans = handler.search(
+            Optional.of("{true}"),
+            Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+            Optional.of(END_SECONDS - 3600), Optional.of(END_SECONDS), Optional.empty(), Optional.empty()
+        ).aggregate().join();
+        assertEquals(HttpStatus.OK, allSpans.status());
+        assertEquals(1, MAPPER.readTree(allSpans.contentUtf8()).get("traces").size());
+        assertNull(condition().getServiceName());
+
+        final AggregatedHttpResponse filtered = handler.search(
+            Optional.of("{true && resource.service.name = \"checkout\"}"),
+            Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+            Optional.of(END_SECONDS - 3600), Optional.of(END_SECONDS), Optional.empty(), Optional.empty()
+        ).aggregate().join();
+        assertEquals(HttpStatus.OK, filtered.status());
+        assertEquals(1, MAPPER.readTree(filtered.contentUtf8()).get("traces").size());
+
+        final AggregatedHttpResponse refused = handler.search(
+            Optional.of("{false}"),
+            Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+            Optional.of(END_SECONDS - 3600), Optional.of(END_SECONDS), Optional.empty(), Optional.empty()
+        ).aggregate().join();
+        assertEquals(HttpStatus.BAD_REQUEST, refused.status());
+        assertTrue(refused.contentUtf8().contains("false matches no span"), refused.contentUtf8());
     }
 
     private JsonNode tagNames(final String scope) throws Exception {

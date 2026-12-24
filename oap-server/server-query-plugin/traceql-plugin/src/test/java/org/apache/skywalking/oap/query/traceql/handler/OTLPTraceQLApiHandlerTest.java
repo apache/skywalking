@@ -84,6 +84,12 @@ class OTLPTraceQLApiHandlerTest {
             List.of("service.name", "service.instance.id", "remote.service", "deployment.environment"),
             tagsOf(body, "resource"));
         assertEquals(List.of("otel.scope.name", "http.request.method"), tagsOf(body, "span"));
+
+        final JsonNode trueFilterBody = MAPPER.readTree(handler.searchTagsV2(
+            Optional.of("{true}"), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()
+        ).aggregate().join().contentUtf8());
+        assertEquals(tagsOf(body, "resource"), tagsOf(trueFilterBody, "resource"));
+        assertEquals(tagsOf(body, "span"), tagsOf(trueFilterBody, "span"));
     }
 
     @Test
