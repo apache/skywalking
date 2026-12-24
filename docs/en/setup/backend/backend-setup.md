@@ -188,7 +188,7 @@ such as Germany, may still use a decimal comma. Keep the memory options, because
 For example, with the defaults of `bin/oapService.sh`:
 
 ```shell
-JAVA_OPTS="-Xms256M -Xmx4096M -Duser.language=en -Duser.country=US"
+export JAVA_OPTS="-Xms256M -Xmx4096M -Duser.language=en -Duser.country=US"
 ```
 
 ## What's Next
