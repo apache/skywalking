@@ -93,6 +93,27 @@ public class RulesReaderTest {
     }
 
     @Test
+    public void testReadRulesRejectsPeriodBelowOne() {
+        for (int invalid : new int[] {-1, 0}) {
+            IllegalArgumentException e = assertThrows(
+                IllegalArgumentException.class,
+                () -> new RulesReader(new StringReader(periodConfig(invalid)), null).readRules());
+            assertTrue(
+                e.getMessage().contains("period of service_cpm_rule"),
+                "the error must name the rule and the setting, but was: " + e.getMessage());
+        }
+        assertEquals(
+            1, new RulesReader(new StringReader(periodConfig(1)), null).readRules().getRules().get(0).getPeriod());
+    }
+
+    private static String periodConfig(int period) {
+        return "rules:\n"
+            + "  service_cpm_rule:\n"
+            + "    expression: sum(service_percent < 85) >= 1\n"
+            + "    period: " + period + "\n";
+    }
+
+    @Test
     public void testReadRules() {
         RulesReader reader = new RulesReader(this.getClass()
                 .getClassLoader()

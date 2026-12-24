@@ -114,6 +114,10 @@ public class RulesReader {
                 alarmRule.setIncludeNamesRegex((String) settings.getOrDefault("include-names-regex", ""));
                 alarmRule.setExcludeNamesRegex((String) settings.getOrDefault("exclude-names-regex", ""));
                 alarmRule.setPeriod((Integer) settings.getOrDefault("period", 1));
+                if (alarmRule.getPeriod() < 1) {
+                    throw new IllegalArgumentException(
+                        "period of " + k + " must be at least 1, but was: " + alarmRule.getPeriod());
+                }
                 // How many times of checks, the alarm keeps silence after alarm triggered, default as same as period.
                 alarmRule.setSilencePeriod((Integer) settings.getOrDefault("silence-period", alarmRule.getPeriod()));
                 alarmRule.setRecoveryObservationPeriod((Integer) settings.getOrDefault("recovery-observation-period",

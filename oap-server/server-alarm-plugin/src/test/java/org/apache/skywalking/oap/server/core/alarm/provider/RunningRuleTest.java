@@ -250,11 +250,34 @@ public class RunningRuleTest {
 
         DateTime now = DateTime.now();
         runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(now.getMillis()), 70));
+        RunningRule.Window window = getWindow(runningRule, 123);
         // the window has values for 5 minutes more than the period
         for (int minutes = 0; minutes <= 10; minutes++) {
             runningRule.moveTo(now.plusMinutes(minutes).toLocalDateTime());
             Assertions.assertEquals(0, runningRule.check().size());
+            // the snapshot is of the current data, there is none after the period
+            Assertions.assertEquals(minutes >= 5, window.getMqeMetricsSnapshot() == null);
         }
+    }
+
+    @Test
+    public void testLabelStoppedBeforePeriodIsNotSorted() throws IllegalExpressionException {
+        RunningRule runningRule = createBesideTrendRule(
+            "sum(sort_values(endpoint_multiple_values, 1, asc, avg)) > 10 && sum(increase(endpoint_cpm, 5) > 0) >= 1");
+
+        DateTime now = DateTime.now();
+        runningRule.in(getMetaInAlarm(123, "endpoint_cpm"),
+            getMetrics(TimeBucket.getMinuteTimeBucket(now.getMillis()), 200));
+        runningRule.in(getMetaInAlarm(123, "endpoint_cpm"),
+            getMetrics(TimeBucket.getMinuteTimeBucket(now.minusMinutes(5).getMillis()), 100));
+        for (int minutes = 9; minutes >= 0; minutes--) {
+            // p=50 stops more than 5 minutes ago
+            runningRule.in(getMetaInAlarm(123, "endpoint_multiple_values"), getLabeledValueMetrics(
+                TimeBucket.getMinuteTimeBucket(now.minusMinutes(minutes).getMillis()),
+                minutes > 5 ? "{p=99},20|{p=50},50" : "{p=99},20"));
+        }
+
+        Assertions.assertEquals(1, getAlarmFiringMessageList(runningRule.check()).size());
     }
 
     @Test

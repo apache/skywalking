@@ -26,6 +26,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.mqe.rt.grammar.MQEParser;
@@ -140,17 +141,26 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
             result.setError("Unsupported value type: " + dataType);
             return result;
         }
-        result.setResults(mqeValuesList);
         boolean isTrend = ctx.parent instanceof MQEParser.TrendOPContext;
-        if (!isTrend) {
+        if (!isTrend && maxTrendRange > 0) {
             //Trim the redundant data
-            result.getResults().forEach(resultValues -> {
+            mqeValuesList.forEach(resultValues -> {
                 List<MQEValue> mqeValues = resultValues.getValues();
-                if (maxTrendRange > 0 && mqeValues.size() > maxTrendRange) {
+                if (mqeValues.size() > maxTrendRange) {
                     resultValues.setValues(mqeValues.subList(maxTrendRange, mqeValues.size()));
                 }
             });
+            //Drop the labels which only have values in the trimmed data, unless none would remain
+            List<MQEValues> reported = mqeValuesList.stream()
+                                                    .filter(resultValues -> resultValues.getValues()
+                                                                                        .stream()
+                                                                                        .anyMatch(v -> !v.isEmptyValue()))
+                                                    .collect(Collectors.toList());
+            if (!reported.isEmpty()) {
+                mqeValuesList = reported;
+            }
         }
+        result.setResults(mqeValuesList);
         result.setType(ExpressionResultType.TIME_SERIES_VALUES);
         // A metric used both in and outside a trend keeps the values of the trend, they cover the period too.
         if (isTrend || !this.mqeMetricsSnapshot.has(snapshotMetricName)) {

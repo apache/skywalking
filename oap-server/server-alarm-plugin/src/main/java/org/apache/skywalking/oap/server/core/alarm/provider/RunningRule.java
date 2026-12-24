@@ -439,6 +439,7 @@ public class RunningRule {
                 // The entity stopped reporting, only the minutes kept for the trend have values. Don't match on the
                 // empty period, as the sum of no values is 0.
                 if (values.subList(additionalPeriod, size).stream().allMatch(Objects::isNull)) {
+                    this.mqeMetricsSnapshot = null;
                     return false;
                 }
                 TRACE_CONTEXT.set(new DebuggingTraceContext(expression, false, false));
