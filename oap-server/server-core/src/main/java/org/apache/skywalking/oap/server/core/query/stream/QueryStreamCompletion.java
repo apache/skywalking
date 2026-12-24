@@ -30,5 +30,13 @@ public enum QueryStreamCompletion {
      * The query returned as many rows as its limit, and there are more. A storage DAO makes that certain with a
      * {@link LimitedQueryStream}.
      */
-    LIMIT_REACHED
+    LIMIT_REACHED,
+    /**
+     * A stream that follows its source ends because the source did, such as a container that stopped.
+     */
+    SOURCE_ENDED,
+    /**
+     * A stream that follows its source ends because it has been open for as long as it may be.
+     */
+    TIME_LIMIT
 }

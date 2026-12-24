@@ -174,11 +174,19 @@ assert_no_apply_error() {
     [ -z "${err}" ] || fail "${base} reports lastApplyError='${err}' (no-init schema change failed)"
 }
 
+# Each OAP refreshes its list of peers on its own, every 5 s. Right after a start they can disagree about which of
+# them is the main, and the write is refused with HTTP 421 cluster_view_split. Only that answer is retried.
 apply_on() {
-    local base="$1" body="$2" extra="${3:-}"
+    local base="$1" body="$2" extra="${3:-}" out deadline=$(( $(date +%s) + 60 ))
     local -a flags=(--catalog "${CATALOG}" --name "${NAME}" -f "${body}")
     [[ "${extra}" == *allowStorageChange=true* ]] && flags+=(--allow-storage-change)
-    admin "${base}" runtime-rule add "${flags[@]}" || fail "addOrUpdate against ${base} failed"
+    until out="$(admin "${base}" runtime-rule add "${flags[@]}" 2>&1)"; do
+        if [[ "${out}" != *cluster_view_split* ]] || [ "$(date +%s)" -ge "${deadline}" ]; then
+            fail "addOrUpdate against ${base} failed: ${out}"
+        fi
+        log "the OAPs do not agree on the main yet, trying again"
+        sleep 2
+    done
 }
 
 # --- Wait for both OAPs' admin REST to answer through the forwards -----------------
@@ -195,7 +203,7 @@ log "both OAP admin endpoints ready"
 
 # --- Phase 1: apply NEW on OAP-1 — first-time measure creation on a no-init node ----
 log "=== Phase 1: apply (NEW) on OAP-1 — exercises no-init schema creation ==="
-apply_on "${OAP1_BASE}" "${SEED_NEW}" >/dev/null
+apply_on "${OAP1_BASE}" "${SEED_NEW}"
 await_status "${OAP1_BASE}" "ACTIVE"
 assert_no_apply_error "${OAP1_BASE}"
 hash_initial="$(list_hash "${OAP1_BASE}")"
@@ -206,7 +214,7 @@ log "OAP-2 converged to ${hash_initial:0:8}…"
 
 # --- Phase 2: STRUCTURAL update on OAP-1 — second measure created on no-init --------
 log "=== Phase 2: STRUCTURAL on OAP-1 ==="
-apply_on "${OAP1_BASE}" "${SEED_STRUCT}" "allowStorageChange=true" >/dev/null
+apply_on "${OAP1_BASE}" "${SEED_STRUCT}" "allowStorageChange=true"
 # Structural apply is async: wait for OAP-1's own contentHash to ADVANCE (the row is ACTIVE before
 # and after, so await_status "ACTIVE" alone would read the stale pre-apply hash) before capturing it.
 hash_struct="$(await_hash_change "${OAP1_BASE}" "${hash_initial}")"

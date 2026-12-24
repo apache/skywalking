@@ -589,13 +589,19 @@ query-server:
 query-stream:
   selector: ${SW_QUERY_STREAM:default}
   default:
-    # Streams served at once, all sources together. Before JDK 25 each one occupies a thread of the pool that the other
-    # query APIs on the same server use, 200 threads at most.
+    # Streams served at once that do not follow their source, all sources together. Before JDK 25 each stream, also one that
+    # follows, occupies a thread of the pool that the other query APIs on the same server use, 200 threads at most.
     maxConcurrentStreams: ${SW_QUERY_STREAM_MAX_CONCURRENT_STREAMS:50}
-    # The longest a stream may take, in seconds.
+    # The longest a stream may take that does not follow its source, in seconds.
     timeout: ${SW_QUERY_STREAM_TIMEOUT:60}
     # How often a stream that has no rows to send says that it is still working, in seconds.
     progressInterval: ${SW_QUERY_STREAM_PROGRESS_INTERVAL:10}
+    # Streams that follow their source served at once, besides maxConcurrentStreams.
+    maxFollowStreams: ${SW_QUERY_STREAM_MAX_FOLLOW_STREAMS:50}
+    # The longest a stream may follow its source, in seconds.
+    maxFollowTime: ${SW_QUERY_STREAM_MAX_FOLLOW_TIME:1800}
+    # Serve the logs of Pods from Kubernetes. The switch is the one of the GraphQL on-demand Pod logs, see the note there.
+    enableOnDemandPodLog: ${SW_ENABLE_ON_DEMAND_POD_LOG:false}
 
 query:
   selector: ${SW_QUERY:graphql}
