@@ -162,6 +162,7 @@
 * Fix the OAP failing to start when the JVM's default locale is Turkish or Azerbaijani. Names were changed to upper or lower case with the default locale, where `i` and `I` are not a pair, so the generated OAL code called `getİnputTokens()` instead of `getInputTokens()`. MAL rules with a `MIN` or `SUM_PER_MIN` downsampling, Prometheus text with a histogram and a shipped LAL rule failed for the same reason.
 * Fix MQE and PromQL returning decimals with a comma, such as `12,5` instead of `12.5`, when the JVM's default locale writes them so, such as German, French or Turkish.
 * The OAP now always uses English as its default locale, whatever the language of the host is.
+* Fix the pprof parser leaving its gzip stream open when it parses a profile from memory: the decompressor's native memory was held until the next garbage collection.
 * Accept the boolean literal `true` in TraceQL spanset filters (`{true}`, `{true && ...}`).
 
 #### UI
