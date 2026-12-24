@@ -21,11 +21,19 @@ package org.apache.skywalking.oap.query.promql.handler;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linecorp.armeria.common.HttpResponse;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import org.apache.skywalking.oap.query.promql.PromQLConfig;
 import org.apache.skywalking.oap.server.core.CoreModule;
+import org.apache.skywalking.oap.server.core.query.MetadataQueryService;
+import org.apache.skywalking.oap.server.core.query.MetricDefinition;
 import org.apache.skywalking.oap.server.core.query.MetricsMetadataQueryService;
+import org.apache.skywalking.oap.server.core.query.enumeration.MetricsType;
 import org.apache.skywalking.oap.server.core.query.enumeration.Scope;
+import org.apache.skywalking.oap.server.core.query.type.Service;
 import org.apache.skywalking.oap.server.library.module.ModuleDefine;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
 import org.apache.skywalking.oap.server.library.module.ModuleProvider;
@@ -39,17 +47,22 @@ import static org.mockito.Mockito.when;
 
 class PromQLApiHandlerValidationTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private ModuleManager moduleManager;
+    private ModuleProvider moduleProvider;
+    private MetadataQueryService metadataQueryService;
     private PromQLApiHandler handler;
 
     @BeforeEach
-    void setUp() {
-        ModuleManager moduleManager = mock(ModuleManager.class);
+    void setUp() throws Exception {
+        moduleManager = mock(ModuleManager.class);
         ModuleDefine moduleDefine = mock(ModuleDefine.class);
-        ModuleProvider moduleProvider = mock(ModuleProvider.class);
+        moduleProvider = mock(ModuleProvider.class);
+        metadataQueryService = mock(MetadataQueryService.class);
         when(moduleManager.find(CoreModule.NAME)).thenReturn(moduleDefine);
         when(moduleDefine.provider()).thenReturn(moduleProvider);
         when(moduleProvider.getService(MetricsMetadataQueryService.class))
             .thenReturn(new MetricsMetadataQueryService());
+        when(moduleProvider.getService(MetadataQueryService.class)).thenReturn(metadataQueryService);
         handler = new PromQLApiHandler(moduleManager, new PromQLConfig());
     }
 
@@ -64,6 +77,24 @@ class PromQLApiHandlerValidationTest {
     void metadataAcceptsNestedQuantifierRegex() throws Exception {
         JsonNode body = body(handler.metadata(Optional.empty(), Optional.of("(a+)+")));
         assertEquals("success", body.path("status").asText());
+    }
+
+    @Test
+    void metadataZeroLimitReturnsNothing() throws Exception {
+        MetricsMetadataQueryService metadataService = mock(MetricsMetadataQueryService.class);
+        when(metadataService.listMetrics("")).thenReturn(Arrays.asList(
+            new MetricDefinition("metric_a", MetricsType.REGULAR_VALUE, "service"),
+            new MetricDefinition("metric_b", MetricsType.REGULAR_VALUE, "service")
+        ));
+        when(moduleProvider.getService(MetricsMetadataQueryService.class)).thenReturn(metadataService);
+        handler = new PromQLApiHandler(moduleManager, new PromQLConfig());
+
+        JsonNode emptyBody = body(handler.metadata(Optional.of("0"), Optional.empty()));
+        assertEquals("success", emptyBody.path("status").asText());
+        assertTrue(emptyBody.path("data").isEmpty());
+
+        JsonNode limitedBody = body(handler.metadata(Optional.of("1"), Optional.empty()));
+        assertEquals(1, limitedBody.path("data").size());
     }
 
     @Test
@@ -106,7 +137,7 @@ class PromQLApiHandlerValidationTest {
     }
 
     @Test
-    void zeroLimitIsDisabled() throws Exception {
+    void zeroLimitIsDisabledForLabelsAndLabelValues() throws Exception {
         JsonNode labelsBody = body(handler.labels(
             Optional.empty(), Optional.empty(), Optional.empty(), Optional.of("0")));
         assertEquals("success", labelsBody.path("status").asText());
@@ -120,15 +151,36 @@ class PromQLApiHandlerValidationTest {
             "scope", Optional.empty(), Optional.empty(), Optional.empty(), Optional.of("0")));
         assertEquals("success", scopeValuesBody.path("status").asText());
         assertEquals(Scope.values().length, scopeValuesBody.path("data").size());
+    }
 
-        JsonNode seriesBody = body(handler.series("unknown_metric", "100", "200", Optional.of("0")));
-        assertEquals("success", seriesBody.path("status").asText());
+    @Test
+    void seriesTrafficLimitFromParameterAndLabel() throws Exception {
+        List<Service> services = new ArrayList<>();
+        for (int i = 0; i < 150; i++) {
+            Service service = new Service();
+            service.setName("service-" + i);
+            service.setLayers(Collections.singleton("GENERAL"));
+            services.add(service);
+        }
+        when(metadataQueryService.listServices("GENERAL", null)).thenReturn(services);
+
+        assertEquals(100, seriesDataSize("service_traffic{layer='GENERAL'}", Optional.empty()));
+        assertEquals(100, seriesDataSize("service_traffic{layer='GENERAL'}", Optional.of("0")));
+        assertEquals(10, seriesDataSize("service_traffic{layer='GENERAL'}", Optional.of("10")));
+        assertEquals(120, seriesDataSize("service_traffic{layer='GENERAL', limit='120'}", Optional.of("0")));
+        assertEquals(0, seriesDataSize("service_traffic{layer='GENERAL', limit='0'}", Optional.empty()));
     }
 
     @Test
     void queryRejectsInvalidTimestamp() throws Exception {
         assertBadData(handler.query("up", Optional.of("NaN"), Optional.empty()));
         assertBadData(handler.query_range("up", "bad", "200", Optional.empty(), Optional.empty()));
+    }
+
+    private int seriesDataSize(String match, Optional<String> limit) throws Exception {
+        JsonNode body = body(handler.series(match, "100", "200", limit));
+        assertEquals("success", body.path("status").asText());
+        return body.path("data").size();
     }
 
     private static void assertBadData(HttpResponse response) throws Exception {

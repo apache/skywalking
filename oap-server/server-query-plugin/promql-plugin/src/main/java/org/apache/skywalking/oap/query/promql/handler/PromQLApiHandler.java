@@ -192,7 +192,7 @@ public class PromQLApiHandler {
         @Param("metric") Optional<String> metric) throws JsonProcessingException {
         MetadataQueryRsp response = new MetadataQueryRsp();
         try {
-            int inputLimit = normalizeLimit(parseLimit(limit, Integer.MAX_VALUE));
+            int inputLimit = parseLimit(limit, Integer.MAX_VALUE);
             String regex = metric.orElse("");
             List<MetricDefinition> definitionList = getMetricsMetadataQueryService().listMetrics(regex);
             int maxNum = Math.min(inputLimit, definitionList.size());
@@ -737,11 +737,6 @@ public class PromQLApiHandler {
         return validateLimit(parsed);
     }
 
-    // 0 means disabled in the Prometheus API, so it is mapped to the largest value internally.
-    private static int normalizeLimit(int limit) {
-        return limit == 0 ? Integer.MAX_VALUE : limit;
-    }
-
     private static long toStreamLimit(int limitNum) {
         return limitNum == 0 ? Long.MAX_VALUE : limitNum;
     }
@@ -915,9 +910,9 @@ public class PromQLApiHandler {
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("Invalid limit label: " + limitLabel, e);
         }
-        int paramLimit = normalizeLimit(parseLimit(limitParam, 0));
-        int effectiveLimit = Math.min(paramLimit, normalizeLimit(labelLimit));
-        return effectiveLimit == Integer.MAX_VALUE ? 0 : effectiveLimit;
+        // 0 disables the limit of the parameter only, the label always bounds a traffic query
+        int paramLimit = parseLimit(limitParam, 0);
+        return paramLimit == 0 ? labelLimit : Math.min(paramLimit, labelLimit);
     }
 
     private static Pattern compilePattern(String regex) throws IllegalExpressionException {
@@ -943,20 +938,20 @@ public class PromQLApiHandler {
                 }
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
                 List<Service> services = metadataQuery.listServices(layer).join();
-                services.stream().filter(s -> !s.getName().equals(serviceName)).limit(toStreamLimit(limitNum)).forEach(result::add);
+                services.stream().filter(s -> !s.getName().equals(serviceName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(serviceName);
                 List<Service> services = metadataQuery.listServices(layer).join();
-                services.stream().filter(s -> pattern.matcher(s.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                services.stream().filter(s -> pattern.matcher(s.getName()).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(serviceName);
                 List<Service> services = metadataQuery.listServices(layer).join();
-                services.stream().filter(s -> !pattern.matcher(s.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                services.stream().filter(s -> !pattern.matcher(s.getName()).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
             List<Service> services = metadataQuery.listServices(
                 parseResult.getLabelMap().get(LabelName.LAYER.getLabel())).join();
-            services.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
+            services.stream().limit(limitNum).forEach(result::add);
         }
         return result;
     }
@@ -981,16 +976,16 @@ public class PromQLApiHandler {
             if (matcher.getMatchOp() == PromQLParser.EQ) {
                 instances.stream().filter(n -> n.getName().equals(instanceName)).findFirst().ifPresent(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
-                instances.stream().filter(n -> !n.getName().equals(instanceName)).limit(toStreamLimit(limitNum)).forEach(result::add);
+                instances.stream().filter(n -> !n.getName().equals(instanceName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(instanceName);
-                instances.stream().filter(n -> pattern.matcher(n.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                instances.stream().filter(n -> pattern.matcher(n.getName()).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(instanceName);
-                instances.stream().filter(n -> !pattern.matcher(n.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                instances.stream().filter(n -> !pattern.matcher(n.getName()).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
-            instances.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
+            instances.stream().limit(limitNum).forEach(result::add);
         }
         return result;
     }
@@ -1009,8 +1004,7 @@ public class PromQLApiHandler {
         }
         List<Endpoint> result = new ArrayList<>();
         List<Endpoint> endpoints = metadataQuery.findEndpoint(
-            keyword, IDManager.ServiceID.buildId(serviceName, Layer.valueOf(layer).isNormal()),
-            normalizeLimit(limitNum), duration
+            keyword, IDManager.ServiceID.buildId(serviceName, Layer.valueOf(layer).isNormal()), limitNum, duration
         ).join();
         MatcherSetResult.NameMatcher matcher = parseResult.getNameMatcher();
         if (matcher != null) {
@@ -1018,16 +1012,16 @@ public class PromQLApiHandler {
             if (matcher.getMatchOp() == PromQLParser.EQ) {
                 endpoints.stream().filter(e -> e.getName().equals(endpointName)).findFirst().ifPresent(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
-                endpoints.stream().filter(e -> !e.getName().equals(endpointName)).limit(toStreamLimit(limitNum)).forEach(result::add);
+                endpoints.stream().filter(e -> !e.getName().equals(endpointName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(endpointName);
-                endpoints.stream().filter(e -> pattern.matcher(e.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                endpoints.stream().filter(e -> pattern.matcher(e.getName()).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(endpointName);
-                endpoints.stream().filter(e -> !pattern.matcher(e.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                endpoints.stream().filter(e -> !pattern.matcher(e.getName()).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
-            endpoints.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
+            endpoints.stream().limit(limitNum).forEach(result::add);
         }
         return result;
     }
@@ -1043,18 +1037,18 @@ public class PromQLApiHandler {
                     .filter(s -> s.equals(serviceName)).findFirst().ifPresent(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
                 serviceNames.stream()
-                    .filter(s -> !s.equals(serviceName)).limit(toStreamLimit(limitNum)).forEach(result::add);
+                    .filter(s -> !s.equals(serviceName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(serviceName);
                 serviceNames.stream()
-                    .filter(s -> pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                    .filter(s -> pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(serviceName);
                 serviceNames.stream()
-                    .filter(s -> !pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                    .filter(s -> !pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
-            serviceNames.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
+            serviceNames.stream().limit(limitNum).forEach(result::add);
         }
         return result;
     }
@@ -1071,16 +1065,16 @@ public class PromQLApiHandler {
             if (matcher.getMatchOp() == PromQLParser.EQ) {
                 remoteServices.stream().filter(s -> s.equals(remoteServiceName)).findFirst().ifPresent(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
-                remoteServices.stream().filter(s -> !s.equals(remoteServiceName)).limit(toStreamLimit(limitNum)).forEach(result::add);
+                remoteServices.stream().filter(s -> !s.equals(remoteServiceName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(remoteServiceName);
-                remoteServices.stream().filter(s -> pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                remoteServices.stream().filter(s -> pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(remoteServiceName);
-                remoteServices.stream().filter(s -> !pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                remoteServices.stream().filter(s -> !pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
-            remoteServices.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
+            remoteServices.stream().limit(limitNum).forEach(result::add);
         }
         return result;
     }
@@ -1097,16 +1091,16 @@ public class PromQLApiHandler {
             if (matcher.getMatchOp() == PromQLParser.EQ) {
                 spanNames.stream().filter(s -> s.equals(spanName)).findFirst().ifPresent(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
-                spanNames.stream().filter(s -> !s.equals(spanName)).limit(toStreamLimit(limitNum)).forEach(result::add);
+                spanNames.stream().filter(s -> !s.equals(spanName)).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(spanName);
-                spanNames.stream().filter(s -> pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                spanNames.stream().filter(s -> pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(spanName);
-                spanNames.stream().filter(s -> !pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
+                spanNames.stream().filter(s -> !pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
             }
         } else {
-            spanNames.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
+            spanNames.stream().limit(limitNum).forEach(result::add);
         }
         return result;
     }
