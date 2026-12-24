@@ -26,7 +26,6 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.mqe.rt.grammar.MQEParser;
@@ -126,13 +125,16 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
                     entity.getName(), metricName, queryLabels, windowTimes, parent.baseline_type()
                                                                      .getStart()
                                                                      .getType());
+                removeLabelsBeforePeriod(mqeValuesList);
                 snapshotMetricName = parent.getText();
             } else {
                 Map<String, DataTable> timeValues = labeledValuesMap.get(metricName);
-                if (CollectionUtils.isEmpty(timeValues)) {
+                List<String> periodTimes = windowTimes.subList(maxTrendRange, windowSize);
+                if (CollectionUtils.isEmpty(timeValues) || periodTimes.stream().noneMatch(timeValues::containsKey)) {
                     mqeValuesList = buildEmptyMQEValuesList();
                 } else {
                     mqeValuesList = buildLabledMqeValuesList(timeValues, queryLabels, windowTimes);
+                    removeLabelsBeforePeriod(mqeValuesList);
                 }
             }
             result.setLabeledResult(true);
@@ -150,15 +152,6 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
                     resultValues.setValues(mqeValues.subList(maxTrendRange, mqeValues.size()));
                 }
             });
-            //Drop the labels which only have values in the trimmed data, unless none would remain
-            List<MQEValues> reported = mqeValuesList.stream()
-                                                    .filter(resultValues -> resultValues.getValues()
-                                                                                        .stream()
-                                                                                        .anyMatch(v -> !v.isEmptyValue()))
-                                                    .collect(Collectors.toList());
-            if (!reported.isEmpty()) {
-                mqeValuesList = reported;
-            }
         }
         result.setResults(mqeValuesList);
         result.setType(ExpressionResultType.TIME_SERIES_VALUES);
@@ -185,6 +178,14 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
             });
         }
         return result;
+    }
+
+    //Only the labels which have values in the period are evaluated, as in a rule without a trend
+    private void removeLabelsBeforePeriod(List<MQEValues> mqeValuesList) {
+        mqeValuesList.removeIf(labelValues -> labelValues.getValues()
+                                                         .subList(maxTrendRange, windowSize)
+                                                         .stream()
+                                                         .allMatch(MQEValue::isEmptyValue));
     }
 
     private ArrayList<String> initWindowTimes() {
