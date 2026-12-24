@@ -20,6 +20,12 @@ package org.apache.skywalking.oap.server.core.query;
 
 import java.util.List;
 import org.apache.skywalking.oap.server.core.otlp.OTLPServiceTraffic;
+import org.apache.skywalking.oap.server.core.query.input.Duration;
+import org.apache.skywalking.oap.server.core.query.input.OTLPTraceQueryCondition;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStream;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamUnsupportedException;
+import org.apache.skywalking.oap.server.core.query.type.trace.v2.StoredTrace;
 import org.apache.skywalking.oap.server.core.storage.StorageModule;
 import org.apache.skywalking.oap.server.core.storage.query.IOTLPTraceQueryDAO;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
@@ -29,10 +35,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 public class OTLPTraceQueryServiceTest {
+    private static final QueryStreamOptions OPTIONS =
+        new QueryStreamOptions(java.time.Duration.ofSeconds(1), java.time.Duration.ofSeconds(1));
+
     private IOTLPTraceQueryDAO dao;
     private OTLPTraceQueryService service;
 
@@ -75,5 +88,30 @@ public class OTLPTraceQueryServiceTest {
         traffic.setServiceName(serviceName);
         traffic.setLayer(layer);
         return traffic;
+    }
+
+    @Test
+    public void streamsTheTracesOfTheStorage() throws Exception {
+        final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
+        condition.setQueryDuration(new Duration());
+        final QueryStream<StoredTrace> stream = mock(QueryStream.class);
+        when(dao.streamTraces(condition, OPTIONS)).thenReturn(stream);
+
+        assertSame(stream, service.streamTraces(condition, OPTIONS));
+    }
+
+    @Test
+    public void aStorageThatDoesNotStreamRefuses() throws Exception {
+        final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
+        condition.setQueryDuration(new Duration());
+        when(dao.streamTraces(any(), any())).thenCallRealMethod();
+
+        assertThrows(QueryStreamUnsupportedException.class, () -> service.streamTraces(condition, OPTIONS));
+    }
+
+    @Test
+    public void aStreamNeedsATimeRange() {
+        assertThrows(IllegalArgumentException.class, () -> service.streamTraces(new OTLPTraceQueryCondition(), OPTIONS));
+        verifyNoInteractions(dao);
     }
 }

@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.server.core.query.stream;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import javax.annotation.Nullable;
@@ -68,7 +69,7 @@ public interface QueryStream<T> extends Closeable {
     void close();
 
     /**
-     * @param converter converts one row when it is read
+     * @param converter converts one row when it is read, or leaves it out
      * @param <R>       the row type after the conversion
      * @return this stream with its rows converted; closing it closes this one
      */
@@ -82,15 +83,27 @@ public interface QueryStream<T> extends Closeable {
 
             @Override
             public List<R> next() throws IOException {
-                final List<T> rows = source.next();
-                if (rows == null) {
-                    return null;
+                final long startNanos = System.nanoTime();
+                for (List<T> rows = source.next(); rows != null; rows = source.next()) {
+                    final List<R> converted = new ArrayList<>(rows.size());
+                    for (final T row : rows) {
+                        final R result = converter.convert(row);
+                        if (result != null) {
+                            converted.add(result);
+                        }
+                    }
+                    if (rows.isEmpty() || !converted.isEmpty() || isProgressDue(startNanos)) {
+                        return converted;
+                    }
+                    // Every row was left out. The source reports no progress while it has rows, so an empty list is due
+                    // once per interval, and not for each such batch.
                 }
-                final List<R> converted = new ArrayList<>(rows.size());
-                for (final T row : rows) {
-                    converted.add(converter.convert(row));
-                }
-                return converted;
+                return null;
+            }
+
+            private boolean isProgressDue(final long startNanos) throws IOException {
+                final Duration interval = source.header().getProgressInterval();
+                return interval != null && System.nanoTime() - startNanos >= interval.toNanos();
             }
 
             @Override
@@ -107,6 +120,12 @@ public interface QueryStream<T> extends Closeable {
 
     @FunctionalInterface
     interface RowConverter<T, R> {
+        /**
+         * @param row the row of the source
+         * @return the converted row, or null to leave it out
+         * @throws IOException if the row cannot be read
+         */
+        @Nullable
         R convert(T row) throws IOException;
     }
 }

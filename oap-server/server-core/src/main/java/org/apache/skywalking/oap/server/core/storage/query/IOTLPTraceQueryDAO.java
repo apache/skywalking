@@ -24,8 +24,12 @@ import javax.annotation.Nullable;
 import org.apache.skywalking.oap.server.core.otlp.OTLPServiceTraffic;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
 import org.apache.skywalking.oap.server.core.query.input.OTLPTraceQueryCondition;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStream;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamUnsupportedException;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingSpan;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingTraceContext;
+import org.apache.skywalking.oap.server.core.query.type.trace.v2.StoredTrace;
 import org.apache.skywalking.oap.server.core.storage.DAO;
 import org.apache.skywalking.oap.server.core.storage.query.proto.SpanWrapper;
 
@@ -69,6 +73,21 @@ public interface IOTLPTraceQueryDAO extends DAO {
      * Elasticsearch and JDBC read its {@code data_binary} for it, BanyanDB returns an empty span.
      */
     List<List<SpanWrapper>> queryTraces(OTLPTraceQueryCondition condition) throws IOException;
+
+    /**
+     * The traces of {@link #queryTraces} in the same order, handed over while the storage still searches. Only BanyanDB
+     * can do so.
+     *
+     * @param condition the condition, whose limit is that of the stream
+     * @param options   how the stream runs
+     * @return the traces, which the caller has to close
+     * @throws QueryStreamUnsupportedException if the storage cannot stream
+     * @throws IOException                     if the query cannot be started
+     */
+    default QueryStream<StoredTrace> streamTraces(final OTLPTraceQueryCondition condition,
+                                                  final QueryStreamOptions options) throws IOException {
+        throw new QueryStreamUnsupportedException("the storage cannot stream OTLP traces, only BanyanDB can");
+    }
 
     default List<SpanWrapper> queryTraceByIdDebuggable(final String traceId,
                                                        @Nullable final Duration duration) throws IOException {
