@@ -49,3 +49,32 @@ verify:
         - ../traceql-cases.yaml
         - ../tal-cases.yaml
         - ../log-cases.yaml
+    # The streaming query returns the trace list of the same TraceQL search, over HTTP/1.1 and HTTP/2: status 200, a header, a
+    # line per trace, and a trailer that counts them. The range ends before now, so no new trace comes between the two queries.
+    # Prints the sentinel only when every check passes.
+    - query: |
+        end=$(($(date +%s)-20)); start=$((end-1800))
+        utc() { date -u -d @$1 '+%Y-%m-%d %H%M%S'; }
+        fail() { echo "$http, limit $limit: $1"; echo "$lines" | cut -c1-300 | head -5; exit 1; }
+        q='{resource.service.name=\"productcatalogservice\" && kind=server}'
+        searched=$(curl -s -G http://${oap_host}:${oap_3200}/otlp/api/search --data-urlencode "q=$(echo "$q" | tr -d '\\')" -d start=$start -d end=$end -d limit=5000 | jq -r '.traces[].traceID')
+        for http in --http1.1 --http2-prior-knowledge; do
+          for limit in 1 5000; do
+            body='{"condition":{"query":"'$q'","queryDuration":{"start":"'$(utc $start)'","end":"'$(utc $end)'","step":"SECOND"},"limit":'$limit'}}'
+            lines=$(curl -sN $http -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$body" http://${oap_host}:${oap_12800}/query/stream/otlp-traces)
+            # curl adds the status after the last line, which ends with a line break when the answer is a stream
+            [ "$(echo "$lines" | tail -1)" = 200 ] || fail "bad status"
+            lines=$(echo "$lines" | sed '$d')
+            echo "$lines" | head -1 | jq -e ".header | .source == \"otlp-traces\" and .incremental and .limit == $limit" > /dev/null || fail "bad header"
+            # only a trace that counts the service and lists nothing but its server spans is right
+            streamed=$(echo "$lines" | jq -r '.otlpTrace // empty | select(.serviceStats.productcatalogservice.spanCount > 0)
+              | select([.spanSets[].spans[].attributes | map({(.key): .value.stringValue}) | add]
+                | length > 0 and all(.["service.name"] == "productcatalogservice" and .["span.kind"] == "SPAN_KIND_SERVER")) | .traceID')
+            [ $limit = 1 ] && completion=LIMIT_REACHED && expected=$(echo "$searched" | head -1) || { completion=EXHAUSTED; expected=$searched; }
+            [ -n "$streamed" ] && [ "$streamed" = "$expected" ] || fail "other traces than the search"
+            rows=$(echo "$streamed" | wc -l)
+            echo "$lines" | tail -1 | jq -e ".trailer == {rows: $rows, completion: \"$completion\"}" > /dev/null || fail "bad trailer for $rows traces"
+          done
+        done
+        echo otlp-trace-stream-ok
+      expected: ../expected/otlp-trace-stream-ok.yml

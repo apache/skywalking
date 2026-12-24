@@ -311,15 +311,19 @@ Tempo API under `/otlp`, and that API does not stream. The route streams the sam
 - An `otlpTrace` row is the same object as in the search, with `rootFound` added, so a client uses one mapping for both. The
   [comparison](#otlp-traces-the-traceql-search-and-the-stream) shows them side by side. It is made from the compact copy of each
   span, not from the whole span, and `GET /otlp/api/v2/traces/{traceId}` stays the way to read a whole trace.
-- An attribute always keeps its own type. The search renders an attribute as text when the spans of one answer differ in it,
+- A number or a boolean keeps its own type. The search renders it as text when the spans of one answer differ in it,
   because Grafana needs one type per column. A stream cannot know the types of the rows that follow. For the same reason
   a span does not get an attribute with an empty value because another span has that attribute, as it does in the search.
-- `rootFound` tells whether the root span is in the row. It can be missing because it was not reported, or, when `idsMayRepeat`
-  is `true`, because it is in the other row of the trace. `rootServiceName` and `rootTraceName` are then those of the first span
-  in the row. A client that joins the rows of a trace takes both names from the row with `rootFound`.
+- `rootFound` tells whether the root span is among the spans that `serviceStats` counts, listed or not. It
+  can be missing because it was not reported, or, when `idsMayRepeat` is `true`, because it is in the other row of the trace.
+  `rootServiceName` and `rootTraceName` are then those of the first span in the row. A client that joins the rows of a trace
+  takes both names from the row with `rootFound`.
 - `serviceStats` is in every row. It has the `spanCount` and the `errorCount` of each service, over all spans of the trace in the
   row and not only those that match, so a client can add up two rows of a trace. A span with the status `ERROR` counts as an error.
-- There is no page number, because TraceQL has none. `LIMIT_REACHED` means that more traces match.
+- There is no page number, because TraceQL has none.
+- The search leaves a trace out when the storage found it but no single span in it matches the whole expression. The stream
+  leaves it out too, but it counts toward `limit`. `LIMIT_REACHED` therefore means that the storage has more traces for the
+  condition, and not that the search would list one of them.
 
 ### On-demand Pod logs
 
@@ -386,4 +390,5 @@ curl -N -X POST http://127.0.0.1:12800/query/stream/traces -H 'Content-Type: app
 }'
 ```
 
-Delivery is in steps, each usable on its own: the module with the traces route, then Pod logs, then logs, then the UI.
+Delivery is in steps, each usable on its own: the module with the traces route, then Pod logs, then OTLP traces, then logs, then
+the UI.

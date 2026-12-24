@@ -825,6 +825,9 @@ messages and the instrumentation scope are exactly what the SDK exported.
 The datasource is available on every storage. `coldStage=true` on `/api/search` and `/api/v2/traces/{traceId}`
 reads the BanyanDB cold stage instead of the hot and warm stages and needs `start` and `end`.
 
+The search returns its result as one document. On BanyanDB since 0.13, the [streaming query API](streaming-query.md#otlp-traces)
+returns the same traces one by one, while the storage finds them.
+
 ### TraceQL Field Mapping
 | TraceQL field                     | Stored column / index                                                                        |
 |-----------------------------------|----------------------------------------------------------------------------------------------|
