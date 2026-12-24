@@ -73,7 +73,7 @@ public class JDBCEventQueryDAO implements IEventQueryDAO {
             } else {
                 sql += " order by " + Event.TIMESTAMP + " asc";
             }
-            sql += " limit " + (page.getLimit() + page.getFrom());
+            sql += " limit " + ((long) page.getLimit() + page.getFrom());
             if (log.isDebugEnabled()) {
                 log.debug("Query SQL: {}, parameters: {}", sql, parameters);
             }
@@ -127,7 +127,7 @@ public class JDBCEventQueryDAO implements IEventQueryDAO {
             } else {
                 sql += " order by " + Event.TIMESTAMP + " asc";
             }
-            sql += " limit " + (page.getLimit() + page.getFrom());
+            sql += " limit " + ((long) page.getLimit() + page.getFrom());
             if (log.isDebugEnabled()) {
                 log.debug("Query SQL: {}, parameters: {}", sql, parameters);
             }
