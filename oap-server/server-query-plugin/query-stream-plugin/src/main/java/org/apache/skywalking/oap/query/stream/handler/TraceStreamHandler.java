@@ -57,7 +57,7 @@ public class TraceStreamHandler {
             return StreamResponse.problem(HttpStatus.BAD_REQUEST, e.getMessage());
         }
         return responder.respond(
-            ctx, "traces", "trace", options -> traceQueryService.streamTraces(condition, options));
+            ctx, "traces", "trace", false, options -> traceQueryService.streamTraces(condition, options));
     }
 
     /**
@@ -95,20 +95,10 @@ public class TraceStreamHandler {
             }
             return;
         }
-        if (duration.getStart() == null || duration.getEnd() == null || duration.getStep() == null) {
-            throw new BadStreamRequestException("condition.queryDuration needs start, end and step");
-        }
-        try {
-            // The storage takes a range without a positive start as no range at all.
-            if (duration.getStartTimestamp() <= 0) {
-                throw new BadStreamRequestException("condition.queryDuration has to start after 1970-01-01");
-            }
-            // The end timestamp is that of the step after the end.
-            if (duration.getStartTimestamp() >= duration.getEndTimestamp()) {
-                throw new BadStreamRequestException("condition.queryDuration ends before it starts");
-            }
-        } catch (IllegalArgumentException | UnexpectedException e) {
-            throw new BadStreamRequestException("condition.queryDuration is not valid: " + e.getMessage());
+        DurationValidator.validate("queryDuration", duration);
+        // The storage takes a range without a positive start as no range at all.
+        if (duration.getStartTimestamp() <= 0) {
+            throw new BadStreamRequestException("condition.queryDuration has to start after 1970-01-01");
         }
     }
 

@@ -263,9 +263,10 @@ stream ends for any other reason.
 
 | Setting of `query-stream` | Default | Meaning |
 |---|---|---|
-| `maxConcurrentStreams` | 50 | Streams served at once, all sources together. On a JDK before 25 each one occupies a thread of the pool that the GraphQL queries use too, 200 threads at most, so streams must not be able to take them all. |
+| `maxConcurrentStreams` | 50 | Streams served at once that do not follow, all sources together. On a JDK before 25 each stream, also one that follows, occupies a thread of the pool that the GraphQL queries use too, 200 threads at most, so streams must not be able to take them all. |
 | `timeout` | 60 seconds | The longest a stream that does not follow may take. |
 | `progressInterval` | 10 seconds | How often a stream without rows to send sends a `progress` line, once its header was sent. BanyanDB may take a longer interval than it is asked for, and the header has the one it takes. |
+| `maxFollowStreams` | 50 | Streams that follow served at once. They have a limit of their own because they stay open for as long as a user watches them, and would otherwise keep the other queries out. |
 | `maxFollowTime` | 1800 seconds | The longest a stream may follow. |
 
 ### Sources that cannot stream
