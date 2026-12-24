@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.server.core.query;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
 import org.apache.skywalking.oap.server.core.query.enumeration.MetricsType;
@@ -54,13 +55,13 @@ public class MetricsMetadataQueryService implements Service {
     }
 
     public List<MetricDefinition> listMetrics(String regex) {
+        final Pattern pattern = StringUtil.isNotEmpty(regex) ? RegexUtils.compile(regex) : null;
         return ValueColumnMetadata.INSTANCE.getAllMetadata()
                                            .entrySet()
                                            .stream()
                                            .filter(
                                                metadata ->
-                                                   StringUtil.isNotEmpty(regex) ?
-                                                       metadata.getKey().matches(regex) : true)
+                                                   pattern == null || pattern.matcher(metadata.getKey()).matches())
                                            .map(metadata -> new MetricDefinition(
                                                     metadata.getKey(),
                                                     typeOfMetrics(metadata.getKey()),
