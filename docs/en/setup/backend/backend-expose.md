@@ -40,6 +40,7 @@ internal communication only.
 The native query APIs are served on the core REST server (`core/restPort`, default `12800`) by default:
 
 - GraphQL, `POST /graphql`.
+- The [streaming query API](../../api/streaming-query.md), `POST /query/stream/*`.
 - The AI agent conversation view and files, `GET /ai-agent/conversations/*`.
 - The TTL settings, `GET /status/config/ttl`.
 

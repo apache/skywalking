@@ -39,8 +39,8 @@ stay, and remain the right choice for a small page.
 │ UI     │────────────────►│ query-stream module                  │
 │ CLI    │                 │  one route per source                │
 │ script │ NDJSON lines    │   traces ──► TraceQueryService ──────┼─► BanyanDB
-│        │◄────────────────│   otlp-traces ► OTLP trace query ────┼─► BanyanDB, Elasticsearch, JDBC
-└────────┘ HTTP/1.1 or     │   logs ────► LogQueryService ────────┼─► BanyanDB, Elasticsearch, JDBC
+│        │◄────────────────│   otlp-traces ► OTLP trace query ────┼─► BanyanDB
+└────────┘ HTTP/1.1 or     │   logs ────► LogQueryService ────────┼─► BanyanDB
            HTTP/2          │   pod-logs ► Kubernetes client ──────┼─► Kubernetes API, log follow
                            │                                      │
                            │  shared: events, flow control,       │
@@ -98,7 +98,7 @@ The body is JSON:
 the type of the event:
 
 ```
-{"header":{"source":"traces","incremental":true,"limit":1000,"idsMayRepeat":false,"retrievedTimeRange":{"startTime":1798012800000,"endTime":1798013760000}}}
+{"header":{"source":"traces","incremental":true,"limit":1000,"idsMayRepeat":false,"retrievedTimeRange":{"startTime":1798012800000,"endTime":1798013760000},"progressIntervalMs":10000}}
 {"trace":{"traceId":"a1b2","spans":[{"traceId":"a1b2","segmentId":"…","spanId":0,"…":"…"}]}}
 {"trace":{"traceId":"c3d4","spans":[{"traceId":"c3d4","segmentId":"…","spanId":0,"…":"…"}]}}
 {"progress":{"rows":2}}
@@ -107,9 +107,9 @@ the type of the event:
 
 | Event | Occurs | Members |
 |---|---|---|
-| `header` | once, first | `source`; `incremental`, see [Sources that cannot stream](#sources-that-cannot-stream); `limit`, the most rows the stream returns, absent when there is no limit; `idsMayRepeat`, see [Rows](#rows); `retrievedTimeRange`, in milliseconds, absent when the source has none |
+| `header` | once, first | `source`; `incremental`, whether the source streams, see [Sources that cannot stream](#sources-that-cannot-stream); `limit`, the most rows the stream returns, absent when there is no limit; `idsMayRepeat`, see [Rows](#rows); `retrievedTimeRange`, in milliseconds, absent when the source has none; `progressIntervalMs`, how often a `progress` line comes while there are no rows |
 | `trace`, `otlpTrace`, `log` | once per row | the row, see [Rows](#rows) |
-| `progress` | after the header, when no line was sent for a while | `rows`, the rows sent so far |
+| `progress` | after the header, when no row came for `progressIntervalMs` | `rows`, the rows sent so far |
 | `trailer` | once, last, on success only | `rows`, the rows sent; `completion` |
 | `error` | once, last, on failure only | the problem object of [Errors](#errors) |
 
@@ -118,13 +118,14 @@ the type of the event:
 | Value | Meaning |
 |---|---|
 | `EXHAUSTED` | Every matching row was sent. |
-| `LIMIT_REACHED` | The query returned `limit` rows, so the next page may have more. |
+| `LIMIT_REACHED` | The query returned `limit` rows, and there are more. |
 | `SOURCE_ENDED` | Follow only: the source has ended, such as a container that stopped. |
 | `TIME_LIMIT` | Follow only: the longest time a stream may follow has passed. The client may open a new one. |
 
 **A result is complete only when its trailer arrived.** A stream that ends with an `error` line, or with neither, delivered
 a part of the result, and a client must not present it as the whole. A client that reads page by page asks for the next one
-when `completion` is `LIMIT_REACHED`.
+when `completion` is `LIMIT_REACHED`. There always is one then, because OAP reads one row more than `limit` and does not send it.
+A full page that is also the last one ends with `EXHAUSTED`.
 
 A client ignores an event, or a member of an event, that it does not know. This is how the contract grows: a new kind of
 row or a new header member does not break it.
@@ -133,7 +134,8 @@ row or a new header member does not break it.
 
 - A `trace` row has `traceId` and `spans`, whose elements are the GraphQL `Span` type, sorted as `queryTraces` returns them.
   A trace is never split over two lines.
-- An `otlpTrace` row is one element of `traces` in the answer of the TraceQL search, see [OTLP traces](#otlp-traces).
+- An `otlpTrace` row is one element of `traces` in the answer of the TraceQL search, and says whether the root span is in it,
+  see [OTLP traces](#otlp-traces).
 - A `log` row is the GraphQL `Log` type. `timestamp` is in milliseconds for both log sources. (The GraphQL
   `ondemandPodLogs` returns seconds.)
 - Rows come in the order the condition asks for, and in time order for Pod logs.
@@ -167,7 +169,7 @@ per trace, between a header and a trailer.
 `POST /query/stream/traces` answers with lines:
 
 ```
-{"header":{"source":"traces","incremental":true,"limit":1000,"idsMayRepeat":false,"retrievedTimeRange":{"startTime":1798012800000,"endTime":1798013760000}}}
+{"header":{"source":"traces","incremental":true,"limit":1000,"idsMayRepeat":false,"retrievedTimeRange":{"startTime":1798012800000,"endTime":1798013760000},"progressIntervalMs":10000}}
 {"trace":{"traceId":"a1b2","spans":[{"traceId":"a1b2","segmentId":"…","spanId":0,"…":"…"}]}}
 {"trace":{"traceId":"c3d4","spans":[{"traceId":"c3d4","segmentId":"…","spanId":0,"…":"…"}]}}
 {"trailer":{"rows":2,"completion":"EXHAUSTED"}}
@@ -198,11 +200,11 @@ per trace, between a header and a trailer.
 ]}
 ```
 
-`POST /query/stream/otlp-traces` answers with lines, and each element of `traces` is one of them:
+`POST /query/stream/otlp-traces` answers with lines, and each element of `traces` is one of them, with `rootFound` added:
 
 ```
-{"header":{"source":"otlp-traces","incremental":true,"limit":1000,"idsMayRepeat":false,"retrievedTimeRange":{"startTime":1798012800000,"endTime":1798013760000}}}
-{"otlpTrace":{"traceID":"5b8a…","rootServiceName":"frontend","rootTraceName":"GET /cart","startTimeUnixNano":"1798012805000000000","durationMs":120,"spanSets":[{"matched":2,"spans":[…]}],"serviceStats":{"frontend":{"spanCount":3,"errorCount":0},"cart":{"spanCount":1,"errorCount":0}}}}
+{"header":{"source":"otlp-traces","incremental":true,"limit":1000,"idsMayRepeat":false,"retrievedTimeRange":{"startTime":1798012800000,"endTime":1798013760000},"progressIntervalMs":10000}}
+{"otlpTrace":{"traceID":"5b8a…","rootFound":true,"rootServiceName":"frontend","rootTraceName":"GET /cart","startTimeUnixNano":"1798012805000000000","durationMs":120,"spanSets":[{"matched":2,"spans":[…]}],"serviceStats":{"frontend":{"spanCount":3,"errorCount":0},"cart":{"spanCount":1,"errorCount":0}}}}
 {"otlpTrace":{"traceID":"9c1d…","…":"…"}}
 {"trailer":{"rows":2,"completion":"EXHAUSTED"}}
 ```
@@ -212,7 +214,7 @@ per trace, between a header and a trailer.
 | Endpoint | the Tempo API, on the TraceQL port | with the other stream routes |
 | Condition | `q`, `start`, `end`, `limit`, `spss` and `coldStage` in the URL | `query`, `queryDuration`, `queryOrder`, `limit` and `spansPerSpanSet` in the body; the cold stage is part of `queryDuration` |
 | Order | newest first | `queryOrder`, by start time or by duration |
-| A trace | `traceID`, `rootServiceName`, `rootTraceName`, `startTimeUnixNano`, `durationMs`, `spanSets`, `serviceStats` | the same |
+| A trace | `traceID`, `rootServiceName`, `rootTraceName`, `startTimeUnixNano`, `durationMs`, `spanSets`, `serviceStats` | the same, and `rootFound` |
 | An attribute whose type differs between spans | text on every span of the answer | its own type on each span |
 | Are there more traces | the client compares the number of traces with `limit` | `completion` in the trailer |
 | The same trace twice | no | possible when `idsMayRepeat` is `true`, see [Rows](#rows) |
@@ -244,8 +246,8 @@ by line as the lines arrive, and does not wait for the end of the body. There is
 
 A proxy between the client and OAP must not buffer the response. OAP sends `X-Accel-Buffering: no`, which turns off the buffer
 of nginx, and `Cache-Control: no-store`. The proxy's read timeout must be longer than the `timeout` of the
-stream, because nothing is sent before the header, nor while OAP waits for a source that cannot stream. For a stream that
-follows, it must be longer than the wait for the header, and than the progress interval.
+stream, because nothing is sent before the header. For a stream that follows, it must be longer than the wait for the header,
+and than the progress interval.
 
 ### Flow control and cancellation
 
@@ -257,55 +259,35 @@ or one trace when that is larger.
 A client that disconnects cancels the source at once, also while OAP is waiting for its next row. The same happens when the
 stream ends for any other reason.
 
-Both hold for a source that streams. [Sources that cannot stream](#sources-that-cannot-stream) says what is left of them for
-the others.
-
 ### Limits
 
 | Setting of `query-stream` | Default | Meaning |
 |---|---|---|
-| `maxConcurrentStreams` | 50 | Streams served at once, all sources together. On a JDK before 25 each one occupies a thread of the pool that the GraphQL queries use too, 200 threads at most, so streams must not be able to take them all. |
+| `maxConcurrentStreams` | 50 | Streams served at once that do not follow, all sources together. On a JDK before 25 each stream, also one that follows, occupies a thread of the pool that the GraphQL queries use too, 200 threads at most, so streams must not be able to take them all. |
 | `timeout` | 60 seconds | The longest a stream that does not follow may take. |
-| `progressInterval` | 10 seconds | How often a stream without rows to send sends a `progress` line, once its header was sent. BanyanDB may take a longer interval than it is asked for. A source that cannot stream does not keep an interval. |
+| `progressInterval` | 10 seconds | How often a stream without rows to send sends a `progress` line, once its header was sent. BanyanDB may take a longer interval than it is asked for, and the header has the one it takes. |
+| `maxFollowStreams` | 50 | Streams that follow served at once. They have a limit of their own because they stay open for as long as a user watches them, and would otherwise keep the other queries out. |
 | `maxFollowTime` | 1800 seconds | The longest a stream may follow. |
 
 ### Sources that cannot stream
 
-Every route streams to the client. Only BanyanDB also streams to OAP, so only there does a query of a storage run end to end
-without a result waiting in between. Elasticsearch, OpenSearch and JDBC cannot stream. Where they have the query of a route,
-OAP waits for the ordinary, blocking query, then sends its rows in the same events, with `incremental` set to `false` in the
-header. The client needs one implementation for both.
+Of the storages only BanyanDB can stream. Elasticsearch, OpenSearch and JDBC cannot, and a route that reads from a storage answers
+501 there. OAP does not collect the result of the ordinary query first and then send it as a stream: that would keep the cost
+that this proposal removes, and the client gains nothing over the API that exists.
 
-| Route | Incremental | Not incremental | Not supported, 501 |
+| Route | Streams from | 501 on | The client uses instead |
 |---|---|---|---|
-| `traces` | BanyanDB with trace `StreamQuery` | - | BanyanDB without it, Elasticsearch, OpenSearch, JDBC |
-| `otlp-traces` | BanyanDB with trace `StreamQuery` | Elasticsearch, OpenSearch, JDBC | BanyanDB without it |
-| `logs` | BanyanDB with stream-model `StreamQuery` | Elasticsearch, OpenSearch, JDBC | BanyanDB without it |
-| `pod-logs` | always, from Kubernetes | - | - |
+| `traces` | BanyanDB with trace `StreamQuery` | BanyanDB without it, Elasticsearch, OpenSearch, JDBC | `queryTraces` when `hasQueryTracesV2Support` is `true`, otherwise `queryBasicTraces` with `queryTrace` |
+| `otlp-traces` | BanyanDB with trace `StreamQuery` | BanyanDB without it, Elasticsearch, OpenSearch, JDBC | the TraceQL search |
+| `logs` | BanyanDB with stream-model `StreamQuery` | BanyanDB without it, Elasticsearch, OpenSearch, JDBC | `queryLogs` |
+| `pod-logs` | Kubernetes, with any storage | - | - |
 
-What a client and OAP notice of it:
-
-| | Incremental | Not incremental |
-|---|---|---|
-| The first row is sent | as soon as the source has it | after the whole query |
-| OAP holds | the rows in flight | the whole result |
-| A slow client | holds the source back | has no effect on the query |
-| A client that disconnects | stops the query | leaves the query to run to its end, as a GraphQL query does |
-
-Elasticsearch, OpenSearch and JDBC store segments and have no `queryTraces`. A page there can only count segments, so the
-segments of one trace can be on several pages, and a page can have fewer traces than it asks for. The `traces` route does not
-imitate the query with that. It answers 501, as `queryTraces` fails there. `queryBasicTraces` with `queryTrace` stay the way to
-read traces from these storages. `otlp-traces` does not have this limit: there, these storages already group the matching spans
-by trace before they apply the limit.
+So `incremental` is `true` in every header today. It is in the contract for a source that is added later and has to collect its
+result before the header.
 
 On BanyanDB the routes only use `StreamQuery`. The one for traces needs API version 0.12, which the releases since 0.13 have.
-The API version is not the release: 0.12.0 is a release of API version 0.11. On an older BanyanDB the routes answer 501, and the
-APIs that exist stay the way to query it: `queryTraces` for traces, TraceQL for OTLP traces, and `queryLogs` for logs.
-
-A client that gets 501 from `traces` asks `hasQueryTracesV2Support`, as it does today: `true` means `queryTraces`, `false` means
-`queryBasicTraces` with `queryTrace`.
-
-The ordinary query of a storage that cannot stream keeps the limits it has in the API that exists.
+The API version is not the release: 0.12.0 is a release of API version 0.11. The version does not tell whether `StreamQuery` has
+logs, because traces came first. BanyanDB refuses the call then, and the route answers 501.
 
 ### OTLP traces
 
@@ -326,12 +308,22 @@ Tempo API under `/otlp`, and that API does not stream. The route streams the sam
 
 - `query` is what `q` of `GET /otlp/api/search` accepts, with the same meaning, and `queryDuration` and `limit` are required. Without `query`
   every trace of the time range matches.
-- An `otlpTrace` row is the same object as in the search, so a client uses one mapping for both. The
+- An `otlpTrace` row is the same object as in the search, with `rootFound` added, so a client uses one mapping for both. The
   [comparison](#otlp-traces-the-traceql-search-and-the-stream) shows them side by side. It is made from the compact copy of each
   span, not from the whole span, and `GET /otlp/api/v2/traces/{traceId}` stays the way to read a whole trace.
-- An attribute always keeps its own type. The search renders an attribute as text when the spans of one answer differ in it,
-  because Grafana needs one type per column. A stream cannot know the types of the rows that follow.
-- There is no page number, because TraceQL has none. `LIMIT_REACHED` means that more traces may match.
+- A number or a boolean keeps its own type. The search renders it as text when the spans of one answer differ in it,
+  because Grafana needs one type per column. A stream cannot know the types of the rows that follow. For the same reason
+  a span does not get an attribute with an empty value because another span has that attribute, as it does in the search.
+- `rootFound` tells whether the root span is among the spans that `serviceStats` counts, listed or not. It
+  can be missing because it was not reported, or, when `idsMayRepeat` is `true`, because it is in the other row of the trace.
+  `rootServiceName` and `rootTraceName` are then those of the first span in the row. A client that joins the rows of a trace
+  takes both names from the row with `rootFound`.
+- `serviceStats` is in every row. It has the `spanCount` and the `errorCount` of each service, over all spans of the trace in the
+  row and not only those that match, so a client can add up two rows of a trace. A span with the status `ERROR` counts as an error.
+- There is no page number, because TraceQL has none.
+- The search leaves a trace out when the storage found it but no single span in it matches the whole expression. The stream
+  leaves it out too, but it counts toward `limit`. `LIMIT_REACHED` therefore means that the storage has more traces for the
+  condition, and not that the search would list one of them.
 
 ### On-demand Pod logs
 
@@ -398,4 +390,5 @@ curl -N -X POST http://127.0.0.1:12800/query/stream/traces -H 'Content-Type: app
 }'
 ```
 
-Delivery is in steps, each usable on its own: the module with the traces route, then Pod logs, then logs, then the UI.
+Delivery is in steps, each usable on its own: the module with the traces route, then Pod logs, then OTLP traces, then logs, then
+the UI.

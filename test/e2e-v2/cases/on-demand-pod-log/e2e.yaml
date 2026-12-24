@@ -1,0 +1,115 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# On-demand Pod logs from a real Kubernetes API, with the permissions that the skywalking-helm chart gives to OAP:
+# the GraphQL queries listContainers and ondemandPodLogs, and the streaming query POST /query/stream/pod-logs.
+
+setup:
+  env: kind
+  file: kind.yaml
+  timeout: 30m
+  init-system-environment: ../../script/env
+  kind:
+    import-images:
+      - skywalking/oap:latest
+    expose-ports:
+      - namespace: skywalking
+        resource: service/skywalking-oap
+        port: 12800
+  steps:
+    - name: set PATH
+      command: export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
+    - name: install yq
+      command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh yq
+    - name: install kubectl
+      command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh kubectl
+    - name: install jq
+      command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh jq
+    - name: install helm
+      command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh helm
+    - name: start the Pod whose logs are read
+      path: workload.yaml
+    - name: install SkyWalking and BanyanDB via helm
+      command: |
+        export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
+        helm -n skywalking install skywalking \
+          oci://ghcr.io/apache/skywalking-helm/skywalking-helm \
+          --version "0.0.0-${SW_KUBERNETES_COMMIT_SHA}" \
+          --create-namespace \
+          --set fullnameOverride=skywalking \
+          --set elasticsearch.enabled=false \
+          --set oap.replicas=1 \
+          --set oap.image.repository=skywalking/oap \
+          --set oap.image.tag=latest \
+          --set oap.imagePullPolicy=IfNotPresent \
+          --set oap.storageType=banyandb \
+          --set oap.env.SW_ENABLE_ON_DEMAND_POD_LOG=true \
+          --set ui.enabled=false \
+          --set banyandb.enabled=true \
+          --set banyandb.standalone.enabled=true \
+          --set banyandb.cluster.enabled=false \
+          --set banyandb.image.repository=ghcr.io/apache/skywalking-banyandb \
+          --set banyandb.image.tag=${SW_BANYANDB_COMMIT}
+      wait:
+        - namespace: skywalking
+          resource: deployment/skywalking-oap
+          for: condition=available
+          timeout: 20m
+
+# An agent in the Pod would report these two properties. OAP finds the Pod of the service instance by them.
+trigger:
+  action: http
+  interval: 3s
+  times: -1
+  url: http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/v3/management/reportProperties
+  method: POST
+  headers:
+    "Content-Type": "application/json"
+  body: '{"service":"demo-shop","serviceInstance":"demo-shop","properties":[{"key":"namespace","value":"default"},{"key":"pod","value":"demo-shop"}]}'
+
+verify:
+  retry:
+    count: 20
+    interval: 3s
+  cases:
+    # The GraphQL queries
+    - query: bash test/e2e-v2/cases/on-demand-pod-log/pod-logs.sh containers
+      expected: expected/containers.yml
+    - query: bash test/e2e-v2/cases/on-demand-pod-log/pod-logs.sh graphql app
+      expected: expected/graphql.yml
+    - query: |
+        bash test/e2e-v2/cases/on-demand-pod-log/pod-logs.sh graphql app \
+          '{"keywordsOfContent":[".*ERROR.*"],"excludingKeywordsOfContent":[".*ignored.*"]}'
+      expected: expected/graphql-keywords.yml
+    - query: bash test/e2e-v2/cases/on-demand-pod-log/pod-logs.sh graphql no-such-container
+      expected: expected/graphql-no-container.yml
+    # The streaming query, over HTTP/1.1 and HTTP/2
+    - query: bash test/e2e-v2/cases/on-demand-pod-log/pod-logs.sh stream app
+      expected: expected/stream.yml
+    - query: HTTP=--http2-prior-knowledge bash test/e2e-v2/cases/on-demand-pod-log/pod-logs.sh stream app
+      expected: expected/stream.yml
+    - query: |
+        bash test/e2e-v2/cases/on-demand-pod-log/pod-logs.sh stream app \
+          '{"keywordsOfContent":[".*ERROR.*"],"excludingKeywordsOfContent":[".*ignored.*"]}'
+      expected: expected/stream-keywords.yml
+    - query: bash test/e2e-v2/cases/on-demand-pod-log/pod-logs.sh stream no-such-container
+      expected: expected/stream-no-container.yml
+    # A stream that follows ends with the container, and returns the lines of a running one as they are written.
+    - query: FOLLOW=true bash test/e2e-v2/cases/on-demand-pod-log/pod-logs.sh stream app
+      expected: expected/follow-ended.yml
+    - query: bash test/e2e-v2/cases/on-demand-pod-log/pod-logs.sh follow-running ticker
+      expected: expected/follow-running.yml
+    - query: HTTP=--http2-prior-knowledge bash test/e2e-v2/cases/on-demand-pod-log/pod-logs.sh follow-running ticker
+      expected: expected/follow-running.yml

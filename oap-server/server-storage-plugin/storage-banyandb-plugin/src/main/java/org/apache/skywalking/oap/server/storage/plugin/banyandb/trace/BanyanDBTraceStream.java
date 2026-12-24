@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.server.storage.plugin.banyandb.trace;
 
 import io.grpc.Status;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,7 @@ import org.apache.skywalking.oap.server.core.query.stream.QueryStreamHeader;
 import org.apache.skywalking.oap.server.core.query.stream.QueryStreamTimeoutException;
 import org.apache.skywalking.oap.server.core.query.type.trace.v2.RetrievedTimeRange;
 import org.apache.skywalking.oap.server.core.query.type.trace.v2.StoredTrace;
+import org.apache.skywalking.oap.server.core.storage.query.proto.SpanWrapper;
 import org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageClient;
 
 /**
@@ -59,6 +61,7 @@ class BanyanDBTraceStream implements QueryStream<StoredTrace> {
             .idsMayRepeat(accepted.getResultSemantics()
                               == BanyandbModel.StreamResultSemantics.STREAM_RESULT_SEMANTICS_TRACE_EQUAL_KEY_RUNS)
             .retrievedTimeRange(retrievedTimeRange)
+            .progressInterval(Duration.ofMillis(accepted.getEffectiveOptions().getProgressIntervalMs()))
             .build();
     }
 
@@ -75,9 +78,18 @@ class BanyanDBTraceStream implements QueryStream<StoredTrace> {
         }
         final List<StoredTrace> rows = new ArrayList<>(traces.size());
         for (final BanyandbTrace.Trace trace : traces) {
-            rows.add(new StoredTrace(trace.getTraceId(), BanyanDBTraceQueryDAO.parseSpans(trace)));
+            rows.add(new StoredTrace(trace.getTraceId(), parseSpans(trace)));
         }
         return rows;
+    }
+
+    /**
+     * @param trace a trace of the stream
+     * @return its spans, here from the payload of each
+     * @throws IOException if a span cannot be read
+     */
+    List<SpanWrapper> parseSpans(final BanyandbTrace.Trace trace) throws IOException {
+        return BanyanDBTraceQueryDAO.parseSpans(trace);
     }
 
     @Override

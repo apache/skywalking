@@ -49,8 +49,10 @@ import org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageP
 import org.apache.skywalking.oap.server.storage.plugin.banyandb.MetadataRegistry;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -91,6 +93,28 @@ class BanyanDBTraceQueryDAOTest {
     }
 
     @Test
+    void asksForOneTraceMoreThanThePageToKnowWhetherThereIsANextOne() throws Exception {
+        final BanyanDBStorageClient client = clientOf("0.12");
+        when(client.readStream(any())).thenAnswer(call -> call.<SupplierWithIO<?, ?>>getArgument(0).get());
+        final BydbQLStream<BanyandbTrace.Trace> source = mock(BydbQLStream.class);
+        when(source.header()).thenReturn(BanyandbModel.StreamHeader.newBuilder().setEffectiveLimit(21).build());
+        final ArgumentCaptor<String> query = ArgumentCaptor.forClass(String.class);
+        final ArgumentCaptor<Serializable[]> params = ArgumentCaptor.forClass(Serializable[].class);
+        when(client.streamTrace(any(), any(), query.capture(), params.capture())).thenReturn(source);
+
+        try (QueryStream<StoredTrace> stream = streamTraces(client, 3)) {
+            assertEquals(20, stream.header().getLimit());
+        }
+
+        assertTrue(query.getValue().endsWith(" LIMIT ? OFFSET ?"), query.getValue());
+        final Serializable<?>[] sent = params.getValue();
+        assertEquals(BanyandbModel.TagValue.newBuilder().setInt(BanyandbModel.Int.newBuilder().setValue(21)).build(),
+                     sent[sent.length - 2].serialize());
+        assertEquals(BanyandbModel.TagValue.newBuilder().setInt(BanyandbModel.Int.newBuilder().setValue(40)).build(),
+                     sent[sent.length - 1].serialize());
+    }
+
+    @Test
     void refusesAnOlderServerWithoutQueryingIt() throws Exception {
         final BanyanDBStorageClient client = clientOf("0.11");
 
@@ -108,11 +132,16 @@ class BanyanDBTraceQueryDAOTest {
     }
 
     private static QueryStream<StoredTrace> streamTraces(final BanyanDBStorageClient client) throws IOException {
+        return streamTraces(client, 1);
+    }
+
+    private static QueryStream<StoredTrace> streamTraces(final BanyanDBStorageClient client,
+                                                         final int page) throws IOException {
         final TraceQueryCondition condition = new TraceQueryCondition();
         condition.setTraceId("t-1");
         condition.setTraceState(TraceState.ALL);
         condition.setQueryOrder(QueryOrder.BY_START_TIME);
-        condition.setPaging(new Pagination(1, 20));
+        condition.setPaging(new Pagination(page, 20));
         return new BanyanDBTraceQueryDAO(client, 200, mock(ModuleManager.class))
             .streamTraces(condition, new QueryStreamOptions(Duration.ofSeconds(30), Duration.ofSeconds(5)));
     }

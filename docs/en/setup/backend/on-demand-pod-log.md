@@ -21,3 +21,10 @@ and `pod` in the service instance properties, so that you can query the real tim
 
 That said, in order to make this feature work properly, you should in advance configure the cluster role for
 OAP to list/get namespaces, services, pods and pods/log.
+
+## Follow a log
+
+The query above returns the lines that exist, so the UI has to repeat it. The
+[streaming query API](../../api/streaming-query.md#pod-logs) serves the same logs as a stream, which can stay open and
+return each new line as the container writes it. The same setting enables both, and the stream needs the `get` permission on
+`pods/log` only.

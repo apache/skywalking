@@ -41,11 +41,12 @@ public class PprofParser {
     public static FrameTree dumpTree(ByteBuffer buf) throws IOException {
         byte[] bytes = new byte[buf.remaining()];
         buf.get(bytes);
-        InputStream stream = new ByteArrayInputStream(bytes);
-        InputStream inputStream = new GZIPInputStream(stream);
-        ProfileProto.Profile profile = ProfileProto.Profile.parseFrom(inputStream);
-        FrameTree tree = new FrameTreeBuilder(profile).build();
-        return tree;
+        try (InputStream stream = new ByteArrayInputStream(bytes);
+             InputStream inputStream = new GZIPInputStream(stream)) {
+            ProfileProto.Profile profile = ProfileProto.Profile.parseFrom(inputStream);
+            FrameTree tree = new FrameTreeBuilder(profile).build();
+            return tree;
+        }
     }
 
     public static FrameTree dumpTree(String filePath) throws IOException {

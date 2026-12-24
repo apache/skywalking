@@ -23,16 +23,22 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
 import org.apache.skywalking.oap.server.core.otlp.OTLPSpanRecord;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
 import org.apache.skywalking.oap.server.core.query.input.OTLPTraceQueryCondition;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStream;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamCompletion;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
 import org.apache.skywalking.oap.server.core.query.type.QueryOrder;
+import org.apache.skywalking.oap.server.core.query.type.trace.v2.StoredTrace;
 import org.apache.skywalking.oap.server.core.source.DefaultScopeDefine;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
 import org.apache.skywalking.oap.server.core.storage.query.proto.SpanWrapper;
@@ -48,6 +54,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.testcontainers.shaded.org.awaitility.Awaitility.await;
 
 /**
@@ -77,6 +85,9 @@ public class BanyanDBOTLPTraceQueryIT {
     private static final int STATUS_UNSET = 0;
     /** The first trace's child span, on another instance; it matches no condition the tests search by. */
     private static final String CHILD = label(0) + " child";
+
+    private static final QueryStreamOptions STREAM_OPTIONS =
+        new QueryStreamOptions(java.time.Duration.ofSeconds(30), java.time.Duration.ofSeconds(1));
 
     @Container
     private static final GenericContainer<?> BANYANDB = BanyanDBQueryITSupport.banyanDB();
@@ -228,5 +239,63 @@ public class BanyanDBOTLPTraceQueryIT {
 
     private static String spanId(int index) {
         return String.format("%016x", index + 1);
+    }
+
+    @ParameterizedTest(name = "{0} by {1}")
+    @MethodSource("searches")
+    public void streamsTheTracesOfTheSearch(final Condition condition, final QueryOrder order) throws IOException {
+        final OTLPTraceQueryCondition search = condition(condition.criterion, order, 2);
+        try (QueryStream<StoredTrace> stream = QUERY_DAO.streamTraces(search, STREAM_OPTIONS)) {
+            assertTrue(stream.header().isIncremental());
+            assertFalse(stream.header().isIdsMayRepeat());
+            final List<StoredTrace> streamed = readAll(stream);
+
+            assertEquals(sortedSpans(QUERY_DAO.queryTraces(search).stream()),
+                         sortedSpans(streamed.stream().map(StoredTrace::getSpans)));
+            assertEquals(expected(order).size(), streamed.size());
+            assertEquals(QueryStreamCompletion.EXHAUSTED, stream.completion());
+        }
+    }
+
+    @Test
+    public void streamsUpToTheLimit() throws IOException {
+        final OTLPTraceQueryCondition search = condition(condition -> { }, QueryOrder.BY_START_TIME, SPANS - 1);
+        try (QueryStream<StoredTrace> stream = QUERY_DAO.streamTraces(search, STREAM_OPTIONS)) {
+            assertEquals(SPANS - 1, stream.header().getLimit());
+            final List<StoredTrace> streamed = readAll(stream);
+
+            assertEquals(sortedSpans(QUERY_DAO.queryTraces(search).stream()),
+                         sortedSpans(streamed.stream().map(StoredTrace::getSpans)));
+            assertEquals(traceId(SPANS - 1), streamed.get(0).getTraceId());
+            assertEquals(QueryStreamCompletion.LIMIT_REACHED, stream.completion());
+        }
+    }
+
+    /**
+     * Keeps the order of the traces, and sorts the spans of each: a trace read defines no order of its spans.
+     */
+    private static List<List<SpanWrapper>> sortedSpans(final Stream<List<SpanWrapper>> traces) {
+        return traces.map(trace -> trace.stream()
+                                        .sorted(Comparator.comparing(span -> span.getSpan().toStringUtf8()))
+                                        .collect(Collectors.toList()))
+                     .collect(Collectors.toList());
+    }
+
+    private static List<StoredTrace> readAll(final QueryStream<StoredTrace> stream) throws IOException {
+        final List<StoredTrace> traces = new ArrayList<>();
+        for (List<StoredTrace> rows = stream.next(); rows != null; rows = stream.next()) {
+            traces.addAll(rows);
+        }
+        return traces;
+    }
+
+    private static OTLPTraceQueryCondition condition(final Consumer<OTLPTraceQueryCondition> criterion,
+                                                     final QueryOrder order, final int limit) {
+        final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
+        criterion.accept(condition);
+        condition.setQueryDuration(DURATION);
+        condition.setQueryOrder(order);
+        condition.setLimit(limit);
+        return condition;
     }
 }
