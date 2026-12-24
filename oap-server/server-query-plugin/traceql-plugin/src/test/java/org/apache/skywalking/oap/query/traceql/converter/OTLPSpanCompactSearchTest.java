@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.apache.skywalking.oap.query.traceql.entity.OTLPStreamedTrace;
 import org.apache.skywalking.oap.query.traceql.entity.SearchResponse;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
 import org.apache.skywalking.oap.server.core.query.input.OTLPTraceQueryCondition;
@@ -39,6 +40,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -254,5 +256,102 @@ class OTLPSpanCompactSearchTest {
 
     private static KeyValue string(final String key, final String value) {
         return KeyValue.newBuilder().setKey(key).setValue(AnyValue.newBuilder().setStringValue(value)).build();
+    }
+
+    @Test
+    void shouldKeepTheOwnAttributesOfEachSpanInAStream() throws Exception {
+        final SpanWrapper numeric = copy("checkout", COMPACT_SPAN.toBuilder().addAttributes(
+            KeyValue.newBuilder().setKey("http.response.status_code").setValue(AnyValue.newBuilder().setIntValue(200)))
+                                                                .build());
+        final SpanWrapper text = copy("frontend", COMPACT_SPAN.toBuilder().clearAttributes().addAttributes(
+            string("http.response.status_code", "200")).build());
+        final List<SpanWrapper> trace = List.of(numeric, text);
+        final OTLPSpanMatcher matcher = new OTLPSpanMatcher(new OTLPTraceQueryCondition(), null, KEPT);
+
+        final OTLPStreamedTrace streamed = OTLPTraceAssembler.toStreamedTrace(trace, matcher, 3);
+
+        final List<SearchResponse.Span> spans = streamed.getSpanSets().get(0).getSpans();
+        assertEquals(List.of("http.request.method", "http.response.status_code", "service.name", "span.kind", "status"),
+                     keys(spans.get(0)));
+        assertEquals("200", value(spans.get(0), "http.response.status_code").getIntValue());
+        assertEquals(List.of("http.response.status_code", "service.name", "span.kind", "status"), keys(spans.get(1)));
+        assertEquals("200", value(spans.get(1), "http.response.status_code").getStringValue());
+
+        // Apart from the attributes, it is what the search returns.
+        final SearchResponse.Trace searched =
+            OTLPTraceAssembler.toSearchResponseFromCompactSpans(List.of(trace), matcher, 3).getTraces().get(0);
+        assertEquals(searched.getTraceID(), streamed.getTraceID());
+        assertEquals(searched.getRootServiceName(), streamed.getRootServiceName());
+        assertEquals(searched.getRootTraceName(), streamed.getRootTraceName());
+        assertEquals(searched.getStartTimeUnixNano(), streamed.getStartTimeUnixNano());
+        assertEquals(searched.getDurationMs(), streamed.getDurationMs());
+        assertEquals(searched.getServiceStats(), streamed.getServiceStats());
+        assertEquals(searched.getSpanSets().get(0).getMatched(), streamed.getSpanSets().get(0).getMatched());
+    }
+
+    @Test
+    void shouldTellAStreamedTraceWithoutItsRoot() throws Exception {
+        final OTLPSpanMatcher matcher = new OTLPSpanMatcher(new OTLPTraceQueryCondition(), null, KEPT);
+        final Span child = COMPACT_SPAN.toBuilder().setParentSpanId(COMPACT_SPAN.getSpanId()).setName("child").build();
+
+        final OTLPStreamedTrace whole = OTLPTraceAssembler.toStreamedTrace(
+            List.of(copy("inventory", child), copy("checkout", COMPACT_SPAN)), matcher, 3);
+        final OTLPStreamedTrace part = OTLPTraceAssembler.toStreamedTrace(List.of(copy("inventory", child)), matcher, 3);
+
+        assertTrue(whole.isRootFound());
+        assertEquals("checkout", whole.getRootServiceName());
+        assertEquals("POST /stock", whole.getRootTraceName());
+        assertFalse(part.isRootFound());
+        assertEquals("inventory", part.getRootServiceName());
+        assertEquals("child", part.getRootTraceName());
+    }
+
+    @Test
+    void shouldListTheFirstMatchingSpansOfAStreamedTraceAndCountTheOthers() throws Exception {
+        final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
+        condition.setServiceName("checkout");
+
+        final OTLPStreamedTrace trace = OTLPTraceAssembler.toStreamedTrace(
+            List.of(copy("frontend", COMPACT_SPAN), copy("checkout", COMPACT_SPAN), copy("checkout", COMPACT_SPAN)),
+            new OTLPSpanMatcher(condition, null, KEPT), 1);
+
+        final SearchResponse.SpanSet spanSet = trace.getSpanSets().get(0);
+        assertEquals(1, spanSet.getSpans().size());
+        assertEquals("checkout", value(spanSet.getSpans().get(0), "service.name").getStringValue());
+        assertEquals(2, spanSet.getMatched());
+        assertEquals(Set.of("frontend", "checkout"), trace.getServiceStats().keySet());
+    }
+
+    @Test
+    void shouldLeaveOutAStreamedTraceThatTheSearchLeavesOut() throws Exception {
+        final SpanWrapper empty = SpanWrapper.newBuilder().setSource(Source.OTLP).setService("frontend").build();
+        final OTLPTraceQueryCondition other = new OTLPTraceQueryCondition();
+        other.setServiceName("payment");
+
+        assertNull(OTLPTraceAssembler.toStreamedTrace(
+            List.of(empty), new OTLPSpanMatcher(new OTLPTraceQueryCondition(), null, KEPT), 3));
+        assertNull(OTLPTraceAssembler.toStreamedTrace(
+            List.of(copy("checkout", COMPACT_SPAN)), new OTLPSpanMatcher(other, null, KEPT), 3));
+    }
+
+    private static SpanWrapper copy(final String service, final Span span) {
+        return SpanWrapper.newBuilder()
+                          .setSpan(ResourceSpans.newBuilder()
+                                                .setResource(COMPACT_RESOURCE)
+                                                .addScopeSpans(ScopeSpans.newBuilder().setScope(SCOPE).addSpans(span))
+                                                .build()
+                                                .toByteString())
+                          .setSource(Source.OTLP)
+                          .setService(service)
+                          .setCompact(true)
+                          .build();
+    }
+
+    private static List<String> keys(final SearchResponse.Span span) {
+        return span.getAttributes().stream().map(SearchResponse.Attribute::getKey).collect(Collectors.toList());
+    }
+
+    private static SearchResponse.Value value(final SearchResponse.Span span, final String key) {
+        return span.getAttributes().stream().filter(a -> key.equals(a.getKey())).findFirst().orElseThrow().getValue();
     }
 }

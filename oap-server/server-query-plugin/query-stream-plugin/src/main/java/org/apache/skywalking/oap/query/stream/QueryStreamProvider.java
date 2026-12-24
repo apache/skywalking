@@ -23,14 +23,19 @@ import java.time.Duration;
 import java.util.Collections;
 import org.apache.skywalking.library.kubernetes.StreamingKubernetesClient;
 import org.apache.skywalking.oap.query.server.QueryServerModule;
+import org.apache.skywalking.oap.query.stream.handler.OTLPTraceStreamHandler;
 import org.apache.skywalking.oap.query.stream.handler.PodLogStreamHandler;
 import org.apache.skywalking.oap.query.stream.handler.StreamResponder;
 import org.apache.skywalking.oap.query.stream.handler.TraceStreamHandler;
 import org.apache.skywalking.oap.server.core.CoreModule;
+import org.apache.skywalking.oap.server.core.config.ConfigService;
+import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.query.MetadataQueryService;
+import org.apache.skywalking.oap.server.core.query.OTLPTraceQueryService;
 import org.apache.skywalking.oap.server.core.query.TraceQueryService;
 import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
 import org.apache.skywalking.oap.server.core.server.HTTPHandlerRegister;
+import org.apache.skywalking.oap.server.core.storage.StorageModule;
 import org.apache.skywalking.oap.server.library.module.ModuleDefine;
 import org.apache.skywalking.oap.server.library.module.ModuleProvider;
 import org.apache.skywalking.oap.server.library.module.ModuleServiceHolder;
@@ -86,6 +91,11 @@ public class QueryStreamProvider extends ModuleProvider {
         server.addHandler(
             new TraceStreamHandler(responder, core.getService(TraceQueryService.class)),
             Collections.singletonList(HttpMethod.POST));
+        server.addHandler(
+            new OTLPTraceStreamHandler(
+                responder, new OTLPTraceQueryService(getManager()), core.getService(NamingControl.class),
+                core.getService(ConfigService.class)),
+            Collections.singletonList(HttpMethod.POST));
         if (config.isEnableOnDemandPodLog()) {
             server.addHandler(
                 new PodLogStreamHandler(
@@ -102,7 +112,9 @@ public class QueryStreamProvider extends ModuleProvider {
     public String[] requiredModules() {
         return new String[] {
             CoreModule.NAME,
-            QueryServerModule.NAME
+            QueryServerModule.NAME,
+            // OTLPTraceQueryService finds the storage DAO through the module manager.
+            StorageModule.NAME
         };
     }
 

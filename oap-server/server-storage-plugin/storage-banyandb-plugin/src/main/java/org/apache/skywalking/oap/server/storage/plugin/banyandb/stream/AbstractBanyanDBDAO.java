@@ -484,7 +484,7 @@ public abstract class AbstractBanyanDBDAO extends AbstractDAO<BanyanDBStorageCli
                 span = traceContext.createSpan("Query BanyanDB Trace");
             }
             where.limitIfAbsent(getClient().getResultWindowMaxSize());
-            final String ql = "SELECT " + (tagProjection.isEmpty() ? "()" : String.join(", ", tagProjection)) + from
+            final String ql = selectTags(tagProjection) + from
                 + where.buildQl(debug, excludeSpan && serverParsesExcludeSpan());
             final List<Serializable<BanyandbModel.TagValue>> params = timeBoundedParams(timestampRange, where.params());
             final TraceQueryResponse response =
@@ -524,11 +524,33 @@ public abstract class AbstractBanyanDBDAO extends AbstractDAO<BanyanDBStorageCli
                                                             TimestampRange timestampRange,
                                                             Conditions where,
                                                             QueryStreamOptions options) throws IOException {
+        return streamTrace(isColdStage, traceModelName, timestampRange, where, Collections.emptyList(), false, options);
+    }
+
+    /**
+     * {@link #streamTrace(boolean, String, TimestampRange, Conditions, QueryStreamOptions)} that also projects the given
+     * tags of each span, and can leave out its raw span data.
+     *
+     * @param tagProjection the tags to return with each span, empty for none
+     * @param excludeSpan   whether to ask for no raw span data. A server that can stream parses {@code EXCLUDE_SPAN}
+     */
+    @APISince(BanyanDBAPIVersion.V0_12)
+    protected BydbQLStream<BanyandbTrace.Trace> streamTrace(boolean isColdStage,
+                                                            String traceModelName,
+                                                            TimestampRange timestampRange,
+                                                            Conditions where,
+                                                            List<String> tagProjection,
+                                                            boolean excludeSpan,
+                                                            QueryStreamOptions options) throws IOException {
         where.limitIfAbsent(getClient().getResultWindowMaxSize());
         return getClient().streamTrace(
             options.getTimeout(), options.getProgressInterval(),
-            "SELECT ()" + buildTraceFrom(isColdStage, traceModelName) + where.buildQl(),
+            selectTags(tagProjection) + buildTraceFrom(isColdStage, traceModelName) + where.buildQl(false, excludeSpan),
             timeBoundedParams(timestampRange, where.params()).toArray(new Serializable[0]));
+    }
+
+    private static String selectTags(List<String> tagProjection) {
+        return "SELECT " + (tagProjection.isEmpty() ? "()" : String.join(", ", tagProjection));
     }
 
     private static String buildTraceFrom(boolean isColdStage, String traceModelName) {

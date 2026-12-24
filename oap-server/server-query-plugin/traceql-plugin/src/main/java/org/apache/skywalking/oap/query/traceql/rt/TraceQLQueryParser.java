@@ -92,7 +92,8 @@ public class TraceQLQueryParser {
             TraceQLQueryVisitor visitor = new TraceQLQueryVisitor();
             return visitor.visit(tree);
         } catch (Throwable t) {
-            return TraceQLParseResult.error(t.getMessage());
+            // A StackOverflowError, from an expression that is nested too deeply, has no message.
+            return TraceQLParseResult.error(t.getMessage() == null ? t.toString() : t.getMessage());
         }
     }
 }
