@@ -172,6 +172,9 @@ Point a Grafana Tempo datasource at `http://<oap-host>:3200/otlp`, see
 [Use Grafana As The UI](./ui-grafana.md#tempo-data-source). The supported TraceQL subset and the HTTP API are
 described in [TraceQL Service](../../api/traceql-service.md#otlp-native-trace).
 
+For a large trace list, the [streaming query API](../../api/streaming-query.md#otlp-traces) returns the traces of the same
+search one by one, while the storage finds them. It needs BanyanDB 0.13 or later, and works without the `traceQL` module.
+
 The status module exposes the same queries with the execution trace for debugging under
 `/debugging/query/otlp/api/search` and `/debugging/query/otlp/api/v2/trace`, see
 [Status APIs](./admin-api/status.md).

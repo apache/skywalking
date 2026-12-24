@@ -48,6 +48,9 @@ import org.apache.skywalking.oap.server.core.analysis.manual.spanattach.SpanAtta
 import org.apache.skywalking.oap.server.core.config.IComponentLibraryCatalogService;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
 import org.apache.skywalking.oap.server.core.query.input.TraceQueryCondition;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStream;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamUnsupportedException;
 import org.apache.skywalking.oap.server.core.query.type.KeyNumericValue;
 import org.apache.skywalking.oap.server.core.query.type.KeyValue;
 import org.apache.skywalking.oap.server.core.query.type.LogEntity;
@@ -61,6 +64,7 @@ import org.apache.skywalking.oap.server.core.query.type.TraceBrief;
 import org.apache.skywalking.oap.server.core.query.type.TraceState;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingSpan;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingTraceContext;
+import org.apache.skywalking.oap.server.core.query.type.trace.v2.StreamedTrace;
 import org.apache.skywalking.oap.server.core.query.type.trace.v2.TraceList;
 import org.apache.skywalking.oap.server.core.query.type.trace.v2.TraceV2;
 import org.apache.skywalking.oap.server.core.query.type.trace.v2.TracesQueryResult;
@@ -208,6 +212,28 @@ public class TraceQueryService implements Service {
         }
     }
 
+    /**
+     * {@link #queryTraces(TraceQueryCondition)} as a stream.
+     *
+     * @param condition the condition of the traces
+     * @param options   how the stream runs
+     * @return the traces, which the caller has to close
+     * @throws QueryStreamUnsupportedException if the storage does not have the query
+     * @throws IOException                     if the query cannot be started
+     */
+    public QueryStream<StreamedTrace> streamTraces(final TraceQueryCondition condition,
+                                                   final QueryStreamOptions options) throws IOException {
+        // The flag of hasQueryTracesV2Support() is set only after the DAO, so a concurrent first call could miss it.
+        final ITraceQueryDAO dao = getTraceQueryDAO();
+        if (!(dao instanceof ITraceQueryV2DAO)) {
+            throw new QueryStreamUnsupportedException(
+                "the storage does not support the Trace V2 query, only BanyanDB does");
+        }
+        return ((ITraceQueryV2DAO) dao)
+            .streamTraces(condition, options)
+            .map(trace -> new StreamedTrace(trace.getTraceId(), buildSortedSpans(trace.getSpans())));
+    }
+
     public boolean hasQueryTracesV2Support() {
         getTraceQueryDAO();
         return isSupportTraceV2();
@@ -250,20 +276,7 @@ public class TraceQueryService implements Service {
         Trace trace = new Trace();
         List<SpanWrapper> spanWrappers = ((ITraceQueryV2DAO) getTraceQueryDAO()).queryByTraceIdV2(traceId, duration);
         if (CollectionUtils.isNotEmpty(spanWrappers)) {
-            List<SpanAttachedEvent> events = new ArrayList<>();
-            for (SpanWrapper spanWrapper : spanWrappers) {
-                if (spanWrapper.getSource().equals(Source.SKYWALKING)) {
-                    SegmentObject segmentObject = SegmentObject.parseFrom(spanWrapper.getSpan());
-                    trace.getSpans().addAll(buildSpanList(segmentObject));
-                } else if (spanWrapper.getSource().equals(Source.SKYWALKING_EVENT)) {
-                    SpanAttachedEvent event = SpanAttachedEvent.parseFrom(spanWrapper.getSpan());
-                    events.add(event);
-                }
-            }
-            List<Span> sortedSpans = sortSpans(trace.getSpans());
-            appendAttachedEventsToSpanDebuggable(sortedSpans, events);
-            trace.getSpans().clear();
-            trace.getSpans().addAll(sortedSpans);
+            trace.getSpans().addAll(buildSortedSpans(spanWrappers));
         }
         return trace;
     }
@@ -274,24 +287,30 @@ public class TraceQueryService implements Service {
         List<TraceV2> traces = new ArrayList<>();
         for (List<SpanWrapper> spans : tracesResult.getTraces()) {
             TraceV2 trace = new TraceV2();
-            List<SpanAttachedEvent> events = new ArrayList<>();
-            for (SpanWrapper spanWrapper : spans) {
-                if (spanWrapper.getSource().equals(Source.SKYWALKING)) {
-                    SegmentObject segmentObject = SegmentObject.parseFrom(spanWrapper.getSpan());
-                    trace.getSpans().addAll(buildSpanList(segmentObject));
-                } else if (spanWrapper.getSource().equals(Source.SKYWALKING_EVENT)) {
-                    SpanAttachedEvent event = SpanAttachedEvent.parseFrom(spanWrapper.getSpan());
-                    events.add(event);
-                }
-            }
-            List<Span> sortedSpans = sortSpans(trace.getSpans());
-            trace.getSpans().clear();
-            trace.getSpans().addAll(sortedSpans);
-            appendAttachedEventsToSpanDebuggable(sortedSpans, events);
+            trace.getSpans().addAll(buildSortedSpans(spans));
             traces.add(trace);
         }
         traceList.getTraces().addAll(traces);
         return traceList;
+    }
+
+    /**
+     * @param spanWrappers the segments and attached events of one trace, as they are stored
+     * @return the spans of the trace, each followed by its children, with their attached events
+     */
+    private List<Span> buildSortedSpans(final List<SpanWrapper> spanWrappers) throws InvalidProtocolBufferException {
+        final List<Span> spans = new ArrayList<>();
+        final List<SpanAttachedEvent> events = new ArrayList<>();
+        for (final SpanWrapper spanWrapper : spanWrappers) {
+            if (spanWrapper.getSource().equals(Source.SKYWALKING)) {
+                spans.addAll(buildSpanList(SegmentObject.parseFrom(spanWrapper.getSpan())));
+            } else if (spanWrapper.getSource().equals(Source.SKYWALKING_EVENT)) {
+                events.add(SpanAttachedEvent.parseFrom(spanWrapper.getSpan()));
+            }
+        }
+        final List<Span> sortedSpans = sortSpans(spans);
+        appendAttachedEventsToSpanDebuggable(sortedSpans, events);
+        return sortedSpans;
     }
 
     private List<Span> buildSpanList(SegmentObject segmentObject) {

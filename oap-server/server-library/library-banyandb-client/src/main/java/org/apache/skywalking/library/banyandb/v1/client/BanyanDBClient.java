@@ -29,6 +29,7 @@ import io.grpc.Status;
 import java.io.Closeable;
 import java.io.IOException;
 import java.net.URI;
+import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -424,14 +425,7 @@ public class BanyanDBClient implements Closeable {
         int maxInboundMessageSize, String bydbql, Serializable<BanyandbModel.TagValue>... params)
         throws BanyanDBException {
         checkState(this.bydbQLServiceBlockingStub != null, "bydbql service is null");
-        final List<BanyandbModel.TagValue> tagValues = new ArrayList<>(params.length);
-        for (final Serializable<BanyandbModel.TagValue> param : params) {
-            tagValues.add(param.serialize());
-        }
-        final BanyandbBydbql.QueryRequest request = BanyandbBydbql.QueryRequest.newBuilder()
-                .setQuery(bydbql)
-                .addAllParams(tagValues)
-                .build();
+        final BanyandbBydbql.QueryRequest request = buildBydbQLRequest(bydbql, params);
         BydbQLServiceGrpc.BydbQLServiceBlockingStub stub =
             this.bydbQLServiceBlockingStub.withDeadlineAfter(this.getOptions().getDeadline(), TimeUnit.SECONDS);
         if (maxInboundMessageSize > 0) {
@@ -439,6 +433,16 @@ public class BanyanDBClient implements Closeable {
         }
         final BydbQLServiceGrpc.BydbQLServiceBlockingStub bound = stub;
         return HandleExceptionsWith.callAndTranslateApiException(() -> bound.query(request));
+    }
+
+    @SafeVarargs
+    private static BanyandbBydbql.QueryRequest buildBydbQLRequest(
+        String bydbql, Serializable<BanyandbModel.TagValue>... params) {
+        final BanyandbBydbql.QueryRequest.Builder request = BanyandbBydbql.QueryRequest.newBuilder().setQuery(bydbql);
+        for (final Serializable<BanyandbModel.TagValue> param : params) {
+            request.addParams(param.serialize());
+        }
+        return request.build();
     }
 
     /**
@@ -511,6 +515,39 @@ public class BanyanDBClient implements Closeable {
             throw new IllegalStateException("expected trace_result but got " + resp.getResultCase());
         }
         return new TraceQueryResponse(resp.getTraceResult());
+    }
+
+    /**
+     * Stream the traces of a BydbQL statement as the server merges them, instead of waiting for the whole result as
+     * {@link #queryTrace} does. It needs a server of API version 0.12.
+     *
+     * @param timeout          how long the whole stream may take, in place of {@link Options#getDeadline()}
+     * @param progressInterval how often the server reports that it is still working while it has no rows to send; zero
+     *                         for never
+     * @param bydbql           a BydbQL query whose FROM clause targets a TRACE
+     * @param params           values bound to the {@code ?} placeholders, in order of appearance
+     * @return the stream, which the caller has to close
+     * @throws BanyanDBException if the call cannot be started
+     */
+    @SafeVarargs
+    public final BydbQLStream<BanyandbTrace.Trace> streamTrace(
+            Duration timeout, Duration progressInterval, String bydbql,
+            Serializable<BanyandbModel.TagValue>... params) throws BanyanDBException {
+        checkState(this.bydbQLServiceBlockingStub != null, "bydbql service is null");
+        final BanyandbBydbql.StreamQueryRequest request =
+            BanyandbBydbql.StreamQueryRequest
+                .newBuilder()
+                .setQuery(buildBydbQLRequest(bydbql, params))
+                .setOptions(BanyandbModel.StreamOptions.newBuilder().setProgressIntervalMs(
+                    Math.toIntExact(progressInterval.toMillis())))
+                .build();
+        return new BydbQLStream<>(
+            () -> this.bydbQLServiceBlockingStub
+                .withDeadlineAfter(timeout.toMillis(), TimeUnit.MILLISECONDS)
+                .streamQuery(request),
+            BanyandbBydbql.StreamQueryResultType.STREAM_QUERY_RESULT_TYPE_TRACE,
+            BanyandbBydbql.StreamQueryResponse.EventCase.TRACE_CHUNK,
+            event -> event.getTraceChunk().getTracesList());
     }
 
     /**

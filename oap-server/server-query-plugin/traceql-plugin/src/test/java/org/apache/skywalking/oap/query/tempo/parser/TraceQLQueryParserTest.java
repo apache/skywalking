@@ -299,5 +299,12 @@ public class TraceQLQueryParserTest {
         assertTrue(result.hasError(), query + " should be refused");
         assertTrue(result.getErrorInfo().contains(reason), query + " -> " + result.getErrorInfo());
     }
-}
 
+    @Test
+    public void testAnExpressionNestedTooDeeplyIsAnError() {
+        final int depth = 100_000;
+
+        assertTrue(TraceQLQueryParser.extractParams(
+            "{" + "(".repeat(depth) + "name = \"a\"" + ")".repeat(depth) + "}").hasError());
+    }
+}

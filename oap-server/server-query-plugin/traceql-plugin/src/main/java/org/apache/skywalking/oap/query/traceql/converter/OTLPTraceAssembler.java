@@ -46,9 +46,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
 import org.apache.commons.codec.binary.Hex;
+import org.apache.skywalking.oap.query.traceql.entity.OTLPStreamedTrace;
 import org.apache.skywalking.oap.query.traceql.entity.SearchResponse;
 import org.apache.skywalking.oap.query.traceql.handler.TraceQLApiHandler;
 import org.apache.skywalking.oap.server.core.otlp.OTLPSpanRecord;
@@ -423,12 +425,7 @@ public final class OTLPTraceAssembler {
         final List<List<StoredSpan>> all = new ArrayList<>();
         final List<List<StoredSpan>> matched = new ArrayList<>();
         for (final List<StoredSpan> spans : traces) {
-            if (spans.isEmpty()) {
-                continue;
-            }
-            final List<StoredSpan> matching = matcher == null ? spans : spans.stream()
-                .filter(s -> s.matches(matcher))
-                .collect(Collectors.toList());
+            final List<StoredSpan> matching = accepted(spans, matcher);
             // The storage matched this trace on the same conditions, so an empty result means the two evaluations
             // disagree; the trace is left out rather than listed with spans the query excluded (#14093).
             if (matching.isEmpty()) {
@@ -439,14 +436,50 @@ public final class OTLPTraceAssembler {
         }
         final List<List<StoredSpan>> listed = new ArrayList<>(matched.size());
         for (final List<StoredSpan> matching : matched) {
-            listed.add(spansPerSpanSet > 0 && matching.size() > spansPerSpanSet
-                           ? matching.subList(0, spansPerSpanSet) : matching);
+            listed.add(first(matching, spansPerSpanSet));
         }
         final Set<String> asText = keysToRenderAsText(listed, allowedTags);
         for (int i = 0; i < all.size(); i++) {
             response.getTraces().add(toSearchTrace(all.get(i), matched.get(i).size(), listed.get(i), allowedTags, asText));
         }
         return response;
+    }
+
+    /**
+     * One trace of {@link #toSearchResponseFromCompactSpans} for a stream, where the traces that follow are not known
+     * yet. Each span has its own attributes only, in their own type: the search pads and renders them as text for
+     * Grafana, by all the traces of its response, see {@link #keysToRenderAsText}.
+     *
+     * @param trace           the {@code span_compact} copies of the trace as the storage returned them
+     * @param matcher         selects the spans the span set lists
+     * @param spansPerSpanSet the most spans the span set lists; zero or less lists all matches
+     * @return the trace, or null for one the search leaves out too: no span has a copy, or the matcher accepts none
+     */
+    @Nullable
+    public static OTLPStreamedTrace toStreamedTrace(final List<SpanWrapper> trace,
+                                                    final OTLPSpanMatcher matcher,
+                                                    final int spansPerSpanSet) throws InvalidProtocolBufferException {
+        final List<StoredSpan> spans = flattenCompact(trace);
+        final List<StoredSpan> matching = accepted(spans, matcher);
+        if (matching.isEmpty()) {
+            return null;
+        }
+        final OTLPStreamedTrace streamed = new OTLPStreamedTrace();
+        describe(streamed, spans);
+        streamed.setRootFound(spans.stream().anyMatch(StoredSpan::isRoot));
+        final SearchResponse.SpanSet spanSet = new SearchResponse.SpanSet();
+        for (final StoredSpan stored : first(matching, spansPerSpanSet)) {
+            final Map<String, AnyValue> attributes = stored.listedAttributes(null);
+            spanSet.getSpans().add(toSearchSpan(stored, listedKeys(attributes.keySet()), attributes, Set.of()));
+        }
+        spanSet.setMatched(matching.size());
+        streamed.getSpanSets().add(spanSet);
+        return streamed;
+    }
+
+    private static List<StoredSpan> first(final List<StoredSpan> matching, final int spansPerSpanSet) {
+        return spansPerSpanSet > 0 && matching.size() > spansPerSpanSet
+            ? matching.subList(0, spansPerSpanSet) : matching;
     }
 
     /**
@@ -492,10 +525,36 @@ public final class OTLPTraceAssembler {
                                                       final Set<String> allowedTags,
                                                       final Set<String> asText) {
         final SearchResponse.Trace trace = new SearchResponse.Trace();
+        describe(trace, spans);
+
+        // Every span lists the same keys, missing ones padded with an empty string: Grafana's search.go:369
+        // appends "" to a []*string field when a key is absent and panics on nil.
+        final Set<String> attributeKeys = new LinkedHashSet<>();
+        for (final StoredSpan stored : listed) {
+            attributeKeys.addAll(stored.listedAttributes(allowedTags).keySet());
+        }
+        final Set<String> keys = listedKeys(attributeKeys);
+
+        final SearchResponse.SpanSet spanSet = new SearchResponse.SpanSet();
+        for (final StoredSpan stored : listed) {
+            spanSet.getSpans().add(toSearchSpan(stored, keys, stored.listedAttributes(allowedTags), asText));
+        }
+        spanSet.setMatched(matched);
+        trace.getSpanSets().add(spanSet);
+        return trace;
+    }
+
+    /**
+     * Fill in what the search tells about a trace as a whole.
+     *
+     * @param trace the trace to fill in
+     * @param spans every span of the trace
+     */
+    private static void describe(final SearchResponse.Trace trace, final List<StoredSpan> spans) {
         final StoredSpan first = spans.get(0);
         trace.setTraceID(hex(first.span.getTraceId().toByteArray()));
         final StoredSpan root = spans.stream()
-                                     .filter(s -> s.span.getParentSpanId().isEmpty())
+                                     .filter(StoredSpan::isRoot)
                                      .findFirst()
                                      .orElse(first);
         trace.setRootServiceName(root.serviceName());
@@ -514,53 +573,58 @@ public final class OTLPTraceAssembler {
                 stat.setErrorCount(stat.getErrorCount() + 1);
             }
         }
+    }
 
-        // Every span lists the same keys, missing ones padded with an empty string: Grafana's search.go:369
-        // appends "" to a []*string field when a key is absent and panics on nil.
-        final Set<String> keys = new LinkedHashSet<>();
-        for (final StoredSpan stored : listed) {
-            keys.addAll(stored.listedAttributes(allowedTags).keySet());
-        }
+    /**
+     * @param attributeKeys the keys of span attributes
+     * @return these keys and the fixed ones, which every span lists
+     */
+    private static Set<String> listedKeys(final Set<String> attributeKeys) {
+        final Set<String> keys = new LinkedHashSet<>(attributeKeys);
         keys.add(SERVICE_NAME);
         keys.add(SPAN_KIND);
         keys.add(STATUS);
+        return keys;
+    }
 
-        final SearchResponse.SpanSet spanSet = new SearchResponse.SpanSet();
-        for (final StoredSpan stored : listed) {
-            final SearchResponse.Span span = new SearchResponse.Span();
-            span.setSpanID(hex(stored.span.getSpanId().toByteArray()));
-            span.setStartTimeUnixNano(String.valueOf(stored.span.getStartTimeUnixNano()));
-            span.setDurationNanos(String.valueOf(stored.span.getEndTimeUnixNano() - stored.span.getStartTimeUnixNano()));
-            final Map<String, AnyValue> attributes = stored.listedAttributes(allowedTags);
-            for (final String key : keys) {
-                final SearchResponse.Attribute attribute = new SearchResponse.Attribute();
-                attribute.setKey(key);
-                final SearchResponse.Value value = new SearchResponse.Value();
-                if (SPAN_KIND.equals(key)) {
-                    value.setStringValue(stored.span.getKind().name());
-                } else if (STATUS.equals(key)) {
-                    // The span status as a fixed attribute, so a trace list can show failures without opening each
-                    // trace: Tempo's search span has no status field of its own (#14093).
-                    value.setStringValue(statusSpelling(stored.span));
-                } else if (SERVICE_NAME.equals(key)) {
-                    // The stored service, not the resource's: a service group changes it, and a client compares it
-                    // with the service it searched for.
-                    value.setStringValue(stored.serviceName());
-                } else if (!attributes.containsKey(key)) {
-                    value.setStringValue("");
-                } else if (asText.contains(key)) {
-                    value.setStringValue(OTLPValues.render(attributes.get(key)));
-                } else {
-                    fill(value, attributes.get(key));
-                }
-                attribute.setValue(value);
-                span.getAttributes().add(attribute);
+    /**
+     * @param keys       the attributes the span lists, empty ones for those it does not have
+     * @param attributes the attributes the span has
+     * @param asText     the keys rendered as text
+     */
+    private static SearchResponse.Span toSearchSpan(final StoredSpan stored,
+                                                    final Set<String> keys,
+                                                    final Map<String, AnyValue> attributes,
+                                                    final Set<String> asText) {
+        final SearchResponse.Span span = new SearchResponse.Span();
+        span.setSpanID(hex(stored.span.getSpanId().toByteArray()));
+        span.setStartTimeUnixNano(String.valueOf(stored.span.getStartTimeUnixNano()));
+        span.setDurationNanos(String.valueOf(stored.span.getEndTimeUnixNano() - stored.span.getStartTimeUnixNano()));
+        for (final String key : keys) {
+            final SearchResponse.Attribute attribute = new SearchResponse.Attribute();
+            attribute.setKey(key);
+            final SearchResponse.Value value = new SearchResponse.Value();
+            if (SPAN_KIND.equals(key)) {
+                value.setStringValue(stored.span.getKind().name());
+            } else if (STATUS.equals(key)) {
+                // The span status as a fixed attribute, so a trace list can show failures without opening each
+                // trace: Tempo's search span has no status field of its own (#14093).
+                value.setStringValue(statusSpelling(stored.span));
+            } else if (SERVICE_NAME.equals(key)) {
+                // The stored service, not the resource's: a service group changes it, and a client compares it
+                // with the service it searched for.
+                value.setStringValue(stored.serviceName());
+            } else if (!attributes.containsKey(key)) {
+                value.setStringValue("");
+            } else if (asText.contains(key)) {
+                value.setStringValue(OTLPValues.render(attributes.get(key)));
+            } else {
+                fill(value, attributes.get(key));
             }
-            spanSet.getSpans().add(span);
+            attribute.setValue(value);
+            span.getAttributes().add(attribute);
         }
-        spanSet.setMatched(matched);
-        trace.getSpanSets().add(spanSet);
-        return trace;
+        return span;
     }
 
     private static void fill(final SearchResponse.Value value, final AnyValue anyValue) {
@@ -690,6 +754,10 @@ public final class OTLPTraceAssembler {
             return storedPeer.isEmpty()
                 ? OTLPSpanMatcher.attribute(span.getAttributesList(), List.of(OTLPSpanRecord.PEER_SERVICE_ATTRIBUTE))
                 : storedPeer;
+        }
+
+        boolean isRoot() {
+            return span.getParentSpanId().isEmpty();
         }
 
         boolean matches(final OTLPSpanMatcher matcher) {

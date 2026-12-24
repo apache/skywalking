@@ -21,6 +21,8 @@ package org.apache.skywalking.oap.query.traceql.rt;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
+import org.antlr.v4.runtime.tree.ParseTree;
 import org.apache.skywalking.oap.query.tempo.grammar.TraceQLParser;
 import org.apache.skywalking.oap.query.tempo.grammar.TraceQLParserBaseVisitor;
 import org.apache.skywalking.oap.query.traceql.exception.IllegalExpressionException;
@@ -214,9 +216,8 @@ public class TraceQLQueryVisitor extends TraceQLParserBaseVisitor<TraceQLParseRe
         }
         // Join all IDENTIFIER tokens with dots
         return ctx.IDENTIFIER().stream()
-            .map(node -> node.getText())
-            .reduce((a, b) -> a + Const.POINT + b)
-            .orElse("");
+            .map(ParseTree::getText)
+            .collect(Collectors.joining(Const.POINT));
     }
 
     /**

@@ -27,8 +27,12 @@ import javax.annotation.Nullable;
 import org.apache.skywalking.oap.server.core.otlp.OTLPServiceTraffic;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
 import org.apache.skywalking.oap.server.core.query.input.OTLPTraceQueryCondition;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStream;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamUnsupportedException;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingSpan;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingTraceContext;
+import org.apache.skywalking.oap.server.core.query.type.trace.v2.StoredTrace;
 import org.apache.skywalking.oap.server.core.storage.StorageModule;
 import org.apache.skywalking.oap.server.core.storage.query.IOTLPTraceQueryDAO;
 import org.apache.skywalking.oap.server.core.storage.query.proto.SpanWrapper;
@@ -120,5 +124,23 @@ public class OTLPTraceQueryService {
                 traceContext.stopSpan(span);
             }
         }
+    }
+
+    /**
+     * {@link #queryTraces} as a stream. It has no debugging trace.
+     *
+     * @param condition the condition
+     * @param options   how the stream runs
+     * @return the traces, which the caller has to close
+     * @throws IllegalArgumentException        if the condition has no time range
+     * @throws QueryStreamUnsupportedException if the storage cannot stream
+     * @throws IOException                     if the query cannot be started
+     */
+    public QueryStream<StoredTrace> streamTraces(final OTLPTraceQueryCondition condition,
+                                                 final QueryStreamOptions options) throws IOException {
+        if (condition.getQueryDuration() == null) {
+            throw new IllegalArgumentException("The stream of OTLP traces requires a queryDuration.");
+        }
+        return getQueryDAO().streamTraces(condition, options);
     }
 }

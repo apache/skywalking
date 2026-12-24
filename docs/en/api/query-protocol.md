@@ -195,6 +195,8 @@ extend type Query {
 }
 ```
 
+The [streaming query API](streaming-query.md) returns the same traces row by row, for results too large for one response.
+
 ### Alarm
 ```graphql
 extend type Query {
