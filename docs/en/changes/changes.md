@@ -163,6 +163,7 @@
 * Fix MQE and PromQL returning decimals with a comma, such as `12,5` instead of `12.5`, when the JVM's default locale writes them so, such as German, French or Turkish.
 * The OAP now always uses English as its default locale, whatever the language of the host is.
 * Fix the pprof parser leaving its gzip stream open when it parses a profile from memory: the decompressor's native memory was held until the next garbage collection.
+* Validate pagination parameters in `PaginationUtils`: reject negative page numbers, non-positive page sizes, and overflowing offsets instead of sending negative `from`/`limit` values to storage, and compute the JDBC event query's `limit + offset` in `long`.
 * Accept the boolean literal `true` in TraceQL spanset filters (`{true}`, `{true && ...}`).
 
 #### UI
