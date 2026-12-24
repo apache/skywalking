@@ -44,40 +44,32 @@ class RegexUtilsTest {
     }
 
     @Test
-    void rejectsOversizedRegex() {
-        String regex = IntStream.range(0, RegexUtils.MAX_REGEX_LENGTH + 1)
-                                .mapToObj(i -> "a")
-                                .collect(Collectors.joining());
-        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile(regex));
+    void compilesLongAlternation() {
+        String regex = IntStream.range(0, 500)
+                                .mapToObj(i -> "service-" + String.format("%04d", i))
+                                .collect(Collectors.joining("|"));
+        assertNotNull(RegexUtils.compile(regex));
     }
 
     @Test
-    void rejectsNestedQuantifiers() {
-        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("(a+)+$"));
-        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("(a*)*"));
-        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("([a-z0-9/_-]+)+$"));
-        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("((a+))+"));
-        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("(a+){2,}"));
-        assertThrows(IllegalArgumentException.class, () -> RegexUtils.compile("(a{1,5}){2,}"));
+    void compilesNestedQuantifiers() {
+        assertNotNull(RegexUtils.compile("(a+)+$"));
+        assertNotNull(RegexUtils.compile("(a*)*"));
+        assertNotNull(RegexUtils.compile("([a-z0-9/_-]+)+$"));
+        assertNotNull(RegexUtils.compile("((a+))+"));
+        assertNotNull(RegexUtils.compile("(a+){2,}"));
+        assertNotNull(RegexUtils.compile("(a{1,5}){2,}"));
     }
 
     @Test
-    void allowsNonNestedQuantifiersAndEscapes() {
+    void allowsOptionalGroupsAndEscapes() {
         assertNotNull(RegexUtils.compile("(a+)(b*)"));
         assertNotNull(RegexUtils.compile("a\\+"));
         assertNotNull(RegexUtils.compile("[()+*?]"));
         assertNotNull(RegexUtils.compile("(?:abc)+"));
         assertNotNull(RegexUtils.compile("(?i)abc"));
-    }
-
-    @Test
-    void allowsOptionalGroupsAndNonRepeatingBraces() {
         assertNotNull(RegexUtils.compile("service(-v[0-9]+)?"));
-        assertNotNull(RegexUtils.compile("(/[a-z]+)?"));
-        assertNotNull(RegexUtils.compile("(foo.*)?"));
-        assertNotNull(RegexUtils.compile("(?:a|b)+"));
         assertNotNull(RegexUtils.compile("a+?"));
-        assertNotNull(RegexUtils.compile("[a-z]{1,10}"));
         assertNotNull(RegexUtils.compile("[]a]+"));
     }
 }

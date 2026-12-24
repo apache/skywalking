@@ -188,11 +188,11 @@ public class PromQLApiHandler {
     @Get
     @Path("/api/v1/metadata")
     public HttpResponse metadata(
-        @Param("limit") Optional<Integer> limit,
+        @Param("limit") Optional<String> limit,
         @Param("metric") Optional<String> metric) throws JsonProcessingException {
         MetadataQueryRsp response = new MetadataQueryRsp();
         try {
-            int inputLimit = limit.isPresent() ? validateLimit(limit.get()) : Integer.MAX_VALUE;
+            int inputLimit = normalizeLimit(parseLimit(limit, Integer.MAX_VALUE));
             String regex = metric.orElse("");
             List<MetricDefinition> definitionList = getMetricsMetadataQueryService().listMetrics(regex);
             int maxNum = Math.min(inputLimit, definitionList.size());
@@ -222,14 +222,14 @@ public class PromQLApiHandler {
         @Param("match[]") Optional<String> match,
         @Param("start") Optional<String> start,
         @Param("end") Optional<String> end,
-        @Param("limit") Optional<Integer> limit) throws IOException {
+        @Param("limit") Optional<String> limit) throws IOException {
         LabelsQueryRsp response = new LabelsQueryRsp();
         try {
             long endTS = System.currentTimeMillis();
             if (end.isPresent()) {
                 endTS = formatTimestamp2Millis(end.get());
             }
-            int limitNum = validateLimit(limit.orElse(DEFAULT_LIMIT));
+            int limitNum = parseLimit(limit, DEFAULT_LIMIT);
             Duration duration = getDayDurationFromTimestamp(endTS);
             if (match.isPresent()) {
                 MatcherSetResult parseResult;
@@ -264,7 +264,9 @@ public class PromQLApiHandler {
                     response.getData().add(label.getLabel());
                 });
             }
-            List<String> result = response.getData().stream().limit(limitNum).collect(Collectors.toList());
+            List<String> result = response.getData().stream()
+                                          .limit(toStreamLimit(limitNum))
+                                          .collect(Collectors.toList());
             response.setData(result);
             response.setStatus(ResultStatus.SUCCESS);
         } catch (IllegalArgumentException e) {
@@ -286,7 +288,7 @@ public class PromQLApiHandler {
         @Param("match[]") Optional<String> match,
         @Param("start") Optional<String> start,
         @Param("end") Optional<String> end,
-        @Param("limit") Optional<Integer> limit) throws IOException {
+        @Param("limit") Optional<String> limit) throws IOException {
         LabelValuesQueryRsp response = new LabelValuesQueryRsp();
         try {
             response.setStatus(ResultStatus.SUCCESS);
@@ -295,90 +297,98 @@ public class PromQLApiHandler {
                 endTS = formatTimestamp2Millis(end.get());
             }
             Duration duration = getDayDurationFromTimestamp(endTS);
-            int limitNum = validateLimit(limit.orElse(DEFAULT_LIMIT));
+            int limitNum = parseLimit(limit, DEFAULT_LIMIT);
 
             //general labels
-        if (LabelName.NAME.getLabel().equals(labelName)) {
-            getMetricsMetadataQueryService().listMetrics("").stream().limit(limitNum).forEach(definition -> {
-                response.getData().add(definition.getName());
-            });
-            return jsonResponse(response);
-        } else if (LabelName.LAYER.getLabel().equals(labelName)) {
-            for (Layer layer : Arrays.stream(Layer.values()).limit(limitNum).collect(Collectors.toList())) {
-                response.getData().add(layer.name());
-            }
-            return jsonResponse(response);
-        } else if (LabelName.SCOPE.getLabel().equals(labelName)) {
-            for (Scope scope : Arrays.stream(Scope.values()).limit(limitNum).collect(Collectors.toList())) {
-                response.getData().add(scope.name());
-            }
-            return jsonResponse(response);
-        }
-
-        if (match.isPresent()) {
-            MatcherSetResult parseResult;
-            try {
-                parseResult = getMatcherSetResult(match.get());
-            } catch (ParseCancellationException e) {
-                response.setStatus(ResultStatus.ERROR);
-                response.setErrorType(ErrorType.BAD_DATA);
-                response.setError(e.getMessage());
+            if (LabelName.NAME.getLabel().equals(labelName)) {
+                getMetricsMetadataQueryService().listMetrics("").stream()
+                    .limit(toStreamLimit(limitNum)).forEach(definition -> {
+                        response.getData().add(definition.getName());
+                    });
+                return jsonResponse(response);
+            } else if (LabelName.LAYER.getLabel().equals(labelName)) {
+                for (Layer layer : Arrays.stream(Layer.values())
+                                         .limit(toStreamLimit(limitNum))
+                                         .collect(Collectors.toList())) {
+                    response.getData().add(layer.name());
+                }
+                return jsonResponse(response);
+            } else if (LabelName.SCOPE.getLabel().equals(labelName)) {
+                for (Scope scope : Arrays.stream(Scope.values())
+                                         .limit(toStreamLimit(limitNum))
+                                         .collect(Collectors.toList())) {
+                    response.getData().add(scope.name());
+                }
                 return jsonResponse(response);
             }
-            String metricName = parseResult.getMetricName();
-            Optional<ValueColumnMetadata.ValueColumn> valueColumn = ValueColumnMetadata.INSTANCE.readValueColumnDefinition(
-                metricName);
-            if (valueColumn.isPresent() && Column.ValueDataType.LABELED_VALUE == valueColumn.get().getDataType()) {
-                List<MetricsValues> matchedMetrics = getMatcherMetricsValues(parseResult, duration);
-                response.getData().addAll(buildLabelValuesFromQuery(matchedMetrics, labelName).stream().limit(limitNum).collect(Collectors.toList()));
-            } else {
+
+            if (match.isPresent()) {
+                MatcherSetResult parseResult;
                 try {
-                    // Make compatible with Grafana 11 when use old config variables
-                    // e.g. query service list config: `label_values(service_traffic{layer='$layer'}, service)`
-                    // Grafana 11 will query this API by default rather than `/api/v1/series`(< 11)
-                    limitNum = getLimitNum(limit, parseResult);
-                    String layer = parseResult.getLabelMap().get(LabelName.LAYER.getLabel());
-                    if (Objects.equals(metricName, ServiceTraffic.INDEX_NAME)) {
-                        queryServiceTraffic(parseResult, layer, limitNum).forEach(service -> {
-                            response.getData().add(service.getName());
-                        });
-                    } else if (Objects.equals(metricName, InstanceTraffic.INDEX_NAME)) {
-                        String serviceName = parseResult.getLabelMap().get(LabelName.SERVICE.getLabel());
-                        queryInstanceTraffic(parseResult, duration, layer, serviceName, limitNum).forEach(instance -> {
-                            response.getData().add(instance.getName());
-                        });
-                    } else if (Objects.equals(metricName, EndpointTraffic.INDEX_NAME)) {
-                        String serviceName = parseResult.getLabelMap().get(LabelName.SERVICE.getLabel());
-                        String keyword = parseResult.getLabelMap().getOrDefault(LabelName.KEYWORD.getLabel(), "");
-                        queryEndpointTraffic(parseResult, duration, layer, serviceName, keyword, limitNum).forEach(
-                            endpoint -> {
-                                response.getData().add(endpoint.getName());
-                            });
-                    } else if (Objects.equals(metricName, ZipkinServiceTraffic.INDEX_NAME)) {
-                        queryZipkinServiceTraffic(parseResult, limitNum).forEach(service -> {
-                            response.getData().add(service);
-                        });
-                    } else if (Objects.equals(metricName, ZipkinServiceRelationTraffic.INDEX_NAME)) {
-                        // When the service name contains special characters, such as dot,
-                        // Grafana variables query will escape it when pass to API, we need to remove the escapes before query.
-                        // For example, service name "order.service" will be escaped to "order\\.service", we need to remove the escape character "\" before query.
-                        String serviceName = removeEscapes(parseResult.getLabelMap().get(LabelName.SERVICE.getLabel()));
-                        queryZipkinServiceRelationTraffic(parseResult, serviceName, limitNum).forEach(relation -> {
-                            response.getData().add(relation);
-                        });
-                    } else if (Objects.equals(metricName, ZipkinServiceSpanTraffic.INDEX_NAME)) {
-                        String serviceName = removeEscapes(parseResult.getLabelMap().get(LabelName.SERVICE.getLabel()));
-                        queryZipkinServiceSpanTraffic(parseResult, serviceName, limitNum).forEach(span -> {
-                            response.getData().add(span);
-                        });
-                    }
-                } catch (IllegalExpressionException e) {
+                    parseResult = getMatcherSetResult(match.get());
+                } catch (ParseCancellationException e) {
                     response.setStatus(ResultStatus.ERROR);
                     response.setErrorType(ErrorType.BAD_DATA);
                     response.setError(e.getMessage());
+                    return jsonResponse(response);
+                }
+                String metricName = parseResult.getMetricName();
+                Optional<ValueColumnMetadata.ValueColumn> valueColumn = ValueColumnMetadata.INSTANCE.readValueColumnDefinition(
+                    metricName);
+                if (valueColumn.isPresent() && Column.ValueDataType.LABELED_VALUE == valueColumn.get().getDataType()) {
+                    List<MetricsValues> matchedMetrics = getMatcherMetricsValues(parseResult, duration);
+                    List<String> labelValues = buildLabelValuesFromQuery(matchedMetrics, labelName);
+                    response.getData().addAll(labelValues.stream()
+                                                         .limit(toStreamLimit(limitNum))
+                                                         .collect(Collectors.toList()));
+                } else {
+                    try {
+                        // Make compatible with Grafana 11 when use old config variables
+                        // e.g. query service list config: `label_values(service_traffic{layer='$layer'}, service)`
+                        // Grafana 11 will query this API by default rather than `/api/v1/series`(< 11)
+                        limitNum = getLimitNum(limit, parseResult);
+                        String layer = parseResult.getLabelMap().get(LabelName.LAYER.getLabel());
+                        if (Objects.equals(metricName, ServiceTraffic.INDEX_NAME)) {
+                            queryServiceTraffic(parseResult, layer, limitNum).forEach(service -> {
+                                response.getData().add(service.getName());
+                            });
+                        } else if (Objects.equals(metricName, InstanceTraffic.INDEX_NAME)) {
+                            String serviceName = parseResult.getLabelMap().get(LabelName.SERVICE.getLabel());
+                            queryInstanceTraffic(parseResult, duration, layer, serviceName, limitNum).forEach(instance -> {
+                                response.getData().add(instance.getName());
+                            });
+                        } else if (Objects.equals(metricName, EndpointTraffic.INDEX_NAME)) {
+                            String serviceName = parseResult.getLabelMap().get(LabelName.SERVICE.getLabel());
+                            String keyword = parseResult.getLabelMap().getOrDefault(LabelName.KEYWORD.getLabel(), "");
+                            queryEndpointTraffic(parseResult, duration, layer, serviceName, keyword, limitNum).forEach(
+                                endpoint -> {
+                                    response.getData().add(endpoint.getName());
+                                });
+                        } else if (Objects.equals(metricName, ZipkinServiceTraffic.INDEX_NAME)) {
+                            queryZipkinServiceTraffic(parseResult, limitNum).forEach(service -> {
+                                response.getData().add(service);
+                            });
+                        } else if (Objects.equals(metricName, ZipkinServiceRelationTraffic.INDEX_NAME)) {
+                            // When the service name contains special characters, such as dot,
+                            // Grafana variables query will escape it when pass to API, we need to remove the escapes before query.
+                            // For example, service name "order.service" will be escaped to "order\\.service", we need to remove the escape character "\" before query.
+                            String serviceName = removeEscapes(parseResult.getLabelMap().get(LabelName.SERVICE.getLabel()));
+                            queryZipkinServiceRelationTraffic(parseResult, serviceName, limitNum).forEach(relation -> {
+                                response.getData().add(relation);
+                            });
+                        } else if (Objects.equals(metricName, ZipkinServiceSpanTraffic.INDEX_NAME)) {
+                            String serviceName = removeEscapes(parseResult.getLabelMap().get(LabelName.SERVICE.getLabel()));
+                            queryZipkinServiceSpanTraffic(parseResult, serviceName, limitNum).forEach(span -> {
+                                response.getData().add(span);
+                            });
+                        }
+                    } catch (IllegalExpressionException e) {
+                        response.setStatus(ResultStatus.ERROR);
+                        response.setErrorType(ErrorType.BAD_DATA);
+                        response.setError(e.getMessage());
+                    }
                 }
             }
-        }
         } catch (IllegalArgumentException e) {
             setBadDataError(response, e);
         }
@@ -393,7 +403,7 @@ public class PromQLApiHandler {
         @Param("match[]") String match,
         @Param("start") String start,
         @Param("end") String end,
-        @Param("limit") Optional<Integer> limit) throws IOException {
+        @Param("limit") Optional<String> limit) throws IOException {
         SeriesQueryRsp response = new SeriesQueryRsp();
         try {
             long startTS = formatTimestamp2Millis(start);
@@ -420,46 +430,46 @@ public class PromQLApiHandler {
                 response.getData().add(buildMetaMetricInfo(metricName, scope, dataType));
             } else {
                 try {
-                String layer = parseResult.getLabelMap().get(LabelName.LAYER.getLabel());
-                if (Objects.equals(metricName, ServiceTraffic.INDEX_NAME)) {
-                    queryServiceTraffic(parseResult, layer, limitNum).forEach(service -> {
-                        response.getData().add(buildMetricInfoFromTraffic(metricName, service, layer));
-                    });
-                } else if (Objects.equals(metricName, InstanceTraffic.INDEX_NAME)) {
-                    String serviceName = parseResult.getLabelMap().get(LabelName.SERVICE.getLabel());
-                    queryInstanceTraffic(parseResult, duration, layer, serviceName, limitNum).forEach(instance -> {
-                        response.getData().add(buildMetricInfoFromTraffic(metricName, instance));
-                    });
-                } else if (Objects.equals(metricName, EndpointTraffic.INDEX_NAME)) {
-                    String serviceName = parseResult.getLabelMap().get(LabelName.SERVICE.getLabel());
-                    String keyword = parseResult.getLabelMap().getOrDefault(LabelName.KEYWORD.getLabel(), "");
-                    queryEndpointTraffic(parseResult, duration, layer, serviceName, keyword, limitNum).forEach(
-                        endpoint -> {
-                            response.getData().add(buildMetricInfoFromTraffic(metricName, endpoint));
+                    String layer = parseResult.getLabelMap().get(LabelName.LAYER.getLabel());
+                    if (Objects.equals(metricName, ServiceTraffic.INDEX_NAME)) {
+                        queryServiceTraffic(parseResult, layer, limitNum).forEach(service -> {
+                            response.getData().add(buildMetricInfoFromTraffic(metricName, service, layer));
                         });
-                } else if (Objects.equals(metricName, ZipkinServiceTraffic.INDEX_NAME)) {
-                    queryZipkinServiceTraffic(parseResult, limitNum).forEach(name -> {
-                        MetricInfo metricInfo = new MetricInfo(metricName);
-                        metricInfo.getLabels().add(new LabelValuePair(LabelName.SERVICE.getLabel(), name));
-                        response.getData().add(metricInfo);
-                    });
-                } else if (Objects.equals(metricName, ZipkinServiceRelationTraffic.INDEX_NAME)) {
-                    String serviceName = removeEscapes(parseResult.getLabelMap().get(LabelName.SERVICE.getLabel()));
-                    queryZipkinServiceRelationTraffic(parseResult, serviceName, limitNum).forEach(name -> {
-                        MetricInfo metricInfo = new MetricInfo(metricName);
-                        metricInfo.getLabels().add(new LabelValuePair(LabelName.SERVICE.getLabel(), serviceName));
-                        metricInfo.getLabels().add(new LabelValuePair(LabelName.REMOTE_SERVICE.getLabel(), name));
-                        response.getData().add(metricInfo);
-                    });
-                } else if (Objects.equals(metricName, ZipkinServiceSpanTraffic.INDEX_NAME)) {
-                    String serviceName = removeEscapes(parseResult.getLabelMap().get(LabelName.SERVICE.getLabel()));
-                    queryZipkinServiceSpanTraffic(parseResult, serviceName, limitNum).forEach(name -> {
-                        MetricInfo metricInfo = new MetricInfo(metricName);
-                        metricInfo.getLabels().add(new LabelValuePair(LabelName.SERVICE.getLabel(), serviceName));
-                        metricInfo.getLabels().add(new LabelValuePair(LabelName.SPAN_NAME.getLabel(), name));
-                        response.getData().add(metricInfo);
-                    });
-                }
+                    } else if (Objects.equals(metricName, InstanceTraffic.INDEX_NAME)) {
+                        String serviceName = parseResult.getLabelMap().get(LabelName.SERVICE.getLabel());
+                        queryInstanceTraffic(parseResult, duration, layer, serviceName, limitNum).forEach(instance -> {
+                            response.getData().add(buildMetricInfoFromTraffic(metricName, instance));
+                        });
+                    } else if (Objects.equals(metricName, EndpointTraffic.INDEX_NAME)) {
+                        String serviceName = parseResult.getLabelMap().get(LabelName.SERVICE.getLabel());
+                        String keyword = parseResult.getLabelMap().getOrDefault(LabelName.KEYWORD.getLabel(), "");
+                        queryEndpointTraffic(parseResult, duration, layer, serviceName, keyword, limitNum).forEach(
+                            endpoint -> {
+                                response.getData().add(buildMetricInfoFromTraffic(metricName, endpoint));
+                            });
+                    } else if (Objects.equals(metricName, ZipkinServiceTraffic.INDEX_NAME)) {
+                        queryZipkinServiceTraffic(parseResult, limitNum).forEach(name -> {
+                            MetricInfo metricInfo = new MetricInfo(metricName);
+                            metricInfo.getLabels().add(new LabelValuePair(LabelName.SERVICE.getLabel(), name));
+                            response.getData().add(metricInfo);
+                        });
+                    } else if (Objects.equals(metricName, ZipkinServiceRelationTraffic.INDEX_NAME)) {
+                        String serviceName = removeEscapes(parseResult.getLabelMap().get(LabelName.SERVICE.getLabel()));
+                        queryZipkinServiceRelationTraffic(parseResult, serviceName, limitNum).forEach(name -> {
+                            MetricInfo metricInfo = new MetricInfo(metricName);
+                            metricInfo.getLabels().add(new LabelValuePair(LabelName.SERVICE.getLabel(), serviceName));
+                            metricInfo.getLabels().add(new LabelValuePair(LabelName.REMOTE_SERVICE.getLabel(), name));
+                            response.getData().add(metricInfo);
+                        });
+                    } else if (Objects.equals(metricName, ZipkinServiceSpanTraffic.INDEX_NAME)) {
+                        String serviceName = removeEscapes(parseResult.getLabelMap().get(LabelName.SERVICE.getLabel()));
+                        queryZipkinServiceSpanTraffic(parseResult, serviceName, limitNum).forEach(name -> {
+                            MetricInfo metricInfo = new MetricInfo(metricName);
+                            metricInfo.getLabels().add(new LabelValuePair(LabelName.SERVICE.getLabel(), serviceName));
+                            metricInfo.getLabels().add(new LabelValuePair(LabelName.SPAN_NAME.getLabel(), name));
+                            response.getData().add(metricInfo);
+                        });
+                    }
                 } catch (IllegalExpressionException e) {
                     response.setStatus(ResultStatus.ERROR);
                     response.setErrorType(ErrorType.BAD_DATA);
@@ -708,10 +718,32 @@ public class PromQLApiHandler {
     }
 
     private static int validateLimit(int limit) {
-        if (limit <= 0) {
-            throw new IllegalArgumentException("limit must be greater than 0");
+        if (limit < 0) {
+            throw new IllegalArgumentException("limit must not be negative");
         }
         return limit;
+    }
+
+    private static int parseLimit(Optional<String> limitParam, int defaultLimit) {
+        if (!limitParam.isPresent()) {
+            return defaultLimit;
+        }
+        final int parsed;
+        try {
+            parsed = Integer.parseInt(limitParam.get().trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("limit must be an integer: " + limitParam.get(), e);
+        }
+        return validateLimit(parsed);
+    }
+
+    // 0 means disabled in the Prometheus API, so it is mapped to the largest value internally.
+    private static int normalizeLimit(int limit) {
+        return limit == 0 ? Integer.MAX_VALUE : limit;
+    }
+
+    private static long toStreamLimit(int limitNum) {
+        return limitNum == 0 ? Long.MAX_VALUE : limitNum;
     }
 
     private static void setBadDataError(QueryResponse response, IllegalArgumentException e) {
@@ -875,7 +907,7 @@ public class PromQLApiHandler {
         return getMetricsQueryService().readLabeledMetricsValuesWithoutEntity(metricName, matchLabels, duration);
     }
 
-    private int getLimitNum(Optional<Integer> limitParam, MatcherSetResult parseResult) {
+    private int getLimitNum(Optional<String> limitParam, MatcherSetResult parseResult) {
         String limitLabel = parseResult.getLabelMap().getOrDefault(LabelName.LIMIT.getLabel(), "100");
         int labelLimit;
         try {
@@ -883,10 +915,9 @@ public class PromQLApiHandler {
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("Invalid limit label: " + limitLabel, e);
         }
-        if (limitParam.isPresent()) {
-            return Math.min(validateLimit(limitParam.get()), labelLimit);
-        }
-        return labelLimit;
+        int paramLimit = normalizeLimit(parseLimit(limitParam, 0));
+        int effectiveLimit = Math.min(paramLimit, normalizeLimit(labelLimit));
+        return effectiveLimit == Integer.MAX_VALUE ? 0 : effectiveLimit;
     }
 
     private static Pattern compilePattern(String regex) throws IllegalExpressionException {
@@ -912,20 +943,20 @@ public class PromQLApiHandler {
                 }
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
                 List<Service> services = metadataQuery.listServices(layer).join();
-                services.stream().filter(s -> !s.getName().equals(serviceName)).limit(limitNum).forEach(result::add);
+                services.stream().filter(s -> !s.getName().equals(serviceName)).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(serviceName);
                 List<Service> services = metadataQuery.listServices(layer).join();
-                services.stream().filter(s -> pattern.matcher(s.getName()).matches()).limit(limitNum).forEach(result::add);
+                services.stream().filter(s -> pattern.matcher(s.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(serviceName);
                 List<Service> services = metadataQuery.listServices(layer).join();
-                services.stream().filter(s -> !pattern.matcher(s.getName()).matches()).limit(limitNum).forEach(result::add);
+                services.stream().filter(s -> !pattern.matcher(s.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             }
         } else {
             List<Service> services = metadataQuery.listServices(
                 parseResult.getLabelMap().get(LabelName.LAYER.getLabel())).join();
-            services.stream().limit(limitNum).forEach(result::add);
+            services.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
         }
         return result;
     }
@@ -950,16 +981,16 @@ public class PromQLApiHandler {
             if (matcher.getMatchOp() == PromQLParser.EQ) {
                 instances.stream().filter(n -> n.getName().equals(instanceName)).findFirst().ifPresent(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
-                instances.stream().filter(n -> !n.getName().equals(instanceName)).limit(limitNum).forEach(result::add);
+                instances.stream().filter(n -> !n.getName().equals(instanceName)).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(instanceName);
-                instances.stream().filter(n -> pattern.matcher(n.getName()).matches()).limit(limitNum).forEach(result::add);
+                instances.stream().filter(n -> pattern.matcher(n.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(instanceName);
-                instances.stream().filter(n -> !pattern.matcher(n.getName()).matches()).limit(limitNum).forEach(result::add);
+                instances.stream().filter(n -> !pattern.matcher(n.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             }
         } else {
-            instances.stream().limit(limitNum).forEach(result::add);
+            instances.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
         }
         return result;
     }
@@ -978,7 +1009,8 @@ public class PromQLApiHandler {
         }
         List<Endpoint> result = new ArrayList<>();
         List<Endpoint> endpoints = metadataQuery.findEndpoint(
-            keyword, IDManager.ServiceID.buildId(serviceName, Layer.valueOf(layer).isNormal()), limitNum, duration
+            keyword, IDManager.ServiceID.buildId(serviceName, Layer.valueOf(layer).isNormal()),
+            normalizeLimit(limitNum), duration
         ).join();
         MatcherSetResult.NameMatcher matcher = parseResult.getNameMatcher();
         if (matcher != null) {
@@ -986,16 +1018,16 @@ public class PromQLApiHandler {
             if (matcher.getMatchOp() == PromQLParser.EQ) {
                 endpoints.stream().filter(e -> e.getName().equals(endpointName)).findFirst().ifPresent(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
-                endpoints.stream().filter(e -> !e.getName().equals(endpointName)).limit(limitNum).forEach(result::add);
+                endpoints.stream().filter(e -> !e.getName().equals(endpointName)).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(endpointName);
-                endpoints.stream().filter(e -> pattern.matcher(e.getName()).matches()).limit(limitNum).forEach(result::add);
+                endpoints.stream().filter(e -> pattern.matcher(e.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(endpointName);
-                endpoints.stream().filter(e -> !pattern.matcher(e.getName()).matches()).limit(limitNum).forEach(result::add);
+                endpoints.stream().filter(e -> !pattern.matcher(e.getName()).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             }
         } else {
-            endpoints.stream().limit(limitNum).forEach(result::add);
+            endpoints.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
         }
         return result;
     }
@@ -1011,18 +1043,18 @@ public class PromQLApiHandler {
                     .filter(s -> s.equals(serviceName)).findFirst().ifPresent(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
                 serviceNames.stream()
-                    .filter(s -> !s.equals(serviceName)).limit(limitNum).forEach(result::add);
+                    .filter(s -> !s.equals(serviceName)).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(serviceName);
                 serviceNames.stream()
-                    .filter(s -> pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
+                    .filter(s -> pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(serviceName);
                 serviceNames.stream()
-                    .filter(s -> !pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
+                    .filter(s -> !pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             }
         } else {
-            serviceNames.stream().limit(limitNum).forEach(result::add);
+            serviceNames.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
         }
         return result;
     }
@@ -1039,16 +1071,16 @@ public class PromQLApiHandler {
             if (matcher.getMatchOp() == PromQLParser.EQ) {
                 remoteServices.stream().filter(s -> s.equals(remoteServiceName)).findFirst().ifPresent(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
-                remoteServices.stream().filter(s -> !s.equals(remoteServiceName)).limit(limitNum).forEach(result::add);
+                remoteServices.stream().filter(s -> !s.equals(remoteServiceName)).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(remoteServiceName);
-                remoteServices.stream().filter(s -> pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
+                remoteServices.stream().filter(s -> pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(remoteServiceName);
-                remoteServices.stream().filter(s -> !pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
+                remoteServices.stream().filter(s -> !pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             }
         } else {
-            remoteServices.stream().limit(limitNum).forEach(result::add);
+            remoteServices.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
         }
         return result;
     }
@@ -1065,16 +1097,16 @@ public class PromQLApiHandler {
             if (matcher.getMatchOp() == PromQLParser.EQ) {
                 spanNames.stream().filter(s -> s.equals(spanName)).findFirst().ifPresent(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NEQ) {
-                spanNames.stream().filter(s -> !s.equals(spanName)).limit(limitNum).forEach(result::add);
+                spanNames.stream().filter(s -> !s.equals(spanName)).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.RM) {
                 Pattern pattern = compilePattern(spanName);
-                spanNames.stream().filter(s -> pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
+                spanNames.stream().filter(s -> pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             } else if (matcher.getMatchOp() == PromQLParser.NRM) {
                 Pattern pattern = compilePattern(spanName);
-                spanNames.stream().filter(s -> !pattern.matcher(s).matches()).limit(limitNum).forEach(result::add);
+                spanNames.stream().filter(s -> !pattern.matcher(s).matches()).limit(toStreamLimit(limitNum)).forEach(result::add);
             }
         } else {
-            spanNames.stream().limit(limitNum).forEach(result::add);
+            spanNames.stream().limit(toStreamLimit(limitNum)).forEach(result::add);
         }
         return result;
     }
