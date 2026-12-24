@@ -83,12 +83,15 @@ public class OTLPTraceQLServiceLayerTest {
     public void withoutAConditionEveryServiceIsListed() throws Exception {
         assertEquals(List.of("otel-demo::cart", "payments", "mesh-svr::songs.sample-services"),
             serviceNames("resource.service.name", Optional.empty()));
+        assertEquals(List.of("otel-demo::cart", "payments", "mesh-svr::songs.sample-services"),
+            serviceNames("resource.service.name", Optional.of("{true}")));
+        verify(dao, never()).queryTracesDebuggable(any());
     }
 
     @Test
     public void aLayerConditionIsAnsweredByTheCatalog() throws Exception {
         assertEquals(List.of("otel-demo::cart"),
-            serviceNames("resource.service.name", Optional.of("{resource.service.layer=\"OTLP_GENERAL\"}")));
+            serviceNames("resource.service.name", Optional.of("{true && resource.service.layer=\"OTLP_GENERAL\"}")));
         verify(dao).getServices("OTLP_GENERAL");
         // Complete, not sampled: a sample would miss a service with no trace in the window.
         verify(dao, never()).queryTracesDebuggable(any());
