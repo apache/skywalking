@@ -23,7 +23,6 @@ import com.google.gson.JsonParser;
 import com.linecorp.armeria.client.ClientFactory;
 import com.linecorp.armeria.client.WebClient;
 import com.linecorp.armeria.common.AggregatedHttpResponse;
-import com.linecorp.armeria.common.HttpData;
 import com.linecorp.armeria.common.HttpMethod;
 import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpResponseWriter;
@@ -64,12 +63,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.reactivestreams.Subscriber;
-import org.reactivestreams.Subscription;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -111,7 +107,8 @@ class TraceStreamHandlerTest {
             new TraceStreamHandler(
                 new StreamResponder(
                     maxStreams,
-                    new QueryStreamOptions(Duration.ofSeconds(TIMEOUT_SECONDS), Duration.ofSeconds(1))),
+                    new QueryStreamOptions(Duration.ofSeconds(TIMEOUT_SECONDS), Duration.ofSeconds(1)),
+                    1, Duration.ofSeconds(TIMEOUT_SECONDS)),
                 TRACES),
             Collections.singletonList(HttpMethod.POST));
         server.start();
@@ -189,7 +186,7 @@ class TraceStreamHandlerTest {
     @ValueSource(strings = {"h1c", "h2c"})
     void aRowArrivesBeforeTheSourceHasTheNextOne(final String protocol) throws Exception {
         final Source source = serve(new Source());
-        final Lines lines = open(client(protocol, PORT), Long.MAX_VALUE);
+        final StreamLines lines = open(client(protocol, PORT), Long.MAX_VALUE);
 
         assertTrue(lines.next().has("header"));
         source.offer(List.of(trace("t-1")));
@@ -204,10 +201,10 @@ class TraceStreamHandlerTest {
     @ValueSource(strings = {"h1c", "h2c"})
     void aClientThatLeavesEndsAReadThatWaitsForTheSource(final String protocol) throws Exception {
         final Source source = serve(new Source());
-        final Lines lines = open(client(protocol, PORT), Long.MAX_VALUE);
+        final StreamLines lines = open(client(protocol, PORT), Long.MAX_VALUE);
         assertTrue(lines.next().has("header"));
 
-        lines.subscription.cancel();
+        lines.cancel();
 
         assertTrue(source.closed.await(TIMEOUT_SECONDS - 1, TimeUnit.SECONDS), "closed before its own timeout");
     }
@@ -264,6 +261,13 @@ class TraceStreamHandlerTest {
 
         serve(new Source(new QueryStreamTimeoutException("too slow", null)));
         assertProblem(post("h1c", REQUEST), 503, "too slow");
+    }
+
+    @Test
+    void aSourceThatFailsWithAnErrorIsAnswered() throws Exception {
+        when(TRACES.streamTraces(any(), any())).thenThrow(new NoClassDefFoundError("missing"));
+
+        assertProblem(post("h1c", REQUEST), 500, "missing");
     }
 
     @Test
@@ -354,8 +358,8 @@ class TraceStreamHandlerTest {
     void refusesMoreStreamsThanItMayServe() throws Exception {
         final WebClient client = client("h1c", startServer(2));
         final Source source = serve(new Source());
-        final List<Lines> streams = List.of(open(client, Long.MAX_VALUE), open(client, Long.MAX_VALUE));
-        for (final Lines lines : streams) {
+        final List<StreamLines> streams = List.of(open(client, Long.MAX_VALUE), open(client, Long.MAX_VALUE));
+        for (final StreamLines lines : streams) {
             assertTrue(lines.next().has("header"));
         }
 
@@ -363,7 +367,7 @@ class TraceStreamHandlerTest {
 
         source.complete(QueryStreamCompletion.EXHAUSTED);
         source.complete(QueryStreamCompletion.EXHAUSTED);
-        for (final Lines lines : streams) {
+        for (final StreamLines lines : streams) {
             assertTrue(lines.next().has("trailer"));
         }
         assertEquals(HttpStatus.OK, postWhenAPermitIsFree(client).status());
@@ -375,13 +379,13 @@ class TraceStreamHandlerTest {
         final Source source = serve(new Source());
         source.offer(List.of(trace("x".repeat(32 * 1024 * 1024))));
         source.complete(QueryStreamCompletion.EXHAUSTED);
-        final Lines lines = open(client, 1);
+        final StreamLines lines = open(client, 1);
         assertTrue(source.closed.await(10, TimeUnit.SECONDS), "OAP is done with the source");
         TimeUnit.MILLISECONDS.sleep(300);
 
         assertProblem(post(client, REQUEST), 429, "all 1 streams that may run at once are in use");
 
-        lines.subscription.cancel();
+        lines.cancel();
         assertEquals(HttpStatus.OK, postWhenAPermitIsFree(client).status());
     }
 
@@ -402,20 +406,20 @@ class TraceStreamHandlerTest {
             source.offer(List.of(large));
         }
         final WebClient client = client("h1c", port);
-        final Lines lines = open(client, 1);
+        final StreamLines lines = open(client, 1);
         TimeUnit.MILLISECONDS.sleep(500);
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, post(client, REQUEST).status());
 
         assertEquals(HttpStatus.OK, postWhenAPermitIsFree(client).status());
-        assertFalse(lines.ended, "the client is still there");
-        lines.subscription.cancel();
+        assertFalse(lines.hasEnded(), "the client is still there");
+        lines.cancel();
     }
 
     @Test
     void aRequestThatWaitedTooLongForItsThreadStartsNoQuery() throws Exception {
         final HttpResponseWriter writer = HttpResponse.streaming();
         final StreamResponse<StreamedTrace> response = new StreamResponse<>(
-            writer, "traces", "trace", options -> TRACES.streamTraces(new TraceQueryCondition(), options),
+            writer, "traces", "trace", false, options -> TRACES.streamTraces(new TraceQueryCondition(), options),
             new QueryStreamOptions(Duration.ofMillis(1), Duration.ofSeconds(1)));
         TimeUnit.MILLISECONDS.sleep(10);
 
@@ -541,11 +545,11 @@ class TraceStreamHandlerTest {
     /**
      * @param demand how much of the body the client asks for
      */
-    private static Lines open(final WebClient client, final long demand) {
+    private static StreamLines open(final WebClient client, final long demand) {
         final HttpResponse response = client.post("/query/stream/traces", REQUEST);
         final SplitHttpResponse split = response.split();
         assertEquals(HttpStatus.OK, split.headers().join().status());
-        final Lines lines = new Lines(demand);
+        final StreamLines lines = new StreamLines(demand);
         split.body().subscribe(lines);
         return lines;
     }
@@ -563,52 +567,6 @@ class TraceStreamHandlerTest {
         span.setSegmentSpanId("s-1S0");
         span.getTags().add(new KeyValue("k", "v"));
         return new StreamedTrace(traceId, List.of(span));
-    }
-
-    /**
-     * The lines of a response as they arrive.
-     */
-    private static class Lines implements Subscriber<HttpData> {
-        private final BlockingQueue<String> lines = new LinkedBlockingQueue<>();
-        private final StringBuilder unfinished = new StringBuilder();
-        private final long demand;
-        private volatile Subscription subscription;
-        private volatile boolean ended;
-
-        private Lines(final long demand) {
-            this.demand = demand;
-        }
-
-        JsonObject next() throws InterruptedException {
-            final String line = lines.poll(10, TimeUnit.SECONDS);
-            assertNotNull(line, "no line within 10 seconds");
-            return JsonParser.parseString(line).getAsJsonObject();
-        }
-
-        @Override
-        public void onSubscribe(final Subscription s) {
-            subscription = s;
-            s.request(demand);
-        }
-
-        @Override
-        public void onNext(final HttpData data) {
-            unfinished.append(data.toStringUtf8());
-            for (int end = unfinished.indexOf("\n"); end >= 0; end = unfinished.indexOf("\n")) {
-                lines.add(unfinished.substring(0, end));
-                unfinished.delete(0, end + 1);
-            }
-        }
-
-        @Override
-        public void onError(final Throwable t) {
-            ended = true;
-        }
-
-        @Override
-        public void onComplete() {
-            ended = true;
-        }
     }
 
     /**

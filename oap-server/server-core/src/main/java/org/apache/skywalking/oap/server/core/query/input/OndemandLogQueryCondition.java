@@ -17,11 +17,10 @@
  * under the License.
  */
 
-package org.apache.skywalking.oap.query.graphql.type;
+package org.apache.skywalking.oap.server.core.query.input;
 
 import java.util.Collections;
 import java.util.List;
-import org.apache.skywalking.oap.server.core.query.input.Duration;
 import lombok.Getter;
 import lombok.Setter;
 

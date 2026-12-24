@@ -36,6 +36,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.query.stream.QueryStream;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamCompletion;
 import org.apache.skywalking.oap.server.core.query.stream.QueryStreamHeader;
 import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
 import org.apache.skywalking.oap.server.core.query.stream.QueryStreamTimeoutException;
@@ -60,6 +61,7 @@ class StreamResponse<T> {
     private final HttpResponseWriter writer;
     private final String source;
     private final String rowEvent;
+    private final boolean follow;
     private final StreamResponder.Query<T> query;
     private final QueryStreamOptions options;
     private final long deadlineNanos;
@@ -75,10 +77,11 @@ class StreamResponse<T> {
     private long rows;
 
     StreamResponse(final HttpResponseWriter writer, final String source, final String rowEvent,
-                   final StreamResponder.Query<T> query, final QueryStreamOptions options) {
+                   final boolean follow, final StreamResponder.Query<T> query, final QueryStreamOptions options) {
         this.writer = writer;
         this.source = source;
         this.rowEvent = rowEvent;
+        this.follow = follow;
         this.query = query;
         this.options = options;
         this.deadlineNanos = System.nanoTime() + options.getTimeout().toNanos();
@@ -120,11 +123,15 @@ class StreamResponse<T> {
                 }
                 send();
             }
-            addLine("trailer", new StreamEvents.Trailer(rows, stream.completion()));
-            writer.write(takeLines());
-            writer.close();
-        } catch (Exception e) {
-            fail(e);
+            end("trailer", new StreamEvents.Trailer(rows, stream.completion()));
+        } catch (Throwable e) {
+            // An Error too: the executor drops it, and the client would wait for the end of the stream until the timeout.
+            if (follow && streaming && isPastDeadline() && e instanceof QueryStreamTimeoutException) {
+                // Only the time ends a stream that follows a source which does not end.
+                end("trailer", new StreamEvents.Trailer(rows, QueryStreamCompletion.TIME_LIMIT));
+            } else {
+                fail(e);
+            }
         }
     }
 
@@ -207,12 +214,16 @@ class StreamResponse<T> {
      * A source that answers each read in time can still take too long as a whole.
      */
     private void checkDeadline() throws QueryStreamTimeoutException {
-        if (System.nanoTime() - deadlineNanos >= 0) {
+        if (isPastDeadline()) {
             throw new QueryStreamTimeoutException(timeoutMessage(), null);
         }
     }
 
-    private void fail(final Exception e) {
+    private boolean isPastDeadline() {
+        return System.nanoTime() - deadlineNanos >= 0;
+    }
+
+    private void fail(final Throwable e) {
         if (!writer.isOpen()) {
             log.debug("The {} stream ended after {} rows, the client has gone", source, rows, e);
             return;
@@ -224,6 +235,9 @@ class StreamResponse<T> {
         } else if (e instanceof QueryStreamUnsupportedException) {
             status = HttpStatus.NOT_IMPLEMENTED;
             log.debug("The {} stream is not supported: {}", source, e.getMessage());
+        } else if (e instanceof StreamSourceNotFoundException) {
+            status = HttpStatus.NOT_FOUND;
+            log.debug("The {} stream has no source: {}", source, e.getMessage());
         } else {
             status = HttpStatus.INTERNAL_SERVER_ERROR;
             log.error("The {} stream failed after {} rows", source, rows, e);
@@ -234,9 +248,15 @@ class StreamResponse<T> {
             }
             return;
         }
-        // What is left in the buffer are whole rows that came before the failure.
+        end("error", new StreamEvents.Problem(status, e.getMessage()));
+    }
+
+    /**
+     * Write the last line and close the response. What is left in the buffer are whole rows that came before it.
+     */
+    private void end(final String event, final Object value) {
         try {
-            addLine("error", new StreamEvents.Problem(status, e.getMessage()));
+            addLine(event, value);
             writer.tryWrite(takeLines());
             writer.close();
         } catch (JsonProcessingException impossible) {

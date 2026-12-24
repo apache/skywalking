@@ -50,27 +50,48 @@ public class StreamResponder {
     private final int maxConcurrentStreams;
     private final Semaphore permits;
     private final QueryStreamOptions options;
+    private final int maxFollowStreams;
+    /**
+     * Apart from {@link #permits}, because a stream that follows keeps its permit for as long as a user watches it.
+     */
+    private final Semaphore followPermits;
+    private final QueryStreamOptions followOptions;
 
-    public StreamResponder(final int maxConcurrentStreams, final QueryStreamOptions options) {
+    /**
+     * @param maxConcurrentStreams how many streams that do not follow their source run at once
+     * @param options              how such a stream runs
+     * @param maxFollowStreams     how many streams that follow their source run at once, besides the others
+     * @param maxFollowTime        how long such a stream may follow
+     */
+    public StreamResponder(final int maxConcurrentStreams, final QueryStreamOptions options,
+                           final int maxFollowStreams, final Duration maxFollowTime) {
         this.maxConcurrentStreams = maxConcurrentStreams;
         this.permits = new Semaphore(maxConcurrentStreams);
         this.options = options;
+        this.maxFollowStreams = maxFollowStreams;
+        this.followPermits = new Semaphore(maxFollowStreams);
+        this.followOptions = new QueryStreamOptions(maxFollowTime, options.getProgressInterval());
     }
 
     /**
      * @param ctx      the request
      * @param source   the name of the source, in the header event
      * @param rowEvent the name of the event that carries one row
+     * @param follow   whether the stream stays open for rows that do not exist yet
      * @param query    starts the query
      * @param <T>      the row type
      * @return the response, which is written while the source is read
      */
     <T> HttpResponse respond(final ServiceRequestContext ctx, final String source, final String rowEvent,
-                             final Query<T> query) {
-        if (!permits.tryAcquire()) {
+                             final boolean follow, final Query<T> query) {
+        final Semaphore available = follow ? followPermits : permits;
+        if (!available.tryAcquire()) {
             return StreamResponse.problem(
-                HttpStatus.TOO_MANY_REQUESTS, "all " + maxConcurrentStreams + " streams that may run at once are in use");
+                HttpStatus.TOO_MANY_REQUESTS,
+                follow ? "all " + maxFollowStreams + " streams that may follow at once are in use"
+                    : "all " + maxConcurrentStreams + " streams that may run at once are in use");
         }
+        final QueryStreamOptions streamOptions = follow ? followOptions : options;
         final HttpResponseWriter writer = HttpResponse.streaming();
         final CompletableFuture<Void> worked = new CompletableFuture<>();
         final CompletableFuture<Void> sent = new CompletableFuture<>();
@@ -79,11 +100,11 @@ public class StreamResponder {
         // needs a limit of its own: a client that stops reading but stays can keep a response open after the server's
         // timeout.
         worked.thenCompose(done -> sent.completeOnTimeout(null, LAST_WRITE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
-              .whenComplete((ignored, cause) -> permits.release());
+              .whenComplete((ignored, cause) -> available.release());
         try {
-            ctx.setRequestTimeout(TimeoutMode.SET_FROM_NOW, options.getTimeout().plus(REQUEST_TIMEOUT_MARGIN));
+            ctx.setRequestTimeout(TimeoutMode.SET_FROM_NOW, streamOptions.getTimeout().plus(REQUEST_TIMEOUT_MARGIN));
             final StreamResponse<T> response =
-                new StreamResponse<>(writer, source, rowEvent, query, options);
+                new StreamResponse<>(writer, source, rowEvent, follow, query, streamOptions);
             ctx.whenRequestCancelling().thenRun(response::refuseUnstarted);
             ctx.blockingTaskExecutor().execute(() -> {
                 try {

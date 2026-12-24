@@ -1,0 +1,45 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The Pod whose logs are read. It runs the OAP image only for its shell, as that image is in the cluster already.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: demo-shop
+  namespace: default
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  containers:
+    # Writes its log and exits, so a stream that follows it returns the same lines at any time and then ends.
+    - name: app
+      image: skywalking/oap:latest
+      imagePullPolicy: Never
+      command:
+        - sh
+        - -c
+        - |
+          echo "INFO order 1 accepted"
+          echo "ERROR order 2 failed"
+          printf '\tat shop.Payment.call(Payment.java:42)\n'
+          echo "ERROR order 3 failed, ignored"
+    # Writes a line each second and does not end.
+    - name: ticker
+      image: skywalking/oap:latest
+      imagePullPolicy: Never
+      command:
+        - sh
+        - -c
+        - 'i=0; while true; do i=$((i + 1)); echo "tick $i"; sleep 1; done'
