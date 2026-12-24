@@ -253,6 +253,35 @@ public class TraceQLQueryParserTest {
     }
 
     @Test
+    public void testBooleanLiteralTrueIsNoFilter() {
+        TraceQLParseResult result = TraceQLQueryParser.extractParams("{true}");
+        assertFalse(result.hasError(), result.getErrorInfo());
+        TraceQLQueryParams params = result.getParams();
+        assertNull(params.getServiceName());
+        assertNull(params.getSpanName());
+        assertNull(params.getMinDuration());
+        assertNull(params.getMaxDuration());
+        assertNull(params.getStatus());
+        assertNull(params.getKind());
+        assertTrue(params.getTags().isEmpty());
+
+        result = TraceQLQueryParser.extractParams("{(true) && resource.service.name=\"frontend\" && true}");
+        assertFalse(result.hasError(), result.getErrorInfo());
+        assertEquals("frontend", result.getParams().getServiceName());
+        assertTrue(result.getParams().getTags().isEmpty());
+
+        result = TraceQLQueryParser.extractParams("{((true))}");
+        assertFalse(result.hasError(), result.getErrorInfo());
+        assertTrue(result.getParams().getTags().isEmpty());
+
+        // Boolean attribute values (StaticValue: TrueLiteral / FalseLiteral) must remain unaffected by FalseExpr.
+        result = TraceQLQueryParser.extractParams("{true && span.cache_hit=true && span.error=false}");
+        assertFalse(result.hasError(), result.getErrorInfo());
+        assertEquals("true", result.getParams().getTags().get("span.cache_hit"));
+        assertEquals("false", result.getParams().getTags().get("span.error"));
+    }
+
+    @Test
     public void testSyntaxErrorsAreRefusedInsteadOfRecovered() {
         // every one of these used to parse "successfully" with the offending part dropped (#14093)
         String[] queries = {
@@ -262,6 +291,8 @@ public class TraceQLQueryParserTest {
             "{http.method=\"NOPE\"}",
             "{service.name=\"skywalking\"}",
             "{event.name=\"nope\"}",
+            "{true=true}",
+            "{TRUE}",
             "{ this is not traceql"
         };
         for (String query : queries) {
@@ -288,6 +319,12 @@ public class TraceQLQueryParserTest {
         assertRefused("{status=\"STATUS_CODE_ERROR\"}", "Unsupported status value");
         assertRefused("{kind=SERVERISH}", "Unsupported kind value");
         assertRefused("{rootName=\"x\"}", "Unsupported intrinsic rootName");
+        assertRefused("{false}", "false matches no span");
+        assertRefused("{(false)}", "false matches no span");
+        assertRefused("{false && resource.service.name=\"frontend\"}", "false matches no span");
+        assertRefused("{span.cache_hit=true && false}", "false matches no span");
+        assertRefused("{!true}", "Negation");
+        assertRefused("{!false}", "Negation");
         assertRefused("{!(span.http.method=\"GET\")}", "Negation");
         assertRefused("{span.nonexistent.tag}", "existence");
         assertRefused("{resource.service.name=\"a\"} && {span.http.method=\"NOPE\"}", "Multiple spansets");

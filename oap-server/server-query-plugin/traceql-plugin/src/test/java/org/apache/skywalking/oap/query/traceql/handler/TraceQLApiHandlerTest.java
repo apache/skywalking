@@ -98,6 +98,14 @@ class TraceQLApiHandlerTest {
         final TraceQLQueryParams empty = TraceQLApiHandler.parseFilter(Optional.of("{}")).getParams();
         assertFalse(TraceQLApiHandler.hasFilter(empty));
 
+        final TraceQLQueryParams trueOnly = TraceQLApiHandler.parseFilter(Optional.of("{true}")).getParams();
+        assertFalse(TraceQLApiHandler.hasFilter(trueOnly));
+
+        final TraceQLQueryParams trueAndService = TraceQLApiHandler.parseFilter(
+            Optional.of("{true && resource.service.name=\"frontend\"}")).getParams();
+        assertTrue(TraceQLApiHandler.hasFilter(trueAndService));
+        assertTrue(TraceQLApiHandler.onlyServiceName(trueAndService));
+
         final TraceQLQueryParams serviceOnly = TraceQLApiHandler.parseFilter(Optional.of("{resource.service.name=\"frontend\"}")).getParams();
         assertTrue(TraceQLApiHandler.hasFilter(serviceOnly));
         assertTrue(TraceQLApiHandler.onlyServiceName(serviceOnly));

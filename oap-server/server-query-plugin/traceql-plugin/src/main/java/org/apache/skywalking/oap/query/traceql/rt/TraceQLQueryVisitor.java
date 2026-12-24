@@ -170,6 +170,16 @@ public class TraceQLQueryVisitor extends TraceQLParserBaseVisitor<TraceQLParseRe
     }
 
     @Override
+    public TraceQLParseResult visitTrueExpr(TraceQLParser.TrueExprContext ctx) {
+        return visitChildren(ctx);
+    }
+
+    @Override
+    public TraceQLParseResult visitFalseExpr(TraceQLParser.FalseExprContext ctx) {
+        throw new IllegalArgumentException("false matches no span");
+    }
+
+    @Override
     public TraceQLParseResult visitNotExpr(TraceQLParser.NotExprContext ctx) {
         throw new IllegalArgumentException("Negation (!) is not supported");
     }

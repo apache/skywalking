@@ -165,6 +165,7 @@
 * Fix the pprof parser leaving its gzip stream open when it parses a profile from memory: the decompressor's native memory was held until the next garbage collection.
 * Validate pagination parameters in `PaginationUtils`: reject negative page numbers, non-positive page sizes, and overflowing offsets instead of sending negative `from`/`limit` values to storage, and compute the JDBC event query's `limit + offset` in `long`.
 * Validate PromQL query parameters and metric regexes: reject negative or non-numeric limits (0 disables the limit for series, labels and label values), reject malformed timestamps and invalid regexes with a `bad_data` error instead of throwing, and stop `/api/v1/series` from overwriting its error status with success.
+* Accept the boolean literal `true` in TraceQL spanset filters (`{true}`, `{true && ...}`).
 
 #### UI
 

@@ -17,7 +17,7 @@ If not mentioned, it will not be supported by default.
 
 ### [TraceQL Queries](https://grafana.com/docs/tempo/latest/traceql/)
 The expression supported by TraceQL is composed of the following parts (expression with [✅] is implemented in SkyWalking):
-- [x] **Spanset Filter**: Basic span attribute filtering within braces `{}`
+- [x] **Spanset Filter**: Basic span attribute filtering within braces `{}`, including the boolean literal `true` (`{true}`, `{true && ...}`)
 - [x] **Attribute Filtering**: Filter by span attributes (scoped and unscoped)
   - [x] `.service.name` - Service name (unscoped)
   - [x] `resource.service.name` - Service name (scoped)
