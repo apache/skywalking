@@ -140,6 +140,22 @@ public class BanyanDBTraceStreamIT {
     }
 
     @Test
+    public void onlyAPageWithANextOneReachesTheLimit() throws IOException {
+        for (int page = 1; page <= 2; page++) {
+            final TraceQueryCondition condition =
+                condition(TraceState.ALL, QueryOrder.BY_START_TIME, page, TRACES / 2);
+            try (QueryStream<StoredTrace> stream = QUERY_DAO.streamTraces(condition, OPTIONS)) {
+                assertEquals(TRACES / 2, stream.header().getLimit());
+                assertEquals(OPTIONS.getProgressInterval(), stream.header().getProgressInterval());
+                assertEquals(QUERY_DAO.queryTraces(condition).getTraces(),
+                             readAll(stream).stream().map(StoredTrace::getSpans).collect(Collectors.toList()));
+                assertEquals(page == 1 ? QueryStreamCompletion.LIMIT_REACHED : QueryStreamCompletion.EXHAUSTED,
+                             stream.completion());
+            }
+        }
+    }
+
+    @Test
     public void streamsOneTraceByItsIdWithoutADuration() throws IOException {
         final TraceQueryCondition condition = condition(TraceState.ALL, QueryOrder.BY_START_TIME, 1, 10);
         condition.setQueryDuration(null);

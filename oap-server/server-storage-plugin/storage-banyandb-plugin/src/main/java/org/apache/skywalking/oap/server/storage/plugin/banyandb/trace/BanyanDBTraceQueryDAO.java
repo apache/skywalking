@@ -36,6 +36,7 @@ import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.query.PaginationUtils;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
 import org.apache.skywalking.oap.server.core.query.input.TraceQueryCondition;
+import org.apache.skywalking.oap.server.core.query.stream.LimitedQueryStream;
 import org.apache.skywalking.oap.server.core.query.stream.QueryStream;
 import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
 import org.apache.skywalking.oap.server.core.query.stream.QueryStreamUnsupportedException;
@@ -142,7 +143,8 @@ public class BanyanDBTraceQueryDAO extends AbstractBanyanDBDAO implements ITrace
         final TimestampRange timestampRange = getTimestampRange(condition.getQueryDuration());
         final List<List<SpanWrapper>> traces = new ArrayList<>();
         final TraceQueryResponse response = queryTraceDebuggable(
-            isColdStage(condition), SegmentRecord.INDEX_NAME, timestampRange, buildConditions(condition));
+            isColdStage(condition), SegmentRecord.INDEX_NAME, timestampRange,
+            buildConditions(condition, condition.getPaging().getPageSize()));
         for (final BanyandbTrace.Trace trace : response.getTraces()) {
             traces.add(parseSpans(trace));
         }
@@ -157,11 +159,14 @@ public class BanyanDBTraceQueryDAO extends AbstractBanyanDBDAO implements ITrace
                 "a stream of traces needs BanyanDB API version 0.12 or later, use the GraphQL query queryTraces");
         }
         final TimestampRange timestampRange = getTimestampRange(condition.getQueryDuration());
-        return new BanyanDBTraceStream(
-            getClient(),
-            streamTrace(isColdStage(condition), SegmentRecord.INDEX_NAME, timestampRange, buildConditions(condition),
-                        options),
-            retrievedTimeRange(timestampRange));
+        final long limit = condition.getPaging().getPageSize();
+        return new LimitedQueryStream<>(
+            new BanyanDBTraceStream(
+                getClient(),
+                streamTrace(isColdStage(condition), SegmentRecord.INDEX_NAME, timestampRange,
+                            buildConditions(condition, limit + 1), options),
+                retrievedTimeRange(timestampRange)),
+            limit);
     }
 
     private static boolean isColdStage(final TraceQueryCondition condition) {
@@ -184,7 +189,10 @@ public class BanyanDBTraceQueryDAO extends AbstractBanyanDBDAO implements ITrace
         return spans;
     }
 
-    private static Conditions buildConditions(final TraceQueryCondition condition) {
+    /**
+     * @param limit the most traces to read, from the first one of the page on
+     */
+    private static Conditions buildConditions(final TraceQueryCondition condition, final long limit) {
         final Conditions where = Conditions.create();
         if (StringUtil.isNotBlank(condition.getTraceId())) {
             where.eq(SegmentRecord.TRACE_ID, condition.getTraceId());
@@ -240,9 +248,8 @@ public class BanyanDBTraceQueryDAO extends AbstractBanyanDBDAO implements ITrace
                 where.orderByDesc(SegmentRecord.LATENCY);
                 break;
         }
-        PaginationUtils.Page page = PaginationUtils.INSTANCE.exchange(condition.getPaging());
-        return where.limit(page.getLimit())
-                    .offset(page.getFrom());
+        return where.limit(limit)
+                    .offset(PaginationUtils.INSTANCE.exchange(condition.getPaging()).getFrom());
     }
 
     /**

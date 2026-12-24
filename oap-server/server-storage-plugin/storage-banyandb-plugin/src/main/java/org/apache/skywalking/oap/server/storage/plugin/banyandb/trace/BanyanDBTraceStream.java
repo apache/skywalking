@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.server.storage.plugin.banyandb.trace;
 
 import io.grpc.Status;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -59,6 +60,7 @@ class BanyanDBTraceStream implements QueryStream<StoredTrace> {
             .idsMayRepeat(accepted.getResultSemantics()
                               == BanyandbModel.StreamResultSemantics.STREAM_RESULT_SEMANTICS_TRACE_EQUAL_KEY_RUNS)
             .retrievedTimeRange(retrievedTimeRange)
+            .progressInterval(Duration.ofMillis(accepted.getEffectiveOptions().getProgressIntervalMs()))
             .build();
     }
 

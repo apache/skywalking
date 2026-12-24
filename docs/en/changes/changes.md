@@ -155,6 +155,7 @@
 * Add the estimated prices of the current GenAI models to `gen-ai-config.yml`, such as the GPT-5.5 to GPT-6.3, Claude 5, Gemini 4, DeepSeek V4, GLM-5.4, Qwen4, Kimi K3 and MiniMax-M4 series, and refresh the prices listed in CNY. Map model names that start with `hy3`, `hy4`, `MiniMax` or `ministral` to their providers.
 * Leave Virtual GenAI calls without an estimated cost out of the `gen_ai_provider_*_estimated_cost` and `gen_ai_model_*_estimated_cost` metrics. They counted as zero and lowered the average cost. A provider or model with no priced call now has no cost data instead of zero.
 * Fix two causes of flaky e2e cases: the DSL debugging cases started a session before the runtime rule was committed, and a container hostname such as `3034011685e3` was read as a number.
+* Add the streaming query API, a new `query-stream` module. `POST /query/stream/traces` returns the traces of `queryTraces` with their spans over HTTP/1.1 or HTTP/2, one JSON object per line. It needs a BanyanDB with `StreamQuery`, since 0.13, and answers 501 on an older one and on the other storages, where GraphQL stays the way to read traces. The result streams end to end: OAP holds the rows in flight and not the result, a slow client holds the storage back, and a client that disconnects stops the query. The design, which also covers logs and on-demand Pod logs, is SWIP-18.
 
 #### UI
 

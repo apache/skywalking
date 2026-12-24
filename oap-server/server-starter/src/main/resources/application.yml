@@ -585,6 +585,18 @@ query-server:
     restSSLKeyPath: ${SW_QUERY_SERVER_REST_SSL_KEY_PATH:""}
     restSSLCertChainPath: ${SW_QUERY_SERVER_REST_SSL_CERT_CHAIN_PATH:""}
 
+# Query APIs that return their rows as a stream over HTTP, on the server the query-server module names.
+query-stream:
+  selector: ${SW_QUERY_STREAM:default}
+  default:
+    # Streams served at once, all sources together. Before JDK 25 each one occupies a thread of the pool that the other
+    # query APIs on the same server use, 200 threads at most.
+    maxConcurrentStreams: ${SW_QUERY_STREAM_MAX_CONCURRENT_STREAMS:50}
+    # The longest a stream may take, in seconds.
+    timeout: ${SW_QUERY_STREAM_TIMEOUT:60}
+    # How often a stream that has no rows to send says that it is still working, in seconds.
+    progressInterval: ${SW_QUERY_STREAM_PROGRESS_INTERVAL:10}
+
 query:
   selector: ${SW_QUERY:graphql}
   graphql:

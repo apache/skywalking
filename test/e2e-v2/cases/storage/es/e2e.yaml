@@ -71,6 +71,13 @@ verify:
             | yq e '.traces[0].traceids[0]' - \
         )
       expected: ../expected/trace-users-detail.yml
+    # Elasticsearch has no query for whole traces, so the streaming query is refused, as queryTraces is.
+    - query: |
+        today=$(date -u +%Y-%m-%d)
+        body='{"condition":{"queryDuration":{"start":"'$today'","end":"'$today'","step":"DAY"},"traceState":"ALL","queryOrder":"BY_START_TIME","paging":{"pageNum":1,"pageSize":500}}}'
+        answer=$(curl -s -w ' %{http_code}' -X POST -H 'Content-Type: application/json' -d "$body" http://${oap_host}:${oap_12800}/query/stream/traces)
+        echo "$answer" | grep -q '"status":501,.* 501$' && echo trace-stream-ok || echo "$answer"
+      expected: ../expected/trace-stream-ok.yml
     - query: |
         swctl --display json --admin-url=http://${oap_host}:${oap_17128} admin config ttl
       expected: ../expected/ttl-config.yml
