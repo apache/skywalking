@@ -55,7 +55,6 @@ class PromQLApiHandlerValidationTest {
     void metadataRejectsInvalidLimitAndRegex() throws Exception {
         assertBadData(handler.metadata(Optional.of(0), Optional.empty()));
         assertBadData(handler.metadata(Optional.of(-1), Optional.empty()));
-        assertBadData(handler.metadata(Optional.of(10001), Optional.empty()));
         assertBadData(handler.metadata(Optional.of(10), Optional.of("(a+)+")));
         assertBadData(handler.metadata(Optional.of(10), Optional.of("[")));
     }
@@ -63,7 +62,6 @@ class PromQLApiHandlerValidationTest {
     @Test
     void labelsRejectsInvalidLimitAndTimestamp() throws Exception {
         assertBadData(handler.labels(Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(0)));
-        assertBadData(handler.labels(Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(10001)));
         assertBadData(handler.labels(Optional.empty(), Optional.empty(), Optional.of("not-a-timestamp"), Optional.empty()));
         assertBadData(handler.labels(Optional.empty(), Optional.empty(), Optional.of("NaN"), Optional.empty()));
     }
@@ -78,7 +76,6 @@ class PromQLApiHandlerValidationTest {
     void seriesRejectsInvalidLimitTimestampAndRegex() throws Exception {
         assertBadData(handler.series("service_traffic", "bad", "100", Optional.empty()));
         assertBadData(handler.series("service_traffic", "100", "200", Optional.of(0)));
-        assertBadData(handler.series("service_traffic", "100", "200", Optional.of(10001)));
         assertBadData(handler.series(
             "service_traffic{layer='GENERAL', service=~'(a+)+'}", "100", "200", Optional.empty()));
         assertBadData(handler.series(
@@ -90,6 +87,12 @@ class PromQLApiHandlerValidationTest {
         JsonNode body = body(handler.series("service_traffic", "100", "200", Optional.empty()));
         assertEquals("error", body.path("status").asText());
         assertEquals("bad_data", body.path("errorType").asText());
+    }
+
+    @Test
+    void largeLimitIsAccepted() throws Exception {
+        JsonNode body = body(handler.metadata(Optional.of(10001), Optional.empty()));
+        assertEquals("success", body.path("status").asText());
     }
 
     @Test

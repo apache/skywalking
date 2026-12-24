@@ -118,7 +118,6 @@ import static org.apache.skywalking.oap.query.promql.rt.PromOpUtils.formatDouble
 
 public class PromQLApiHandler {
     private static final int DEFAULT_LIMIT = 100;
-    private static final int MAX_LIMIT = 10000;
 
     private final MetadataQueryV2 metadataQuery;
     private final ModuleManager moduleManager;
@@ -711,9 +710,6 @@ public class PromQLApiHandler {
     private static int validateLimit(int limit) {
         if (limit <= 0) {
             throw new IllegalArgumentException("limit must be greater than 0");
-        }
-        if (limit > MAX_LIMIT) {
-            throw new IllegalArgumentException("limit must not exceed " + MAX_LIMIT);
         }
         return limit;
     }
