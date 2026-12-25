@@ -32,6 +32,7 @@ import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.misc.ParseCancellationException;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.antlr.v4.runtime.tree.Trees;
 import org.apache.skywalking.mqe.rt.exception.IllegalExpressionException;
 import org.apache.skywalking.mqe.rt.exception.ParseErrorListener;
 import org.apache.skywalking.mqe.rt.grammar.MQELexer;
@@ -79,13 +80,18 @@ public class AlarmRule {
         parser.addErrorListener(new ParseErrorListener());
         ParseTree tree;
         try {
-            tree = parser.expression();
+            tree = parser.root().expression();
         } catch (ParseCancellationException e) {
             throw new IllegalExpressionException("Expression: " + expression + " error: " + e.getMessage());
         }
+        // Not in the visitor, since a logical operation takes an error as no data
+        if (!Trees.findAllRuleNodes(tree, MQEParser.RULE_topN).isEmpty()) {
+            throw new IllegalExpressionException(
+                "Expression: " + expression + " error: Unsupported operation: [top_n] in alarm expression.");
+        }
         try {
             TRACE_CONTEXT.set(new DebuggingTraceContext(expression, false, false));
-            AlarmMQEVerifyVisitor visitor = new AlarmMQEVerifyVisitor(moduleManager);
+            AlarmMQEVerifyVisitor visitor = new AlarmMQEVerifyVisitor(moduleManager, tree);
             ExpressionResult parseResult = visitor.visit(tree);
             if (StringUtil.isNotBlank(parseResult.getError())) {
                 throw new IllegalExpressionException("Expression: " + expression + " error: " + parseResult.getError());
