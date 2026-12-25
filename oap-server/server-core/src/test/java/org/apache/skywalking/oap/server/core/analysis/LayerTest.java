@@ -116,4 +116,21 @@ class LayerTest {
         assertSame(registered, Layer.valueOf(1108));
         assertEquals(false, Layer.nameOf("TEST_LAYER_LOOKUP").isNormal());
     }
+
+    @Test
+    void envoyGatewayLayersAreRegisteredAsNormalBuiltIns() {
+        assertSame(Layer.ENVOY_GATEWAY_CP, Layer.nameOf("ENVOY_GATEWAY_CP"));
+        assertSame(Layer.ENVOY_GATEWAY_CP, Layer.valueOf("ENVOY_GATEWAY_CP"));
+        assertSame(Layer.ENVOY_GATEWAY_CP, Layer.valueOf(58));
+        assertEquals("ENVOY_GATEWAY_CP", Layer.ENVOY_GATEWAY_CP.name());
+        assertEquals(58, Layer.ENVOY_GATEWAY_CP.value());
+        assertEquals(true, Layer.ENVOY_GATEWAY_CP.isNormal());
+
+        assertSame(Layer.ENVOY_GATEWAY, Layer.nameOf("ENVOY_GATEWAY"));
+        assertSame(Layer.ENVOY_GATEWAY, Layer.valueOf("ENVOY_GATEWAY"));
+        assertSame(Layer.ENVOY_GATEWAY, Layer.valueOf(59));
+        assertEquals("ENVOY_GATEWAY", Layer.ENVOY_GATEWAY.name());
+        assertEquals(59, Layer.ENVOY_GATEWAY.value());
+        assertEquals(true, Layer.ENVOY_GATEWAY.isNormal());
+    }
 }

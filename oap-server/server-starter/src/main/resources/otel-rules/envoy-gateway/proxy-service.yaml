@@ -1,0 +1,101 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Envoy Gateway Data Plane — Service-level metrics
+#
+# Excludes Envoy Gateway's internal HCM listeners (admin, eg-stats-http, eg-ready-http)
+# and internal clusters (xds_cluster, prometheus_stats, telemetry/tracing sinks).
+# Envoy duration histograms are already reported in milliseconds.
+# service_instance_id is retained on counters/gauges for multi-pod cumulative counter safety.
+
+filter: "{ tags -> tags.job_name == 'envoy-gateway-proxy' }"
+expSuffix: "tag({tags -> if (tags.service_name != null && !tags.service_name.startsWith('envoy-gateway::')) { tags.service_name = 'envoy-gateway::' + tags.service_name } }).service(['service_name'], Layer.ENVOY_GATEWAY)"
+metricPrefix: meter_envoy_gw_sv
+
+metricsRules:
+  # ===================== Downstream HTTP & TCP =====================
+  - name: downstream_http_rps
+    exp: envoy_http_downstream_rq_total.tagNotMatch('envoy_http_conn_manager_prefix', 'admin|eg-stats-http|eg-ready-http').sum(['service_name', 'service_instance_id']).rate('PT1M')
+
+  - name: downstream_http_status_rps
+    exp: envoy_http_downstream_rq_xx.tagNotMatch('envoy_http_conn_manager_prefix', 'admin|eg-stats-http|eg-ready-http').sum(['service_name', 'service_instance_id', 'envoy_response_code_class']).rate('PT1M')
+
+  - name: downstream_http_latency_avg
+    exp: envoy_http_downstream_rq_time_sum.tagNotMatch('envoy_http_conn_manager_prefix', 'admin|eg-stats-http|eg-ready-http').rate('PT1M').sum(['service_name']).safeDiv(envoy_http_downstream_rq_time_count.tagNotMatch('envoy_http_conn_manager_prefix', 'admin|eg-stats-http|eg-ready-http').rate('PT1M').sum(['service_name']).valueGreater(0))
+
+  - name: downstream_http_latency_percentile
+    exp: envoy_http_downstream_rq_time.tagNotMatch('envoy_http_conn_manager_prefix', 'admin|eg-stats-http|eg-ready-http').sum(['le', 'service_name', 'service_instance_id']).increase('PT1M').sum(['le', 'service_name']).histogram('le', TimeUnit.MILLISECONDS).histogram_percentile([50,75,90,95,99])
+
+  - name: downstream_http_cx_active
+    exp: envoy_http_downstream_cx_active.tagNotMatch('envoy_http_conn_manager_prefix', 'admin|eg-stats-http|eg-ready-http').sum(['service_name', 'service_instance_id'])
+
+  - name: downstream_cx_active
+    exp: envoy_listener_downstream_cx_active.sum(['service_name', 'service_instance_id'])
+
+  - name: downstream_http_rx_bytes_rate
+    exp: envoy_http_downstream_cx_rx_bytes_total.tagNotMatch('envoy_http_conn_manager_prefix', 'admin|eg-stats-http|eg-ready-http').sum(['service_name', 'service_instance_id']).rate('PT1M')
+
+  - name: downstream_http_tx_bytes_rate
+    exp: envoy_http_downstream_cx_tx_bytes_total.tagNotMatch('envoy_http_conn_manager_prefix', 'admin|eg-stats-http|eg-ready-http').sum(['service_name', 'service_instance_id']).rate('PT1M')
+
+  - name: downstream_tcp_cx_rate
+    exp: envoy_tcp_downstream_cx_total.sum(['service_name', 'service_instance_id']).rate('PT1M')
+
+  - name: downstream_tcp_rx_bytes_rate
+    exp: envoy_tcp_downstream_cx_rx_bytes_total.sum(['service_name', 'service_instance_id']).rate('PT1M')
+
+  - name: downstream_tcp_tx_bytes_rate
+    exp: envoy_tcp_downstream_cx_tx_bytes_total.sum(['service_name', 'service_instance_id']).rate('PT1M')
+
+  # ===================== Upstream Clusters =====================
+  - name: upstream_rq_rps
+    exp: envoy_cluster_upstream_rq_total.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id']).rate('PT1M')
+
+  - name: upstream_rq_status_rps
+    exp: envoy_cluster_upstream_rq_xx.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id', 'envoy_response_code_class']).rate('PT1M')
+
+  - name: upstream_latency_percentile
+    exp: envoy_cluster_upstream_rq_time.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['le', 'service_name', 'service_instance_id']).increase('PT1M').sum(['le', 'service_name']).histogram('le', TimeUnit.MILLISECONDS).histogram_percentile([50,75,90,95,99])
+
+  - name: upstream_cx_active
+    exp: envoy_cluster_upstream_cx_active.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id'])
+
+  - name: upstream_rq_timeout_rate
+    exp: envoy_cluster_upstream_rq_timeout.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id']).rate('PT1M') * 60
+
+  - name: upstream_rq_retry_rate
+    exp: envoy_cluster_upstream_rq_retry.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id']).rate('PT1M') * 60
+
+  - name: upstream_cx_connect_fail_rate
+    exp: envoy_cluster_upstream_cx_connect_fail.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id']).rate('PT1M') * 60
+
+  # ===================== Rate Limiting, xDS & Server Health =====================
+  - name: ratelimit_limited_rate
+    exp: (envoy_http_local_rate_limit_rate_limited.rate('PT1M').sum(['service_name', 'service_instance_id']) + envoy_cluster_ratelimit_over_limit.rate('PT1M').sum(['service_name', 'service_instance_id'])) * 60
+
+  - name: xds_connected_state
+    exp: envoy_control_plane_connected_state.min(['service_name']).downsampling(MIN)
+
+  - name: warming_clusters
+    exp: envoy_cluster_manager_warming_clusters.max(['service_name']).downsampling(MAX)
+
+  - name: xds_update_rejected_rate
+    exp: (envoy_cluster_manager_cds_update_rejected.rate('PT1M').sum(['service_name', 'service_instance_id']) + envoy_listener_manager_lds_update_rejected.rate('PT1M').sum(['service_name', 'service_instance_id'])) * 60
+
+  - name: tls_cert_expire_remaining_days
+    exp: envoy_server_days_until_first_cert_expiring.min(['service_name']).downsampling(MIN)
+
+  - name: server_live
+    exp: envoy_server_live.sum(['service_name', 'service_instance_id'])

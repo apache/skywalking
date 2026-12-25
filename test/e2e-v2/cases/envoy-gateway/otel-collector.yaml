@@ -1,0 +1,148 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: otel-collector
+  namespace: skywalking
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: otel-collector-pod-reader
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: otel-collector-pod-reader
+subjects:
+  - kind: ServiceAccount
+    name: otel-collector
+    namespace: skywalking
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: otel-collector-pod-reader
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector-config
+  namespace: skywalking
+data:
+  config.yaml: |
+    receivers:
+      prometheus:
+        config:
+          scrape_configs:
+            - job_name: envoy-gateway-controlplane
+              scrape_interval: 15s
+              metrics_path: /metrics
+              kubernetes_sd_configs:
+                - role: pod
+              relabel_configs:
+                - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_label_control_plane]
+                  action: keep
+                  regex: gateway-helm;envoy-gateway
+                - source_labels: [__meta_kubernetes_pod_container_port_number]
+                  action: keep
+                  regex: "19001"
+                - source_labels: [__meta_kubernetes_pod_ip]
+                  target_label: __address__
+                  replacement: $1:19001
+                - source_labels: [__meta_kubernetes_namespace]
+                  target_label: service_name
+                  replacement: envoy-gateway.$1
+                - source_labels: [__meta_kubernetes_pod_name]
+                  target_label: service_instance_id
+
+            - job_name: envoy-gateway-proxy
+              scrape_interval: 15s
+              metrics_path: /stats/prometheus
+              kubernetes_sd_configs:
+                - role: pod
+              relabel_configs:
+                - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component, __meta_kubernetes_pod_label_app_kubernetes_io_managed_by]
+                  action: keep
+                  regex: proxy;envoy-gateway
+                - source_labels: [__meta_kubernetes_pod_container_name]
+                  action: keep
+                  regex: envoy
+                - source_labels: [__meta_kubernetes_pod_container_port_number]
+                  action: keep
+                  regex: "19001"
+                - source_labels: [__meta_kubernetes_pod_ip]
+                  target_label: __address__
+                  replacement: $1:19001
+                - source_labels: [__meta_kubernetes_pod_label_gateway_envoyproxy_io_owning_gateway_name, __meta_kubernetes_pod_label_gateway_envoyproxy_io_owning_gateway_namespace]
+                  separator: .
+                  regex: (.+)\.(.+)
+                  target_label: service_name
+                  replacement: $1.$2
+                - source_labels: [__meta_kubernetes_pod_label_gateway_envoyproxy_io_owning_gatewayclass]
+                  regex: (.+)
+                  target_label: service_name
+                  replacement: $1
+                - source_labels: [__meta_kubernetes_pod_name]
+                  target_label: service_instance_id
+
+    processors:
+      batch:
+
+    exporters:
+      otlp_grpc/skywalking:
+        endpoint: skywalking-oap.skywalking.svc.cluster.local:11800
+        tls:
+          insecure: true
+
+    service:
+      pipelines:
+        metrics:
+          receivers: [prometheus]
+          processors: [batch]
+          exporters: [otlp_grpc/skywalking]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+  namespace: skywalking
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: otel-collector
+  template:
+    metadata:
+      labels:
+        app: otel-collector
+    spec:
+      serviceAccountName: otel-collector
+      containers:
+        - name: otel-collector
+          image: otel/opentelemetry-collector-contrib:0.158.0
+          args: ["--config=/etc/otelcol/config.yaml"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol
+      volumes:
+        - name: config
+          configMap:
+            name: otel-collector-config

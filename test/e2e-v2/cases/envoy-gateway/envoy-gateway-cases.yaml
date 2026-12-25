@@ -1,0 +1,196 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+cases:
+  # ===================== Control Plane (ENVOY_GATEWAY_CP) =====================
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql service ly ENVOY_GATEWAY_CP
+    expected: expected/service-cp.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway.envoy-gateway-system
+    expected: expected/instance.yml
+
+  # Control-plane service metrics
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_cp_sv_cpu_usage,sum)' --service-name=envoy-gateway.envoy-gateway-system
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_cp_sv_resident_memory,sum)' --service-name=envoy-gateway.envoy-gateway-system
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_cp_sv_go_goroutines,sum)' --service-name=envoy-gateway.envoy-gateway-system
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_cp_sv_workqueue_depth,sum)' --service-name=envoy-gateway.envoy-gateway-system
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_cp_sv_xds_snapshot_create_rate,sum)' --service-name=envoy-gateway.envoy-gateway-system
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_cp_sv_xds_snapshot_update_rate,sum)' --service-name=envoy-gateway.envoy-gateway-system
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_cp_sv_watchable_publish_rate,sum)' --service-name=envoy-gateway.envoy-gateway-system
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_cp_sv_resource_apply_rate,sum)' --service-name=envoy-gateway.envoy-gateway-system
+    expected: expected/metrics-has-value.yml
+
+  # Control-plane instance metrics
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression=meter_envoy_gw_cp_ins_cpu_usage \
+        --service-name=envoy-gateway.envoy-gateway-system \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway.envoy-gateway-system | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression=meter_envoy_gw_cp_ins_resident_memory \
+        --service-name=envoy-gateway.envoy-gateway-system \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway.envoy-gateway-system | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression=meter_envoy_gw_cp_ins_go_goroutines \
+        --service-name=envoy-gateway.envoy-gateway-system \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway.envoy-gateway-system | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression='aggregate_labels(meter_envoy_gw_cp_ins_workqueue_depth,sum)' \
+        --service-name=envoy-gateway.envoy-gateway-system \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway.envoy-gateway-system | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression='aggregate_labels(meter_envoy_gw_cp_ins_xds_snapshot_create_rate,sum)' \
+        --service-name=envoy-gateway.envoy-gateway-system \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway.envoy-gateway-system | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression='aggregate_labels(meter_envoy_gw_cp_ins_xds_snapshot_update_rate,sum)' \
+        --service-name=envoy-gateway.envoy-gateway-system \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway.envoy-gateway-system | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression='aggregate_labels(meter_envoy_gw_cp_ins_watchable_publish_rate,sum)' \
+        --service-name=envoy-gateway.envoy-gateway-system \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway.envoy-gateway-system | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression='aggregate_labels(meter_envoy_gw_cp_ins_resource_apply_rate,sum)' \
+        --service-name=envoy-gateway.envoy-gateway-system \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway.envoy-gateway-system | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+
+  # ===================== Data Plane (ENVOY_GATEWAY) =====================
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql service ly ENVOY_GATEWAY
+    expected: expected/service-dp.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway::eg.default
+    expected: expected/instance.yml
+  # Verify route cluster exists, no internal cluster leaked, and no OTLP span endpoint mixed in
+  - query: |
+      swctl --display json --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql endpoint ls --service-name=envoy-gateway::eg.default | jq '{
+        hasRoute: (any(.[]; .name == "httproute/default/eg-route/rule/0")),
+        hasInternalLeak: (any(.[]; (.name | test("^(xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*)$")))),
+        hasOtlpSpanLeak: (any(.[]; .name == "ingress"))
+      }' | yq -P
+    expected: expected/endpoint-check.yml
+
+  # Data-plane service metrics
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_sv_downstream_http_rps,sum)' --service-name=envoy-gateway::eg.default
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression=meter_envoy_gw_sv_downstream_http_latency_avg --service-name=envoy-gateway::eg.default
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_sv_downstream_cx_active,sum)' --service-name=envoy-gateway::eg.default
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_sv_upstream_rq_rps,sum)' --service-name=envoy-gateway::eg.default
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression=meter_envoy_gw_sv_xds_connected_state --service-name=envoy-gateway::eg.default
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_sv_server_live,sum)' --service-name=envoy-gateway::eg.default
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression=meter_envoy_gw_sv_downstream_http_latency_percentile --service-name=envoy-gateway::eg.default
+    expected: expected/metrics-has-value-label.yml
+
+  # Data-plane instance metrics
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression=meter_envoy_gw_ins_downstream_http_rps \
+        --service-name=envoy-gateway::eg.default \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway::eg.default | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression=meter_envoy_gw_ins_server_uptime \
+        --service-name=envoy-gateway::eg.default \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway::eg.default | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression=meter_envoy_gw_ins_memory_allocated \
+        --service-name=envoy-gateway::eg.default \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway::eg.default | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression=meter_envoy_gw_ins_worker_threads \
+        --service-name=envoy-gateway::eg.default \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway::eg.default | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression=meter_envoy_gw_ins_xds_connected_state \
+        --service-name=envoy-gateway::eg.default \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway::eg.default | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+  - query: |
+      swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec \
+        --expression=meter_envoy_gw_ins_server_live \
+        --service-name=envoy-gateway::eg.default \
+        --instance-name=$(swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway::eg.default | yq e '.[0].name' -)
+    expected: expected/metrics-has-value.yml
+
+  # Data-plane endpoint metrics
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_ep_upstream_rq_rps,sum)' --service-name=envoy-gateway::eg.default --endpoint-name=httproute/default/eg-route/rule/0
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_ep_upstream_cx_active,sum)' --service-name=envoy-gateway::eg.default --endpoint-name=httproute/default/eg-route/rule/0
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression=meter_envoy_gw_ep_membership_healthy --service-name=envoy-gateway::eg.default --endpoint-name=httproute/default/eg-route/rule/0
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression=meter_envoy_gw_ep_upstream_latency_avg --service-name=envoy-gateway::eg.default --endpoint-name=httproute/default/eg-route/rule/0
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='top_n(meter_envoy_gw_ep_upstream_latency_avg,10,des)' --service-name=envoy-gateway::eg.default
+    expected: expected/metrics-top-n.yml
+  - query: |
+      curl -sS http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql \
+        -H 'Content-Type: application/json' \
+        -d '{"query":"{ cpK8sAvg: typeOfMetrics(name: \"meter_envoy_gw_cp_sv_k8s_client_latency_avg\") dpSvcAvg: typeOfMetrics(name: \"meter_envoy_gw_sv_downstream_http_latency_avg\") dpEpAvg: typeOfMetrics(name: \"meter_envoy_gw_ep_upstream_latency_avg\") }"}' \
+        | jq '.data' | yq -P
+    expected: expected/metrics-type-check.yml
+
+  # ===================== Access Logs (LAL) =====================
+  # 503 error logs are persisted with searchable tag http.status_code=503
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql logs ls --service-name=envoy-gateway::eg.default --tags=http.status_code=503
+    expected: expected/logs-503.yml
+  # Fast 200 logs without failure flags are dropped at ingest
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql logs ls --service-name=envoy-gateway::eg.default --tags=http.status_code=200
+    expected: expected/logs-empty.yml
+
+  # ===================== Service Hierarchy =====================
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql hierarchy service --service-name=envoy-gateway::eg.default --layer=ENVOY_GATEWAY
+    expected: expected/hierarchy-dp.yml
+
+  # ===================== Distributed Traces (OTLP TraceQL) =====================
+  - query: |
+      curl -sS -G http://${service_skywalking_oap_traceql_host}:${service_skywalking_oap_traceql_3200}/otlp/api/search \
+        --data-urlencode 'q={resource.service.name="eg.default"}' \
+        --data-urlencode "start=$(($(date +%s)-1800))" \
+        --data-urlencode "end=$(date +%s)" \
+        --data-urlencode 'limit=5' | yq -P
+    expected: expected/traces.yml

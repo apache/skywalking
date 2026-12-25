@@ -1,0 +1,241 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+script: oap-server/server-starter/src/main/resources/otel-rules/envoy-gateway/proxy-instance.yaml
+input:
+  envoy_http_downstream_rq_total:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+      value: 40.0
+  envoy_http_downstream_rq_xx:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+        envoy_response_code_class: '2'
+      value: 40.0
+  envoy_http_downstream_rq_time_sum:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+      value: 800.0
+  envoy_http_downstream_rq_time_count:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+      value: 40.0
+  envoy_http_downstream_rq_time:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+        le: '5'
+      value: 20.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+        le: '10'
+      value: 60.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+        le: '50'
+      value: 80.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+        le: '100'
+      value: 100.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+        le: '+Inf'
+      value: 100.0
+  envoy_http_downstream_cx_active:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+      value: 12.0
+  envoy_listener_downstream_cx_active:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 12.0
+  envoy_http_downstream_cx_rx_bytes_total:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+      value: 4000.0
+  envoy_http_downstream_cx_tx_bytes_total:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'http-10080'
+      value: 8000.0
+  envoy_tcp_downstream_cx_total:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 20.0
+  envoy_tcp_downstream_cx_rx_bytes_total:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 2000.0
+  envoy_tcp_downstream_cx_tx_bytes_total:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 4000.0
+  envoy_cluster_upstream_rq_total:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 40.0
+  envoy_cluster_upstream_rq_xx:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        envoy_response_code_class: '2'
+      value: 40.0
+  envoy_cluster_upstream_rq_time:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        le: '5'
+      value: 20.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        le: '10'
+      value: 60.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        le: '50'
+      value: 80.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        le: '100'
+      value: 100.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        le: '+Inf'
+      value: 100.0
+  envoy_cluster_upstream_cx_active:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 6.0
+  envoy_cluster_upstream_rq_timeout:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 4.0
+  envoy_cluster_upstream_rq_retry:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 4.0
+  envoy_cluster_upstream_cx_connect_fail:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 4.0
+  envoy_http_local_rate_limit_rate_limited:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_local_rate_limit_prefix: 'http_local_rate_limiter'
+      value: 4.0
+  envoy_cluster_ratelimit_over_limit:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/backend/rule/0'
+      value: 4.0
+  envoy_control_plane_connected_state:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 1.0
+  envoy_cluster_manager_warming_clusters:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 0.0
+  envoy_cluster_manager_cds_update_rejected:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 4.0
+  envoy_listener_manager_lds_update_rejected:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 4.0
+  envoy_server_days_until_first_cert_expiring:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 30.0
+  envoy_server_live:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 1.0
+  envoy_server_uptime:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 3600.0
+  envoy_server_memory_allocated:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 16777216.0
+  envoy_server_memory_heap_size:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 33554432.0
+  envoy_server_concurrency:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+      value: 2.0

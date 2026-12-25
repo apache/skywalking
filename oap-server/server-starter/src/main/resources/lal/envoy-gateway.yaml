@@ -1,0 +1,96 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Envoy Gateway data-plane access log processing via OTLP.
+#
+# Keeps only abnormal or slow access logs under rate-limited samplers:
+#   - HTTP error responses (response_code < 100 or >= 400, including 0 when no HTTP response was sent): 6000 rpm per service:response_code
+#   - Envoy response flags or transport/termination failures: 6000 rpm per service:flag/failure
+#   - Slow requests (duration >= 1000 ms): 1800 rpm per service:slow
+#   - Unstructured text logs without any of the 5 structured filter attributes: 1800 rpm per service:unstructured
+# Routine fast 2xx/3xx logs without failure flags are dropped at ingest.
+
+rules:
+  - name: envoy-gateway-access-log
+    layer: ENVOY_GATEWAY
+    dsl: |
+      filter {
+        def status = tag("response_code")
+        def flags = tag("response_flags")
+        def upFail = tag("upstream_transport_failure_reason")
+        def termDetails = tag("connection_termination_details")
+        def dur = tag("duration")
+        def pod = tag("k8s.pod.name")
+        def cluster = tag("upstream_cluster")
+        def rawService = log.service
+
+        if ((status != "" || flags != "" || upFail != "" || termDetails != "" || dur != "")
+            && (status == "" || status == "-" || ((status as Integer) >= 100 && (status as Integer) < 400))
+            && (flags == "" || flags == "-")
+            && (upFail == "" || upFail == "-")
+            && (termDetails == "" || termDetails == "-")
+            && (dur == "" || dur == "-" || (dur as Long) < 1000)) {
+          abort {}
+        }
+
+        extractor {
+          if (rawService != null && rawService != "" && !rawService.startsWith("envoy-gateway::")) {
+            service "envoy-gateway::" + rawService
+          }
+          if ((log.serviceInstance == null || log.serviceInstance == "")
+              && pod != "" && pod != "-") {
+            instance pod
+          }
+          if (cluster != "" && cluster != "-") {
+            endpoint cluster
+          }
+          if (status != "" && status != "-") {
+            tag 'http.status_code': status
+          }
+          if (flags != "" && flags != "-") {
+            tag 'response.flag': flags
+          }
+        }
+
+        sink {
+          sampler {
+            if (status == "" && flags == "" && upFail == "" && termDetails == "" && dur == "") {
+              rateLimit("${log.service}:unstructured") {
+                rpm 1800
+              }
+            } else if (flags != "" && flags != "-") {
+              rateLimit("${log.service}:${flags}") {
+                rpm 6000
+              }
+            } else if (status != "" && status != "-" && ((status as Integer) < 100 || (status as Integer) >= 400)) {
+              rateLimit("${log.service}:${status}") {
+                rpm 6000
+              }
+            } else if (upFail != "" && upFail != "-") {
+              rateLimit("${log.service}:failure") {
+                rpm 6000
+              }
+            } else if (termDetails != "" && termDetails != "-") {
+              rateLimit("${log.service}:failure") {
+                rpm 6000
+              }
+            } else {
+              rateLimit("${log.service}:slow") {
+                rpm 1800
+              }
+            }
+          }
+        }
+      }
