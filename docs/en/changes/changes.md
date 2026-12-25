@@ -180,6 +180,10 @@
   - An alarm rule can use `increase` or `rate` together with another metric, such as `sum(increase(a, 2) > b) >= 1`. It was refused.
   - An alarm rule reads all metrics of `view_as_seq` and `is_present`. In `view_as_seq(sum(a{p='99'}), sum(b)) > 1`, `b` never had data.
 * Refuse MQE expressions with text after their end, such as `sum(a) > 1 and sum(b) > 1` of which only `sum(a) > 1` was evaluated. Refuse `top_n` of a labeled metric and a list, such as the result of `top_n`, with a single value of more than one label, too, and, in alarm rules, `top_n` and an expression whose root is not a condition, such as `sum(a > 1 && b > 1)`. **Upgrade note:** OAP does not start with such an alarm rule, as with any other invalid rule, so check your custom rules.
+* Virtual GenAI: count Zipkin model calls with an empty `error` tag as failures in the provider and model success rates.
+* Include timestamped Zipkin spans without a duration in the trace time range returned by Tempo search.
+* Show a Zipkin span with an `error` tag as an error in the trace opened through TraceQL, whatever the value of the tag is, as the list of a search already does. Without a status code such as `STATUS_CODE_ERROR` in `otel.status_code`, only `error=true` was opened as an error, so a span with `error=timeout`, or with the empty `error` tag OpenTelemetry exports for an error without a description, was listed as an error and opened as unset. The `error` tag is now read before `otel.status_code`.
+* Fix failed Zipkin spans with a long error message missing from a search, `status = error` in TraceQL or `error` in the Zipkin API, and dropped by the `keepErrors` rule of the BanyanDB tail sampling: a tag whose `key=value` is longer than 256 characters was not indexed at all. Now only its `key=value` is left out, and its key is indexed, unless the key itself is longer than 256 characters. Spans stored before the upgrade are not indexed again.
 * Honor custom GenAI evaluation levels when the true and false keys in `level.boolean` are unquoted.
 
 #### UI

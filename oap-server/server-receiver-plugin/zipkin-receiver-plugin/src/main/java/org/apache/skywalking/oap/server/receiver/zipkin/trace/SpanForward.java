@@ -148,13 +148,17 @@ public class SpanForward implements SpanForwardService {
                     for (Map.Entry<String, String> tag : span.tags().entrySet()) {
                         String tagString = tag.getKey() + "=" + tag.getValue();
                         tagsJson.addProperty(tag.getKey(), tag.getValue());
+                        // The key alone answers a search for the tag, such as Zipkin's `error`, so a long value must not
+                        // drop it.
+                        if (tag.getKey().length() <= Tag.TAG_LENGTH) {
+                            query.add(tag.getKey());
+                        }
                         if (tag.getValue().length() > Tag.TAG_LENGTH || tagString.length() > Tag.TAG_LENGTH) {
                             if (log.isDebugEnabled()) {
                                 log.debug("Span tag : {} length > : {}, dropped", tagString, Tag.TAG_LENGTH);
                             }
                             continue;
                         }
-                        query.add(tag.getKey());
                         query.add(tagString);
 
                         if (searchTagKeys.contains(tag.getKey())) {
