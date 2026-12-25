@@ -140,7 +140,7 @@ public class GenAIMeterAnalyzer implements IGenAIMeterAnalyzerService {
         return extractMetrics(
             attributes,
             zipkinSpan.getDuration() / 1000,
-            StringUtil.isBlank(getZipkinSpanTagValue(tags, "error")),
+            !tags.has("error"),
             zipkinSpan.getTimestamp() / 1000
         );
     }

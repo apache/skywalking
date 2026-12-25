@@ -406,6 +406,22 @@ public class GenAIMeterAnalyzerTest {
     }
 
     @Test
+    void zipkinErrorStatusDoesNotRequireAnErrorDescription() {
+        final JsonObject tags = new JsonObject();
+        tags.addProperty(GenAISemanticAttributes.OPERATION_NAME, "chat");
+        tags.addProperty(GenAISemanticAttributes.REQUEST_MODEL, "gpt-5.4");
+        final ZipkinSpan span = new ZipkinSpan();
+        span.setTags(tags);
+        span.setTimestamp(1_000_000L);
+        span.setDuration(1_000L);
+
+        assertTrue(analyzer.extractMetricsFromZipkinSpan(span).isStatus());
+        tags.addProperty("otel.status_code", "ERROR");
+        tags.addProperty("error", "");
+        assertFalse(analyzer.extractMetricsFromZipkinSpan(span).isStatus());
+    }
+
+    @Test
     void testZipkinSpanReadsTheSameAttributes() {
         final JsonObject tags = new JsonObject();
         tags.addProperty(GenAISemanticAttributes.OPERATION_NAME, "chat");
