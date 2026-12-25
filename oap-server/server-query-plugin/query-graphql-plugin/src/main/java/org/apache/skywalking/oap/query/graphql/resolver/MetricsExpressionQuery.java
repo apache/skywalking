@@ -72,7 +72,7 @@ public class MetricsExpressionQuery implements GraphQLQueryResolver {
                     MQEParser parser = new MQEParser(new CommonTokenStream(lexer));
                     parser.addErrorListener(new ParseErrorListener());
                     try {
-                        tree = parser.expression();
+                        tree = parser.root().expression();
                     } catch (ParseCancellationException e) {
                         ExpressionResult errorResult = new ExpressionResult();
                         errorResult.setType(ExpressionResultType.UNKNOWN);

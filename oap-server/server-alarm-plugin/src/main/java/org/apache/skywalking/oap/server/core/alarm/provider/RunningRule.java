@@ -121,7 +121,7 @@ public class RunningRule {
         MQELexer lexer = new MQELexer(CharStreams.fromString(alarmRule.getExpression()));
         MQEParser parser = new MQEParser(new CommonTokenStream(lexer));
         parser.addErrorListener(new ParseErrorListener());
-        this.exprTree = parser.expression();
+        this.exprTree = parser.root().expression();
         this.additionalPeriod = alarmRule.getMaxTrendRange();
         this.moduleManager = moduleManager;
     }
