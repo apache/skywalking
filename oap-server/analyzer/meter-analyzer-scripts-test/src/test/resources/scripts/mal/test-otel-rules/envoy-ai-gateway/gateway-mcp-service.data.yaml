@@ -48,11 +48,19 @@ expected:
   meter_envoy_ai_gw_mcp_error_cpm:
     samples:
       - labels: {service_name: gateway}
-        value: 9
+        value: 2
+  meter_envoy_ai_gw_mcp_failed_cpm:
+    samples:
+      - labels: {service_name: gateway}
+        value: 7
   meter_envoy_ai_gw_mcp_backend_error_cpm:
     samples:
       - labels: {service_name: gateway, mcp_backend: docs}
-        value: 6
+        value: 2
+  meter_envoy_ai_gw_mcp_backend_failed_cpm:
+    samples:
+      - labels: {service_name: gateway, mcp_backend: docs}
+        value: 4
       - labels: {service_name: gateway, mcp_backend: status}
         value: 3
   meter_envoy_ai_gw_mcp_method_cpm:

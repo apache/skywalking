@@ -1,0 +1,56 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The harness primes cumulative counters with half their value. Two observations then land in the
+# 25 ms bucket and one in the 750 ms bucket. Converting the bounds must not multiply their counts.
+script: oap-server/server-starter/src/main/resources/otel-rules/envoy-ai-gateway/gateway-service.yaml
+input:
+  gen_ai_server_request_duration: &buckets
+    - labels: {service_name: gateway, le: '0.025'}
+      value: 4
+    - labels: {service_name: gateway, le: '0.75'}
+      value: 2
+  gen_ai_server_time_to_first_token: *buckets
+  gen_ai_server_time_per_output_token: *buckets
+  gen_ai_server_request_duration_count: &count
+    - labels: &model {service_name: gateway, gen_ai_provider_name: provider, gen_ai_response_model: model}
+      value: 6
+  gen_ai_server_time_to_first_token_count: *count
+  gen_ai_server_time_per_output_token_count: *count
+  gen_ai_server_request_duration_sum: &sum
+    - labels: *model
+      value: 1.5
+  gen_ai_server_time_to_first_token_sum: *sum
+  gen_ai_server_time_per_output_token_sum: *sum
+  gen_ai_client_token_usage_sum:
+    - labels: {service_name: gateway, gen_ai_provider_name: provider, gen_ai_response_model: model, gen_ai_token_type: input}
+      value: 12
+    - labels: {service_name: gateway, gen_ai_provider_name: provider, gen_ai_response_model: model, gen_ai_token_type: output}
+      value: 8
+expected:
+  meter_envoy_ai_gw_request_latency_percentile: &histogram
+    samples:
+      - labels: {service_name: gateway, le: '25'}
+        value: 2
+      - labels: {service_name: gateway, le: '750'}
+        value: 1
+  meter_envoy_ai_gw_ttft_percentile: *histogram
+  meter_envoy_ai_gw_tpot_percentile: *histogram
+  meter_envoy_ai_gw_request_latency_avg: &avg
+    samples:
+      - labels: {service_name: gateway}
+        value: 250
+  meter_envoy_ai_gw_ttft_avg: *avg
+  meter_envoy_ai_gw_tpot_avg: *avg

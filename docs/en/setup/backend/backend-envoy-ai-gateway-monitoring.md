@@ -111,8 +111,8 @@ including per-provider and per-model breakdowns.
 When Agent Router is configured with MCP (Model Context Protocol) routes, SkyWalking collects
 MCP-specific metrics. These appear in the **MCP** tab on the service and instance dashboards.
 
-The error CPM metrics count both protocol/system errors (status=error) and tool application failures
-(status=failed, where the tool returned an error result). Successful invocations are not included.
+The existing error CPM metrics count protocol or system errors (`status=error`). Separate failed CPM metrics count
+tool application failures (`status=failed` when the tool returns `isError: true`). Neither includes successful calls.
 
 #### MCP Service Metrics
 
@@ -122,7 +122,8 @@ The error CPM metrics count both protocol/system errors (status=error) and tool 
 | MCP Request Latency Avg               | ms        | meter_envoy_ai_gw_mcp_request_latency_avg               | Average MCP request duration                                      |
 | MCP Request Latency Percentile        | ms        | meter_envoy_ai_gw_mcp_request_latency_percentile        | P50/P75/P90/P95/P99                                               |
 | MCP Method CPM                        | calls/min | meter_envoy_ai_gw_mcp_method_cpm                        | Requests by MCP method (initialize, tools/list, tools/call, etc.) |
-| MCP Error CPM                         | calls/min | meter_envoy_ai_gw_mcp_error_cpm                         | Protocol errors and tool application failures per minute           |
+| MCP Error CPM                         | calls/min | meter_envoy_ai_gw_mcp_error_cpm                         | Protocol or system errors per minute           |
+| MCP Tool Failure CPM                  | calls/min | meter_envoy_ai_gw_mcp_failed_cpm                        | Tool application failures per minute                              |
 | MCP Initialization Latency Avg        | ms        | meter_envoy_ai_gw_mcp_initialization_latency_avg        | Average MCP session initialization time                           |
 | MCP Initialization Latency Percentile | ms        | meter_envoy_ai_gw_mcp_initialization_latency_percentile | P50/P75/P90/P95/P99                                               |
 | MCP Capabilities CPM                  | calls/min | meter_envoy_ai_gw_mcp_capabilities_cpm                  | Capabilities negotiated by type                                   |
@@ -134,10 +135,14 @@ The error CPM metrics count both protocol/system errors (status=error) and tool 
 | Backend Request CPM      | calls/min | meter_envoy_ai_gw_mcp_backend_request_cpm                | Requests by MCP backend        |
 | Backend Latency Avg      | ms        | meter_envoy_ai_gw_mcp_backend_request_latency_avg        | Latency by MCP backend         |
 | Backend Method CPM       | calls/min | meter_envoy_ai_gw_mcp_backend_method_cpm                 | Requests by backend and method |
-| Backend Error CPM        | calls/min | meter_envoy_ai_gw_mcp_backend_error_cpm                  | MCP failures by backend        |
+| Backend Error CPM        | calls/min | meter_envoy_ai_gw_mcp_backend_error_cpm                  | Protocol errors by backend        |
+| Backend Tool Failure CPM | calls/min | meter_envoy_ai_gw_mcp_backend_failed_cpm                 | Tool failures by MCP backend   |
 | Backend Init Latency Avg | ms        | meter_envoy_ai_gw_mcp_backend_initialization_latency_avg | Init latency by backend        |
 
 #### MCP Instance Metrics
+
+The corresponding metrics are `meter_envoy_ai_gw_mcp_instance_failed_cpm` per gateway instance and
+`meter_envoy_ai_gw_mcp_instance_backend_failed_cpm` per backend within that instance.
 
 All MCP service-level metrics are also available per instance with `meter_envoy_ai_gw_mcp_instance_` prefix.
 

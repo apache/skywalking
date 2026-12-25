@@ -48,13 +48,21 @@ expected:
   meter_envoy_ai_gw_mcp_instance_error_cpm:
     samples:
       - labels: {service_name: gateway, service_instance_id: pod-a}
-        value: 6
+        value: 2
+  meter_envoy_ai_gw_mcp_instance_failed_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a}
+        value: 4
       - labels: {service_name: gateway, service_instance_id: pod-b}
         value: 3
   meter_envoy_ai_gw_mcp_instance_backend_error_cpm:
     samples:
       - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs}
-        value: 6
+        value: 2
+  meter_envoy_ai_gw_mcp_instance_backend_failed_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs}
+        value: 4
       - labels: {service_name: gateway, service_instance_id: pod-b, mcp_backend: status}
         value: 3
   meter_envoy_ai_gw_mcp_instance_method_cpm:
