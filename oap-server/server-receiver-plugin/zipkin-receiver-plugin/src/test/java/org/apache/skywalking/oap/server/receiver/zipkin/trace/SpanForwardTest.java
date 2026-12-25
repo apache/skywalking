@@ -21,7 +21,9 @@ package org.apache.skywalking.oap.server.receiver.zipkin.trace;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.skywalking.oap.server.core.CoreModule;
+import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
 import org.apache.skywalking.oap.server.core.config.NamingControl;
+import org.apache.skywalking.oap.server.core.source.ISource;
 import org.apache.skywalking.oap.server.core.source.SourceReceiver;
 import org.apache.skywalking.oap.server.core.trace.SpanListenerManager;
 import org.apache.skywalking.oap.server.core.trace.SpanListenerResult;
@@ -34,6 +36,7 @@ import org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig;
 import org.apache.skywalking.oap.server.telemetry.api.HistogramMetrics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import zipkin2.Endpoint;
 import zipkin2.Span;
 
@@ -43,6 +46,7 @@ import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -143,6 +147,28 @@ class SpanForwardTest {
         assertEquals(List.of("before", "after"), received);
         verify(droppedSpans).count(TraceSpansDropped.Reason.PROCESS_FAILED, 1);
         verify(latency, times(3)).observe(anyDouble());
+    }
+
+    @Test
+    void aTagWithAValueTooLongToIndexIsStillFoundByItsKey() {
+        final String longError = "x".repeat(Tag.TAG_LENGTH + 1);
+        final String longKey = "k".repeat(Tag.TAG_LENGTH + 1);
+
+        new SpanForward(config, manager).send(
+            List.of(builder("failed", KEPT_TRACE_ID).putTag("error", longError)
+                                                    .putTag("http.method", "GET")
+                                                    .putTag(longKey, "v")
+                                                    .build()), latency, droppedSpans);
+
+        final ArgumentCaptor<ISource> sources = ArgumentCaptor.forClass(ISource.class);
+        verify(manager.find(CoreModule.NAME).provider().getService(SourceReceiver.class), atLeastOnce())
+            .receive(sources.capture());
+        final ZipkinSpan stored = sources.getAllValues().stream()
+                                         .filter(ZipkinSpan.class::isInstance).map(ZipkinSpan.class::cast)
+                                         .findFirst().orElseThrow();
+        assertEquals(List.of("error", "http.method", "http.method=GET"), stored.getQuery());
+        assertEquals(longError, stored.getTags().get("error").getAsString());
+        assertEquals("v", stored.getTags().get(longKey).getAsString());
     }
 
     private static Span span(final String name, final String traceId) {
