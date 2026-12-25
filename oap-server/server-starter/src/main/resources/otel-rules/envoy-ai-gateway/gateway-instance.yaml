@@ -17,6 +17,9 @@
 #
 # Same metrics as gateway-service.yaml but scoped to individual pods.
 # Averages convert seconds to milliseconds. histogram() already converts the bucket bounds; keep the counts unchanged.
+# Averages have no value while a pod serves no requests: a zero would pull down the average over time or over the pods.
+# A counter of failures appears with the first failure, which would then only be its baseline. The error rules add all
+# requests times zero, so that a pod without failures reports a zero, and its first failure counts.
 
 filter: "{ tags -> tags.job_name == 'envoy-ai-gateway' }"
 expSuffix: instance(['service_name'], ['service_instance_id'], Layer.ENVOY_AI_GATEWAY)
@@ -29,9 +32,13 @@ metricsRules:
   - name: request_cpm
     exp: gen_ai_server_request_duration_count.sum(['service_name', 'service_instance_id']).increase('PT1M')
 
+  # Error CPM — failed requests, which carry an error_type
+  - name: error_cpm
+    exp: (gen_ai_server_request_duration_count.tagNotEqual('error_type', '').sum(['service_name', 'service_instance_id']) + gen_ai_server_request_duration_count.sum(['service_name', 'service_instance_id']) * 0).increase('PT1M')
+
   # Request latency average (ms)
   - name: request_latency_avg
-    exp: gen_ai_server_request_duration_sum.sum(['service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_request_duration_count.sum(['service_name', 'service_instance_id']).increase('PT1M')) * 1000
+    exp: gen_ai_server_request_duration_sum.sum(['service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_request_duration_count.sum(['service_name', 'service_instance_id']).increase('PT1M').valueGreater(0)) * 1000
 
   # Request latency percentile (ms)
   - name: request_latency_percentile
@@ -47,7 +54,7 @@ metricsRules:
 
   # TTFT average (ms)
   - name: ttft_avg
-    exp: gen_ai_server_time_to_first_token_sum.sum(['service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_time_to_first_token_count.sum(['service_name', 'service_instance_id']).increase('PT1M')) * 1000
+    exp: gen_ai_server_time_to_first_token_sum.sum(['service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_time_to_first_token_count.sum(['service_name', 'service_instance_id']).increase('PT1M').valueGreater(0)) * 1000
 
   # TTFT percentile (ms)
   - name: ttft_percentile
@@ -55,7 +62,7 @@ metricsRules:
 
   # TPOT average (ms)
   - name: tpot_avg
-    exp: gen_ai_server_time_per_output_token_sum.sum(['service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_time_per_output_token_count.sum(['service_name', 'service_instance_id']).increase('PT1M')) * 1000
+    exp: gen_ai_server_time_per_output_token_sum.sum(['service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_time_per_output_token_count.sum(['service_name', 'service_instance_id']).increase('PT1M').valueGreater(0)) * 1000
 
   # TPOT percentile (ms)
   - name: tpot_percentile
@@ -73,7 +80,7 @@ metricsRules:
 
   # Provider latency average (ms)
   - name: provider_latency_avg
-    exp: gen_ai_server_request_duration_sum.sum(['gen_ai_provider_name', 'service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_request_duration_count.sum(['gen_ai_provider_name', 'service_name', 'service_instance_id']).increase('PT1M')) * 1000
+    exp: gen_ai_server_request_duration_sum.sum(['gen_ai_provider_name', 'service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_request_duration_count.sum(['gen_ai_provider_name', 'service_name', 'service_instance_id']).increase('PT1M').valueGreater(0)) * 1000
 
   # ===================== Per-model breakdown =====================
 
@@ -87,12 +94,39 @@ metricsRules:
 
   # Model latency average (ms)
   - name: model_latency_avg
-    exp: gen_ai_server_request_duration_sum.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_request_duration_count.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M')) * 1000
+    exp: gen_ai_server_request_duration_sum.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_request_duration_count.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M').valueGreater(0)) * 1000
 
   # Model TTFT average (ms)
   - name: model_ttft_avg
-    exp: gen_ai_server_time_to_first_token_sum.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_time_to_first_token_count.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M')) * 1000
+    exp: gen_ai_server_time_to_first_token_sum.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_time_to_first_token_count.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M').valueGreater(0)) * 1000
 
   # Model TPOT average (ms)
   - name: model_tpot_avg
-    exp: gen_ai_server_time_per_output_token_sum.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_time_per_output_token_count.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M')) * 1000
+    exp: gen_ai_server_time_per_output_token_sum.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_time_per_output_token_count.sum(['gen_ai_response_model', 'service_name', 'service_instance_id']).increase('PT1M').valueGreater(0)) * 1000
+
+  # ===================== Per-backend breakdown =====================
+  # Agent Router sends gen_ai_backend since 1.2. Without the filter, an older gateway would get a backend without a name.
+
+  # Backend request CPM
+  - name: backend_request_cpm
+    exp: gen_ai_server_request_duration_count.tagNotEqual('gen_ai_backend', '').sum(['gen_ai_backend', 'service_name', 'service_instance_id']).increase('PT1M')
+
+  # Backend error CPM
+  - name: backend_error_cpm
+    exp: (gen_ai_server_request_duration_count.tagNotEqual('error_type', '', 'gen_ai_backend', '').sum(['gen_ai_backend', 'service_name', 'service_instance_id']) + gen_ai_server_request_duration_count.tagNotEqual('gen_ai_backend', '').sum(['gen_ai_backend', 'service_name', 'service_instance_id']) * 0).increase('PT1M')
+
+  # Backend token rate
+  - name: backend_token_rate
+    exp: gen_ai_client_token_usage_sum.tagNotEqual('gen_ai_backend', '').sum(['gen_ai_backend', 'gen_ai_token_type', 'service_name', 'service_instance_id']).increase('PT1M')
+
+  # Backend latency average (ms)
+  - name: backend_latency_avg
+    exp: gen_ai_server_request_duration_sum.tagNotEqual('gen_ai_backend', '').sum(['gen_ai_backend', 'service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_request_duration_count.tagNotEqual('gen_ai_backend', '').sum(['gen_ai_backend', 'service_name', 'service_instance_id']).increase('PT1M').valueGreater(0)) * 1000
+
+  # Backend TTFT average (ms)
+  - name: backend_ttft_avg
+    exp: gen_ai_server_time_to_first_token_sum.tagNotEqual('gen_ai_backend', '').sum(['gen_ai_backend', 'service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_time_to_first_token_count.tagNotEqual('gen_ai_backend', '').sum(['gen_ai_backend', 'service_name', 'service_instance_id']).increase('PT1M').valueGreater(0)) * 1000
+
+  # Backend TPOT average (ms)
+  - name: backend_tpot_avg
+    exp: gen_ai_server_time_per_output_token_sum.tagNotEqual('gen_ai_backend', '').sum(['gen_ai_backend', 'service_name', 'service_instance_id']).increase('PT1M').safeDiv(gen_ai_server_time_per_output_token_count.tagNotEqual('gen_ai_backend', '').sum(['gen_ai_backend', 'service_name', 'service_instance_id']).increase('PT1M').valueGreater(0)) * 1000

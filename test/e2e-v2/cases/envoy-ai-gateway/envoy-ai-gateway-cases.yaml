@@ -22,46 +22,78 @@ cases:
     expected: expected/service.yml
 
   # Service-level aggregate metrics
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_request_cpm --service-name=e2e-ai-gateway
-    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_request_cpm_by_instance,sum)' --service-name=e2e-ai-gateway
+    expected: expected/metrics-above-zero.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_error_cpm_by_instance,sum)' --service-name=e2e-ai-gateway
+    expected: expected/metrics-above-zero.yml
   - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_request_latency_avg --service-name=e2e-ai-gateway
-    expected: expected/metrics-has-value.yml
+    expected: expected/metrics-above-zero.yml
   - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_request_latency_percentile --service-name=e2e-ai-gateway
     expected: expected/metrics-has-value-label.yml
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_input_token_rate --service-name=e2e-ai-gateway
-    expected: expected/metrics-has-value.yml
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_output_token_rate --service-name=e2e-ai-gateway
-    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_input_token_rate_by_instance,sum)' --service-name=e2e-ai-gateway
+    expected: expected/metrics-above-zero.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_output_token_rate_by_instance,sum)' --service-name=e2e-ai-gateway
+    expected: expected/metrics-above-zero.yml
+
+  # One series per gateway pod
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_request_cpm_by_instance --service-name=e2e-ai-gateway
+    expected: expected/metrics-has-value-both-pods.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_mcp_request_cpm_by_instance --service-name=e2e-ai-gateway
+    expected: expected/metrics-has-value-both-pods.yml
+
+  # The total of the gateway is above that of its busiest pod, so it adds the pods up
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_request_cpm_by_instance,sum) > aggregate_labels(meter_envoy_ai_gw_request_cpm_by_instance,max)' --service-name=e2e-ai-gateway
+    expected: expected/metrics-above-zero.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_mcp_request_cpm_by_instance,sum) > aggregate_labels(meter_envoy_ai_gw_mcp_request_cpm_by_instance,max)' --service-name=e2e-ai-gateway
+    expected: expected/metrics-above-zero.yml
 
   # Provider breakdown
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_provider_request_cpm --service-name=e2e-ai-gateway
-    expected: expected/metrics-has-value.yml
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_provider_latency_avg --service-name=e2e-ai-gateway
-    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_provider_request_cpm,sum(gen_ai_provider_name))' --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-provider.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_provider_latency_avg,avg(gen_ai_provider_name))' --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-provider.yml
 
   # Model breakdown
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_model_request_cpm --service-name=e2e-ai-gateway
-    expected: expected/metrics-has-value.yml
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_model_latency_avg --service-name=e2e-ai-gateway
-    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_model_request_cpm,sum(gen_ai_response_model))' --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-model.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_model_latency_avg,avg(gen_ai_response_model))' --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-model.yml
+
+  # Backend breakdown
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_backend_request_cpm,sum(gen_ai_backend))' --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-backend.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_backend_error_cpm,sum(gen_ai_backend))' --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-backend.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_backend_latency_avg,avg(gen_ai_backend))' --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-backend.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_backend_ttft_avg,avg(gen_ai_backend))' --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-backend.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_backend_tpot_avg,avg(gen_ai_backend))' --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-backend.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression="aggregate_labels(meter_envoy_ai_gw_backend_token_rate{gen_ai_token_type='input,output'},sum(gen_ai_backend))" --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-backend.yml
 
   # ===================== MCP metrics =====================
 
   # MCP aggregate metrics
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_mcp_request_cpm --service-name=e2e-ai-gateway
-    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_mcp_request_cpm_by_instance,sum)' --service-name=e2e-ai-gateway
+    expected: expected/metrics-above-zero.yml
   - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_mcp_request_latency_avg --service-name=e2e-ai-gateway
     expected: expected/metrics-has-value.yml
   - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_mcp_request_latency_percentile --service-name=e2e-ai-gateway
     expected: expected/metrics-has-value-label.yml
 
+  # Calls of a tool that does not exist are protocol errors
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_mcp_error_cpm_by_instance,sum)' --service-name=e2e-ai-gateway
+    expected: expected/metrics-above-zero.yml
+
   # MCP method breakdown
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_mcp_method_cpm --service-name=e2e-ai-gateway
-    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_mcp_method_cpm,sum(mcp_method_name))' --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-mcp-method.yml
 
   # MCP backend breakdown
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_envoy_ai_gw_mcp_backend_request_cpm --service-name=e2e-ai-gateway
-    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_ai_gw_mcp_backend_request_cpm,sum(mcp_backend))' --service-name=e2e-ai-gateway
+    expected: expected/metrics-by-mcp-backend.yml
 
   # ===================== Access logs =====================
 

@@ -38,48 +38,56 @@ setup:
     - name: install swctl
       command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh swctl
     - name: Pull Ollama model
-      command: docker compose -f test/e2e-v2/cases/envoy-ai-gateway/docker-compose.yml exec ollama ollama pull qwen2.5:0.5b
-    - name: Send error requests for log sampling verification
       command: |
-        for i in 1 2 3; do
-          curl -s --max-time 15 -o /dev/null -w "%{http_code} " \
-            http://${aigw_host}:${aigw_1975}/v1/chat/completions \
-            -H 'Content-Type: application/json' \
-            -d '{"model":"nonexistent-model","messages":[{"role":"user","content":"Hi"}]}'
-          sleep 1
+        curl -sS -f --retry 3 --max-time 300 http://${ollama_host}:${ollama_11434}/api/pull \
+          -d '{"model":"qwen2.5:0.5b","stream":false}' | grep '"status":"success"'
+    - name: Send error requests to both gateway pods for error metric and log sampling verification
+      command: |
+        # The first value of a counter is only its baseline, so spread the requests over several pushes of the metrics
+        for i in 1 2 3 4 5; do
+          for gateway in ${aigwview_host}:${aigwview_1975} ${aigw2view_host}:${aigw2view_1975}; do
+            curl -s --max-time 15 -o /dev/null -w "%{http_code} " \
+              http://$gateway/v1/chat/completions \
+              -H 'Content-Type: application/json' \
+              -d '{"model":"nonexistent-model","messages":[{"role":"user","content":"Hi"}]}'
+          done
+          sleep 6
         done
-    - name: Send MCP requests for metric verification
+    - name: Send MCP requests to both gateway pods for metric verification
       command: |
-        # Initialize MCP session and capture session ID
-        SESSION_ID=$(curl -sS -f -D- --max-time 15 \
-          http://${aigw_host}:${aigw_1975}/mcp \
-          -H 'Content-Type: application/json' \
-          -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"e2e-test","version":"1.0"}}}' \
-          2>&1 | grep -i '^Mcp-Session-Id:' | tr -d '\r' | sed 's/^[Mm]cp-[Ss]ession-[Ii]d: *//')
-        if [ -z "$SESSION_ID" ]; then
-          echo "Failed to capture MCP session ID" >&2
-          exit 1
-        fi
-        sleep 2
-        # tools/list
-        curl -sS -f --max-time 15 -o /dev/null \
-          http://${aigw_host}:${aigw_1975}/mcp \
-          -H 'Content-Type: application/json' \
-          -H "Mcp-Session-Id: $SESSION_ID" \
-          -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
-        sleep 1
-        # tools/call — call a nonexistent tool to generate an error (no -f, expects 4xx)
-        curl -sS --max-time 15 -o /dev/null \
-          http://${aigw_host}:${aigw_1975}/mcp \
-          -H 'Content-Type: application/json' \
-          -H "Mcp-Session-Id: $SESSION_ID" \
-          -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nonexistent_tool","arguments":{}}}'
+        for i in 1 2 3 4 5; do
+          for gateway in ${aigwview_host}:${aigwview_1975} ${aigw2view_host}:${aigw2view_1975}; do
+            # Initialize MCP session and capture session ID
+            SESSION_ID=$(curl -sS -f -D- --max-time 15 \
+              http://$gateway/mcp \
+              -H 'Content-Type: application/json' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"e2e-test","version":"1.0"}}}' \
+              2>&1 | grep -i '^Mcp-Session-Id:' | tr -d '\r' | sed 's/^[Mm]cp-[Ss]ession-[Ii]d: *//')
+            if [ -z "$SESSION_ID" ]; then
+              echo "Failed to capture MCP session ID" >&2
+              exit 1
+            fi
+            # tools/list
+            curl -sS -f --max-time 15 -o /dev/null \
+              http://$gateway/mcp \
+              -H 'Content-Type: application/json' \
+              -H "Mcp-Session-Id: $SESSION_ID" \
+              -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+            # tools/call — call a nonexistent tool to generate an error (no -f, expects 4xx)
+            curl -sS --max-time 15 -o /dev/null \
+              http://$gateway/mcp \
+              -H 'Content-Type: application/json' \
+              -H "Mcp-Session-Id: $SESSION_ID" \
+              -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nonexistent_tool","arguments":{}}}'
+          done
+          sleep 6
+        done
 
 trigger:
   action: http
   interval: 3s
   times: 10
-  url: http://${aigw_host}:${aigw_1975}/v1/chat/completions
+  url: http://${aigwview_host}:${aigwview_1975}/v1/chat/completions
   method: POST
   headers:
     Content-Type: application/json

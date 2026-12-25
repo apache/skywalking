@@ -169,8 +169,8 @@ the divisor is `0`. In other cases it follows normal division semantics, except 
 empty sample family yields an empty result instead of `Infinity`/`NaN`-style output:
 
 ```
-gen_ai_server_request_duration_sum.sum(['service_name']).increase('PT1M')
-    .safeDiv(gen_ai_server_request_duration_count.sum(['service_name']).increase('PT1M')) * 1000
+gen_ai_server_request_duration_sum.sum(['service_name', 'service_instance_id']).increase('PT1M')
+    .safeDiv(gen_ai_server_request_duration_count.sum(['service_name', 'service_instance_id']).increase('PT1M')) * 1000
 ```
 
 `safeDiv` accepts either a sample family or a scalar number argument. Use it when the denominator
@@ -212,6 +212,10 @@ through different SampleFamily, this aggregation would NOT work.**
 
 In the best practice for this scenario, build the metric with labels that represent each instance/node. Then use the 
 [AggregateLabels Operation in MQE](../api/metrics-query-expression.md#aggregatelabels-operation) to aggregate the metrics.
+
+This matters most for `increase`, `rate` and `irate`. They compare a counter with its own earlier value, and find that value
+by the labels left after the aggregation. If the aggregation drops the label of the instance/node, all of them share one
+history, and the counter of one is compared with the earlier value of another.
 ___
 
 ### Function

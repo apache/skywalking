@@ -15,6 +15,8 @@
 
 # The harness primes cumulative counters with half their value. Two observations then land in the
 # 25 ms bucket and one in the 750 ms bucket. Converting the bounds must not multiply their counts.
+# The samples without gen_ai_backend are those of a gateway before Agent Router 1.2: they count in the metrics of the
+# service, but give no backend. Each sample has its own average latency, so an average has to weigh them by requests.
 script: oap-server/server-starter/src/main/resources/otel-rules/envoy-ai-gateway/gateway-service.yaml
 input:
   gen_ai_server_request_duration: &buckets
@@ -27,11 +29,19 @@ input:
   gen_ai_server_request_duration_count: &count
     - labels: &model {service_name: gateway, gen_ai_provider_name: provider, gen_ai_response_model: model}
       value: 6
+    - labels: &backend {service_name: gateway, service_instance_id: pod-a, gen_ai_provider_name: provider, gen_ai_response_model: model, gen_ai_backend: default/openai}
+      value: 8
+    - labels: &failed {service_name: gateway, service_instance_id: pod-a, gen_ai_provider_name: provider, gen_ai_response_model: model, gen_ai_backend: default/openai, error_type: _OTHER}
+      value: 4
   gen_ai_server_time_to_first_token_count: *count
   gen_ai_server_time_per_output_token_count: *count
   gen_ai_server_request_duration_sum: &sum
     - labels: *model
       value: 1.5
+    - labels: *backend
+      value: 2.9
+    - labels: *failed
+      value: 0.1
   gen_ai_server_time_to_first_token_sum: *sum
   gen_ai_server_time_per_output_token_sum: *sum
   gen_ai_client_token_usage_sum:
@@ -39,6 +49,10 @@ input:
       value: 12
     - labels: {service_name: gateway, gen_ai_provider_name: provider, gen_ai_response_model: model, gen_ai_token_type: output}
       value: 8
+    - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai, gen_ai_token_type: input}
+      value: 20
+    - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai, gen_ai_token_type: cached_input}
+      value: 16
 expected:
   meter_envoy_ai_gw_request_latency_percentile: &histogram
     samples:
@@ -54,3 +68,27 @@ expected:
         value: 250
   meter_envoy_ai_gw_ttft_avg: *avg
   meter_envoy_ai_gw_tpot_avg: *avg
+  meter_envoy_ai_gw_error_cpm_by_instance:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a}
+        value: 2
+  meter_envoy_ai_gw_backend_request_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai}
+        value: 6
+  meter_envoy_ai_gw_backend_error_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai}
+        value: 2
+  meter_envoy_ai_gw_backend_token_rate:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai, gen_ai_token_type: input}
+        value: 10
+      - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai, gen_ai_token_type: cached_input}
+        value: 8
+  meter_envoy_ai_gw_backend_latency_avg: &backendAvg
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai}
+        value: 250
+  meter_envoy_ai_gw_backend_ttft_avg: *backendAvg
+  meter_envoy_ai_gw_backend_tpot_avg: *backendAvg
