@@ -745,7 +745,7 @@ public class RunningRuleTest {
 
     @Test
     public void testBoolOpOfASingleValueWithASeries() throws IllegalExpressionException {
-        // the result is the series of endpoint_cpm, it applies to every label
+        // the result is the series of endpoint_cpm for the label a
         Assertions.assertEquals(1, checkTwoLabeledMetrics(
             "sum((avg(endpoint_labeled) > 0 && endpoint_cpm > 0) * endpoint_labeled) > 0", "{group=a},5", null));
     }
@@ -762,6 +762,72 @@ public class RunningRuleTest {
         Assertions.assertEquals(0, checkTwoLabeledMetrics(less, null, "{group=b},50"));
         Assertions.assertEquals(0, checkTwoLabeledMetrics(less, "{group=a},1", "{group=b},50"));
         Assertions.assertEquals(1, checkTwoLabeledMetrics(less, "{group=b},1", "{group=b},50"));
+    }
+
+    @Test
+    public void testSeriesWithTheSingleValueOfItsLabel() throws IllegalExpressionException {
+        for (String expression : List.of(
+            "sum(endpoint_labeled > avg(endpoint_multiple_values)) >= 1",
+            "sum(avg(endpoint_multiple_values) < endpoint_labeled) >= 1")) {
+            // 200 of the label b is more than 50 of the label a, but not than its own 300
+            Assertions.assertEquals(0, checkTwoLabeledMetrics(
+                expression, "{group=a},10|{group=b},200", "{group=a},50|{group=b},300"));
+            Assertions.assertEquals(1, checkTwoLabeledMetrics(
+                expression, "{group=a},10|{group=b},200", "{group=a},50|{group=b},100"));
+        }
+    }
+
+    @Test
+    public void testSeriesWithTheSingleValueOfAMetricWithoutData() throws IllegalExpressionException {
+        // endpoint_labeled has no data and so no labels, the result is endpoint_cpm and applies to every label
+        for (String expression : List.of(
+            "avg(endpoint_labeled) > 0 || endpoint_cpm > 0", "endpoint_cpm > 0 || avg(endpoint_labeled) > 0",
+            "sum(endpoint_labeled) + endpoint_cpm", "endpoint_cpm + sum(endpoint_labeled)")) {
+            Assertions.assertEquals(1, checkTwoLabeledMetrics(
+                "sum((" + expression + ") * endpoint_multiple_values) == 50", null, "{group=b},50"), expression);
+        }
+        String single = "(avg(endpoint_labeled) > 0 || avg(endpoint_cpm) > 0)";
+        String series = "(endpoint_labeled > 0 || endpoint_cpm > 0)";
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(
+            "sum(" + single + " * endpoint_multiple_values) == 50", null, "{group=b},50"));
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(
+            "sum(" + series + " * avg(endpoint_multiple_values)) == 50", null, "{group=b},50"));
+    }
+
+    @Test
+    public void testLogicalOperationReadsAllItsMetrics() throws IllegalExpressionException {
+        // the selected label does not exist, so the next expression is taken
+        String first = "sum(endpoint_multiple_values{group='c'})";
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(
+            "view_as_seq(" + first + ", sum(endpoint_cpm)) == 1", null, "{group=b},50"));
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(
+            "is_present(" + first + ", avg(endpoint_cpm)) == 1", null, "{group=b},50"));
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(
+            "is_present(" + first + ", avg(endpoint_labeled)) == 1", null, "{group=b},50"));
+    }
+
+    @Test
+    public void testDivisionByZeroIsNotMatched() throws IllegalExpressionException {
+        String expression = "avg(endpoint_labeled / endpoint_multiple_values) > 1";
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(expression, "{group=a},5", "{group=a},0"));
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(expression, "{group=a},0", "{group=a},0"));
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(expression, "{group=a},5", "{group=a},2"));
+    }
+
+    @Test
+    public void testAndBindsTighterThanOr() throws IllegalExpressionException {
+        String expression = "avg(endpoint_cpm) >= 1 || avg(endpoint_cpm) >= 1 && avg(endpoint_cpm) > 100";
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(expression, null, null));
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(
+            "(avg(endpoint_cpm) >= 1 || avg(endpoint_cpm) >= 1) && avg(endpoint_cpm) > 100", null, null));
+    }
+
+    @Test
+    public void testTrendWithMetric() throws IllegalExpressionException {
+        // endpoint_cpm increases by 100 and endpoint_percent is 70 at the latest minute
+        Assertions.assertEquals(1, checkBesideTrend("sum(increase(endpoint_cpm, 5) > endpoint_percent) >= 1", 0).size());
+        Assertions.assertEquals(0, checkBesideTrend("sum(increase(endpoint_cpm, 5) < endpoint_percent) >= 1", 0).size());
+        Assertions.assertEquals(0, checkBesideTrend("sum(increase(endpoint_cpm, 5) > endpoint_percent) >= 1", 1).size());
     }
 
     /**
