@@ -166,6 +166,7 @@
 * Validate pagination parameters in `PaginationUtils`: reject negative page numbers, non-positive page sizes, and overflowing offsets instead of sending negative `from`/`limit` values to storage, and compute the JDBC event query's `limit + offset` in `long`.
 * Validate PromQL query parameters and metric regexes: reject negative or non-numeric limits (0 disables the limit for series, labels and label values), reject malformed timestamps and invalid regexes with a `bad_data` error instead of throwing, and stop `/api/v1/series` from overwriting its error status with success.
 * Accept the boolean literal `true` in TraceQL spanset filters (`{true}`, `{true && ...}`).
+* Fix MQE operations treating missing data as a value, which made alarm rules fire wrongly or not at all. `sum(requests) > 100 && sum(errors) > 10` fired for a label that only `requests` has, and `||` ignored a label that only the right side has and a minute in which one side has no data. Now `&&` needs data on both sides, and `||` takes the side which has data. Arithmetic and compare operations have no result if either side has no data, also between a metric without labels and a labeled one, and with a single value such as the `avg` of a metric without data. An alarm rule no longer matches on a result without a value.
 
 #### UI
 

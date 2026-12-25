@@ -94,6 +94,8 @@ If the labels match, will reserve left expression result labels and the calculat
 | TIME_SERIES_VALUES      | SORTED_LIST/RECORD_LIST   | no     |                          |
 | SORTED_LIST/RECORD_LIST | SORTED_LIST/RECORD_LIST   | no     |                          |
 
+If one side has no data, the result has no value (`null`) there. This applies to a time bucket, to a label that only one side has, and to a single value such as the `avg` of a metric without data.
+
 ## Compare Operation
 Compare Operation takes two expressions and compares their results.
 The following table lists the compare operations supported by MQE.
@@ -184,6 +186,15 @@ If we want to query the `service_resp_time` metric value greater than 3000 and `
 ```text
 service_resp_time > 3000 && service_cpm < 1000
 ```
+
+If one side has no data, it is not a match:
+* `&&` needs both sides, so the result has no value (`null`).
+* `||` takes the result of the side which has data. A label that only one side has is kept.
+* If neither side has data, the result has no value.
+* The exception is a single value with a time series, when one of them has labels but no entry, because its metric has no data or the selected label doesn't exist: the result is empty or an error.
+
+For example, `sum(requests) > 100 && sum(errors) > 10` is evaluated for each label. If `requests` has the labels `group=a` and `group=b`, and `errors` only has `group=b`, then `group=a` is not a match, however many requests it has.
+With `||` instead, `group=a` is a match if it has more than 100 requests.
 
 ## Aggregation Operation
 Aggregation Operation takes an expression and performs aggregate calculations on its results.
