@@ -184,6 +184,7 @@
 * Include timestamped Zipkin spans without a duration in the trace time range returned by Tempo search.
 * Show a Zipkin span with an `error` tag as an error in the trace opened through TraceQL, whatever the value of the tag is, as the list of a search already does. Without a status code such as `STATUS_CODE_ERROR` in `otel.status_code`, only `error=true` was opened as an error, so a span with `error=timeout`, or with the empty `error` tag OpenTelemetry exports for an error without a description, was listed as an error and opened as unset. The `error` tag is now read before `otel.status_code`.
 * Fix failed Zipkin spans with a long error message missing from a search, `status = error` in TraceQL or `error` in the Zipkin API, and dropped by the `keepErrors` rule of the BanyanDB tail sampling: a tag whose `key=value` is longer than 256 characters was not indexed at all. Now only its `key=value` is left out, and its key is indexed, unless the key itself is longer than 256 characters. Spans stored before the upgrade are not indexed again.
+* Fix inflated observation counts in Agent Router latency percentiles for LLM requests and MCP calls.
 
 #### UI
 
