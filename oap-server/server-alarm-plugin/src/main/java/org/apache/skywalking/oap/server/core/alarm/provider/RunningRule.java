@@ -458,7 +458,8 @@ public class RunningRule {
                     MQEValues mqeValues = parseResult.getResults().get(0);
                     if (mqeValues != null &&
                             CollectionUtils.isNotEmpty(mqeValues.getValues()) &&
-                            mqeValues.getValues().get(0) != null) {
+                            mqeValues.getValues().get(0) != null &&
+                            !mqeValues.getValues().get(0).isEmptyValue()) {
                         isMatch = (int) mqeValues.getValues().get(0).getDoubleValue();
                     }
                 } else {
@@ -474,10 +475,12 @@ public class RunningRule {
                     // P50(0)
                     // P75(1)
                     // then the isMatch is 1
+                    // a label without a value, such as a label that only one side of an operation has, is not a match
                     for (MQEValues mqeValues : parseResult.getResults()) {
                         if (mqeValues != null &&
                                 CollectionUtils.isNotEmpty(mqeValues.getValues()) &&
-                                mqeValues.getValues().get(0) != null) {
+                                mqeValues.getValues().get(0) != null &&
+                                !mqeValues.getValues().get(0).isEmptyValue()) {
                             isMatch = (int) mqeValues.getValues().get(0).getDoubleValue();
                             if (isMatch == 1) {
                                 break;

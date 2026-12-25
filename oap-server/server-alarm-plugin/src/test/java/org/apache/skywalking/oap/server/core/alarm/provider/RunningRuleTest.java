@@ -697,6 +697,98 @@ public class RunningRuleTest {
         Assertions.assertEquals(0, getAlarmFiringMessageList(runningRule.check()).size());
     }
 
+    @Test
+    public void testBoolOpWithLabelsOfOneMetricOnly() throws IllegalExpressionException {
+        String and = "sum(endpoint_labeled) > 100 && sum(endpoint_multiple_values) > 10";
+        // no label matches both sides, whether the second metric has the label a or not
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(and, "{group=a},200|{group=b},200", "{group=a},0|{group=b},5"));
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(and, "{group=a},200|{group=b},200", "{group=b},5"));
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(and, "{group=a},200", null));
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(and, "{group=a},200|{group=b},200", "{group=b},50"));
+
+        String or = "sum(endpoint_labeled) > 100 || sum(endpoint_multiple_values) > 10";
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(or, "{group=a},200", "{group=b},5"));
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(or, "{group=a},1", "{group=b},50"));
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(or, null, "{group=b},50"));
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(or, "{group=a},1", "{group=b},5"));
+        // the selected label does not exist
+        String selected = "sum(endpoint_multiple_values{group='c'}) > 10";
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(
+            "sum(endpoint_cpm) >= 1 || " + selected, "{group=a},1", "{group=b},50"));
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(
+            "sum(endpoint_cpm) >= 1 && " + selected, "{group=a},1", "{group=b},50"));
+    }
+
+    @Test
+    public void testBoolOpWithALabeledMetricWithoutData() throws IllegalExpressionException {
+        // avg() of no data has no value, unlike sum()
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(
+            "avg(endpoint_labeled) > 100 || avg(endpoint_multiple_values) > 10", null, "{group=b},50"));
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(
+            "avg(endpoint_multiple_values) > 10 || avg(endpoint_labeled) > 100", null, "{group=b},50"));
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(
+            "avg(endpoint_labeled) > 100 && avg(endpoint_multiple_values) > 10", null, "{group=b},50"));
+        // the metric without data doesn't hide endpoint_cpm from the labels of the other metric
+        String nested = "(avg(endpoint_labeled) > 100 || avg(endpoint_cpm) >= 1) && avg(endpoint_multiple_values) > 10";
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(nested, null, "{group=b},50"));
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(nested, null, "{group=b},5"));
+        // sum() of no data is 0, for a labeled metric too
+        String none = "sum(endpoint_labeled) < 1 && sum(endpoint_multiple_values) > 10";
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(none, null, "{group=b},50"));
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(none, null, "{group=b},5"));
+        // it is still a labeled result for the operations on labels
+        for (String metric : List.of("endpoint_labeled", "endpoint_multiple_values{group='c'}")) {
+            Assertions.assertEquals(1, checkTwoLabeledMetrics(
+                "sum(aggregate_labels((" + metric + " > 100 || endpoint_cpm >= 1), sum)) >= 1", null, "{group=b},50"));
+        }
+    }
+
+    @Test
+    public void testBoolOpOfASingleValueWithASeries() throws IllegalExpressionException {
+        // the result is the series of endpoint_cpm, it applies to every label
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(
+            "sum((avg(endpoint_labeled) > 0 && endpoint_cpm > 0) * endpoint_labeled) > 0", "{group=a},5", null));
+    }
+
+    @Test
+    public void testCompareWithLabelsOfOneMetricOnly() throws IllegalExpressionException {
+        // the label a has nothing to compare with, its own value 1 is not a match
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(
+            "avg(endpoint_labeled) > avg(endpoint_multiple_values)", "{group=a},1|{group=b},1", "{group=b},5"));
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(
+            "avg(endpoint_labeled) > avg(endpoint_multiple_values)", "{group=a},1|{group=b},9", "{group=b},5"));
+        // a metric without data has no label to compare with, whether another label of it has data or not
+        String less = "sum(endpoint_labeled) < sum(endpoint_multiple_values)";
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(less, null, "{group=b},50"));
+        Assertions.assertEquals(0, checkTwoLabeledMetrics(less, "{group=a},1", "{group=b},50"));
+        Assertions.assertEquals(1, checkTwoLabeledMetrics(less, "{group=b},1", "{group=b},50"));
+    }
+
+    /**
+     * Check a rule on the latest minute. endpoint_cpm is 1, a null is a metric without data.
+     */
+    private int checkTwoLabeledMetrics(String expression, String labeled, String multipleValues) throws IllegalExpressionException {
+        ValueColumnMetadata.INSTANCE.putIfAbsent(
+            "endpoint_labeled", "testColumn", Column.ValueDataType.LABELED_VALUE, 0, Scope.Endpoint.getScopeId());
+        AlarmRule alarmRule = new AlarmRule(null);
+        alarmRule.setAlarmRuleName("two_labeled_metrics_rule");
+        alarmRule.setExpression(expression);
+        alarmRule.setPeriod(5);
+        alarmRule.setMessage("");
+        alarmRule.setTags(new HashMap<>());
+        RunningRule runningRule = new RunningRule(alarmRule, null);
+        long timeBucket = TimeBucket.getMinuteTimeBucket(DateTime.now().getMillis());
+        runningRule.in(getMetaInAlarm(123, "endpoint_cpm"), getMetrics(timeBucket, 1));
+        if (labeled != null) {
+            runningRule.in(getMetaInAlarm(123, "endpoint_labeled"), getLabeledValueMetrics(timeBucket, labeled));
+        }
+        if (multipleValues != null) {
+            runningRule.in(
+                getMetaInAlarm(123, "endpoint_multiple_values"), getLabeledValueMetrics(timeBucket, multipleValues));
+        }
+        return getAlarmFiringMessageList(runningRule.check()).size();
+    }
+
     private MetaInAlarm getMetaInAlarm(int id) {
         return getMetaInAlarm(id, "endpoint_percent");
     }
