@@ -31,6 +31,7 @@ import zipkin2.Span;
 import zipkin2.storage.QueryRequest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class ZipkinOTLPConverterTest {
     private static final String TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
@@ -130,5 +131,24 @@ class ZipkinOTLPConverterTest {
         assertEquals(2, spanSet.getMatched());
         assertEquals(2, spanSet.getSpans().size());
         assertEquals("frontend", response.getTraces().get(0).getRootServiceName());
+    }
+
+    @Test
+    void shouldIncludeTheStartOfAChildWithoutDurationInTheTraceTimeRange() {
+        final Span root = span("0000000000000001", null, "coordinator", "dispatch", 1_000_000L, 2_000L);
+        final Span worker = span("0000000000000002", root.id(), "worker", "run", 1_001_000L, 500L);
+        final Span deferred = Span.newBuilder().traceId(TRACE_ID).id("0000000000000003").parentId(root.id())
+                                  .name("deferred").timestamp(1_010_000L).build();
+
+        final SearchResponse.Trace trace = ZipkinOTLPConverter.convertToSearchResponse(
+            List.of(List.of(root, worker, deferred)), Set.of(), null, 0).getTraces().get(0);
+
+        assertEquals("1000000000", trace.getStartTimeUnixNano());
+        assertEquals(10, trace.getDurationMs());
+        final SearchResponse.Span child = trace.getSpanSets().get(0).getSpans().stream()
+                                               .filter(s -> deferred.id().equals(s.getSpanID()))
+                                               .findFirst().orElseThrow();
+        assertEquals("1010000000", child.getStartTimeUnixNano());
+        assertNull(child.getDurationNanos());
     }
 }

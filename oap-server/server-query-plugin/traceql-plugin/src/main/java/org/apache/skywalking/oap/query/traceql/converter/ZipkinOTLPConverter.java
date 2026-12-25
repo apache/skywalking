@@ -421,7 +421,7 @@ public class ZipkinOTLPConverter {
                                        .orElse(0L);
 
         long maxEndTime = zipkinTrace.stream()
-                                     .filter(s -> s.timestampAsLong() != 0 && s.durationAsLong() != 0)
+                                     .filter(s -> s.timestampAsLong() != 0)
                                      .mapToLong(s -> s.timestampAsLong() + s.durationAsLong())
                                      .max()
                                      .orElse(minStartTime);
