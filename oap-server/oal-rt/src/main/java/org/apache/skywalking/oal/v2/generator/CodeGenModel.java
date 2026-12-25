@@ -20,6 +20,7 @@ package org.apache.skywalking.oal.v2.generator;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import lombok.Builder;
 import lombok.Getter;
 import org.apache.skywalking.oal.v2.model.MetricDefinition;
@@ -226,7 +227,7 @@ public class CodeGenModel {
          * @return getter method name
          */
         public String getFieldGetter() {
-            return "get" + fieldName.substring(0, 1).toUpperCase() + fieldName.substring(1);
+            return "get" + fieldName.substring(0, 1).toUpperCase(Locale.ROOT) + fieldName.substring(1);
         }
 
         /**
@@ -236,7 +237,7 @@ public class CodeGenModel {
          * @return setter method name
          */
         public String getFieldSetter() {
-            return "set" + fieldName.substring(0, 1).toUpperCase() + fieldName.substring(1);
+            return "set" + fieldName.substring(0, 1).toUpperCase(Locale.ROOT) + fieldName.substring(1);
         }
     }
 
@@ -263,7 +264,7 @@ public class CodeGenModel {
          * @return getter method name
          */
         public String getFieldGetter() {
-            return "get" + fieldName.substring(0, 1).toUpperCase() + fieldName.substring(1);
+            return "get" + fieldName.substring(0, 1).toUpperCase(Locale.ROOT) + fieldName.substring(1);
         }
 
         /**
@@ -273,7 +274,7 @@ public class CodeGenModel {
          * @return setter method name
          */
         public String getFieldSetter() {
-            return "set" + fieldName.substring(0, 1).toUpperCase() + fieldName.substring(1);
+            return "set" + fieldName.substring(0, 1).toUpperCase(Locale.ROOT) + fieldName.substring(1);
         }
 
         /**
@@ -367,8 +368,8 @@ public class CodeGenModel {
         public PersistenceFieldV2(String fieldName, String fieldType) {
             this.fieldName = fieldName;
             this.fieldType = fieldType;
-            this.getter = "get" + fieldName.substring(0, 1).toUpperCase() + fieldName.substring(1);
-            this.setter = "set" + fieldName.substring(0, 1).toUpperCase() + fieldName.substring(1);
+            this.getter = "get" + fieldName.substring(0, 1).toUpperCase(Locale.ROOT) + fieldName.substring(1);
+            this.setter = "set" + fieldName.substring(0, 1).toUpperCase(Locale.ROOT) + fieldName.substring(1);
         }
     }
 
