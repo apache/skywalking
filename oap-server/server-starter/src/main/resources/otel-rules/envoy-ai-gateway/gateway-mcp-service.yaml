@@ -21,7 +21,7 @@
 #   mcp_initialization_duration  — Histogram (Cumulative), unit: seconds, labels: mcp_backend
 #   mcp_capabilities_negotiated  — Counter (Cumulative), labels: mcp_backend, capability_type, capability_side
 #
-# All durations are in seconds from the AI Gateway; multiply by 1000 for ms display.
+# Averages convert seconds to milliseconds. histogram() already converts the bucket bounds; keep the counts unchanged.
 
 filter: "{ tags -> tags.job_name == 'envoy-ai-gateway' }"
 expSuffix: service(['service_name'], Layer.ENVOY_AI_GATEWAY)
@@ -40,7 +40,7 @@ metricsRules:
 
   # MCP request latency percentile (ms)
   - name: request_latency_percentile
-    exp: mcp_request_duration.sum(['le', 'service_name']).increase('PT1M').histogram().histogram_percentile([50,75,90,95,99]) * 1000
+    exp: mcp_request_duration.sum(['le', 'service_name']).increase('PT1M').histogram().histogram_percentile([50,75,90,95,99])
 
   # MCP method invocation CPM — labeled by mcp_method_name
   - name: method_cpm
@@ -56,7 +56,7 @@ metricsRules:
 
   # MCP initialization latency percentile (ms)
   - name: initialization_latency_percentile
-    exp: mcp_initialization_duration.sum(['le', 'service_name']).increase('PT1M').histogram().histogram_percentile([50,75,90,95,99]) * 1000
+    exp: mcp_initialization_duration.sum(['le', 'service_name']).increase('PT1M').histogram().histogram_percentile([50,75,90,95,99])
 
   # MCP capabilities negotiated CPM — labeled by capability_type
   - name: capabilities_cpm
