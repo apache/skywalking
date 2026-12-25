@@ -21,8 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
 import java.util.Map;
+import org.apache.skywalking.oap.server.ai.evaluation.level.EvaluationLevelResolver;
 import org.apache.skywalking.oap.server.ai.evaluation.value.ValueType;
 import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
 
 class AIEvaluationConfigLoaderTest {
     @Test
@@ -68,5 +70,17 @@ class AIEvaluationConfigLoaderTest {
         assertEquals(1, config.getTasks().size());
         assertEquals("quality", config.getTasks().get(0).getName());
         assertEquals(ValueType.SCORE, config.getTasks().get(0).getValueType());
+    }
+
+    @Test
+    void resolvesCustomBooleanLevelsFromUnquotedYamlKeys() {
+        final Map<String, ?> settings = new Yaml().load(
+            "level:\n  boolean:\n    true: supported\n    false: unsupported\n");
+        final AIEvaluationConfig config = new AIEvaluationConfig();
+        new AIEvaluationConfigLoader().load(config, settings);
+
+        final EvaluationLevelResolver resolver = new EvaluationLevelResolver(config.getLevel());
+        assertEquals("supported", resolver.resolve(ValueType.BOOLEAN, "true"));
+        assertEquals("unsupported", resolver.resolve(ValueType.BOOLEAN, "false"));
     }
 }
