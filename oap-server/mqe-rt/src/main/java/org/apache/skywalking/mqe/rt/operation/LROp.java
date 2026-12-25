@@ -48,21 +48,100 @@ public interface LROp {
                                           int opType, LROp calculate) throws IllegalExpressionException {
         if (left.getType() == ExpressionResultType.SINGLE_VALUE && right.getType() == ExpressionResultType.SINGLE_VALUE) {
             return single2SingleBinaryOp(left, right, opType, calculate);
-        } else if ((left.getType() == ExpressionResultType.TIME_SERIES_VALUES ||
-            left.getType() == ExpressionResultType.SORTED_LIST ||
-            left.getType() == ExpressionResultType.RECORD_LIST)
-            && right.getType() == ExpressionResultType.SINGLE_VALUE) {
+        } else if (isSeriesOrList(left) && right.getType() == ExpressionResultType.SINGLE_VALUE) {
+            if (hasLabels(right)) {
+                return many2LabeledSingleBinaryOp(left, right, opType, calculate);
+            }
             return many2OneBinaryOp(left, right, opType, calculate);
-        } else if (left.getType() == ExpressionResultType.SINGLE_VALUE &&
-            (right.getType() == ExpressionResultType.TIME_SERIES_VALUES ||
-                right.getType() == ExpressionResultType.SORTED_LIST ||
-                right.getType() == ExpressionResultType.RECORD_LIST)) {
+        } else if (left.getType() == ExpressionResultType.SINGLE_VALUE && isSeriesOrList(right)) {
+            if (hasLabels(left)) {
+                return many2LabeledSingleBinaryOp(right, left, opType, swapSides(calculate));
+            }
             return one2ManyBinaryOp(left, right, opType, calculate);
         } else if (left.getType() == ExpressionResultType.TIME_SERIES_VALUES && right.getType() == ExpressionResultType.TIME_SERIES_VALUES) {
             return seriesBinaryOp(left, right, opType, calculate);
         }
 
         throw new IllegalExpressionException("Unsupported operation.");
+    }
+
+    private static boolean isSeriesOrList(ExpressionResult result) {
+        return result.getType() == ExpressionResultType.TIME_SERIES_VALUES
+            || result.getType() == ExpressionResultType.SORTED_LIST
+            || result.getType() == ExpressionResultType.RECORD_LIST;
+    }
+
+    /**
+     * A labeled metric without data is a labeled result which only has one entry without labels.
+     * There is no label to join by.
+     */
+    static boolean hasLabels(ExpressionResult result) {
+        return result.isLabeledResult()
+            && !(result.getResults().size() == 1 && result.getResults().get(0).getMetric().getLabels().isEmpty());
+    }
+
+    private static LROp swapSides(LROp calculate) {
+        return new LROp() {
+            @Override
+            public double apply(final double left, final double right, final int opType) throws IllegalExpressionException {
+                return calculate.apply(right, left, opType);
+            }
+
+            @Override
+            public boolean acceptsOneSide(final int opType) {
+                return calculate.acceptsOneSide(opType);
+            }
+        };
+    }
+
+    //series or list with labeled single value, the entries of the series or list are kept, also those of the same labels
+    private static ExpressionResult many2LabeledSingleBinaryOp(ExpressionResult manyResult,
+                                                               ExpressionResult singleResult,
+                                                               int opType, LROp calculate) throws IllegalExpressionException {
+        if (manyResult.isLabeledResult() && manyResult.getResults().isEmpty()) {
+            return manyResult;
+        }
+        manyResult.setLabeledResult(hasLabels(manyResult));
+        ExpressionResult result = seriesBinaryOp(
+            manyResult, repeatSingleValues(singleResult, manyResult), opType, calculate);
+        //The query protocol requires one entry in a list result
+        if (result.getType() != ExpressionResultType.TIME_SERIES_VALUES && result.getResults().size() != 1) {
+            throw new IllegalExpressionException(
+                "List with Single Labeled, the result must have one label, but has " + result.getResults().size() + ".");
+        }
+        return result;
+    }
+
+    /**
+     * Repeat the single value of each label for every value of the series or list, to join them label by label.
+     */
+    private static ExpressionResult repeatSingleValues(ExpressionResult single,
+                                                       ExpressionResult seriesOrList) throws IllegalExpressionException {
+        if (seriesOrList.getResults().isEmpty()) {
+            throw new IllegalExpressionException("Single Labeled with Series or List, the series or list is empty.");
+        }
+        ExpressionResult repeated = new ExpressionResult();
+        repeated.setType(seriesOrList.getType());
+        repeated.setLabeledResult(true);
+        for (MQEValues singleValues : single.getResults()) {
+            if (singleValues.getValues().size() != 1) {
+                throw new IllegalExpressionException("Single Labeled with Series or List, single result is empty or has more than one value.");
+            }
+            MQEValue singleValue = singleValues.getValues().get(0);
+            MQEValues mqeValues = new MQEValues();
+            mqeValues.setMetric(singleValues.getMetric());
+            for (MQEValue value : seriesOrList.getResults().get(0).getValues()) {
+                MQEValue mqeValue = new MQEValue();
+                mqeValue.setId(value.getId());
+                mqeValue.setOwner(value.getOwner());
+                mqeValue.setTraceID(value.getTraceID());
+                mqeValue.setDoubleValue(singleValue.getDoubleValue());
+                mqeValue.setEmptyValue(singleValue.isEmptyValue());
+                mqeValues.getValues().add(mqeValue);
+            }
+            repeated.getResults().add(mqeValues);
+        }
+        return repeated;
     }
 
     //series with series
@@ -129,7 +208,13 @@ public interface LROp {
     private static void calculateValue(MQEValue target, MQEValue left, MQEValue right,
                                        int opType, LROp calculate) throws IllegalExpressionException {
         if (!left.isEmptyValue() && !right.isEmptyValue()) {
-            target.setDoubleValue(calculate.apply(left.getDoubleValue(), right.getDoubleValue(), opType));
+            double value = calculate.apply(left.getDoubleValue(), right.getDoubleValue(), opType);
+            //The result of a division by zero is not a number to compare or aggregate with
+            if (Double.isFinite(value)) {
+                target.setDoubleValue(value);
+            } else {
+                target.setEmptyValue(true);
+            }
         } else if (calculate.acceptsOneSide(opType) && left.isEmptyValue() != right.isEmptyValue()) {
             target.setDoubleValue(left.isEmptyValue() ? right.getDoubleValue() : left.getDoubleValue());
             target.setEmptyValue(false);
@@ -208,7 +293,7 @@ public interface LROp {
         return singleLeft;
     }
 
-    //series or list or labeled single value with scalar
+    //series or list or labeled single value with no labeled single value
     private static ExpressionResult many2OneBinaryOp(ExpressionResult manyResult,
                                                      ExpressionResult singleResult,
                                                      int opType, LROp calculate) throws IllegalExpressionException {
@@ -228,7 +313,7 @@ public interface LROp {
         return manyResult;
     }
 
-    //scalar with series or list or labeled single value
+    //no labeled single value with series or list or labeled single value
     private static ExpressionResult one2ManyBinaryOp(ExpressionResult singleResult,
                                                      ExpressionResult manyResult,
                                                      int opType, LROp calculate) throws IllegalExpressionException {
