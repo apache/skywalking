@@ -180,6 +180,7 @@
   - An alarm rule can use `increase` or `rate` together with another metric, such as `sum(increase(a, 2) > b) >= 1`. It was refused.
   - An alarm rule reads all metrics of `view_as_seq` and `is_present`. In `view_as_seq(sum(a{p='99'}), sum(b)) > 1`, `b` never had data.
 * Refuse MQE expressions with text after their end, such as `sum(a) > 1 and sum(b) > 1` of which only `sum(a) > 1` was evaluated. Refuse `top_n` of a labeled metric and a list, such as the result of `top_n`, with a single value of more than one label, too, and, in alarm rules, `top_n` and an expression whose root is not a condition, such as `sum(a > 1 && b > 1)`. **Upgrade note:** OAP does not start with such an alarm rule, as with any other invalid rule, so check your custom rules.
+* Virtual GenAI: count Zipkin model calls with an empty `error` tag as failures in the provider and model success rates.
 
 #### UI
 
