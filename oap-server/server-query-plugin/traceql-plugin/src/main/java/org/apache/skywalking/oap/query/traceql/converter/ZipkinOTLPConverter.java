@@ -133,19 +133,15 @@ public class ZipkinOTLPConverter {
                 Status.StatusCode statusCode = Status.StatusCode.STATUS_CODE_UNSET;
                 String statusMessage = "";
                 if (zipkinSpan.tags() != null) {
-                    // Check for error tag first (converts to ERROR status)
-                    String errorTag = zipkinSpan.tags().get("error");
-                    if ("true".equalsIgnoreCase(errorTag)) {
-                        statusCode = Status.StatusCode.STATUS_CODE_ERROR;
-                    }
-
-                    // Check for OTLP status code (takes precedence if present)
                     String otelStatusCode = zipkinSpan.tags().get("otel.status_code");
-                    if (otelStatusCode != null) {
+                    if (zipkinSpan.tags().containsKey(ERROR)) {
+                        // Zipkin's error convention, as in the search: an "error" tag, whatever its value.
+                        statusCode = Status.StatusCode.STATUS_CODE_ERROR;
+                    } else if (otelStatusCode != null) {
                         try {
                             statusCode = Status.StatusCode.valueOf(otelStatusCode);
                         } catch (IllegalArgumentException e) {
-                            // Keep the status code from error tag if parsing fails
+                            // Not the name of an OTLP status code, the status stays unset
                         }
                     }
 

@@ -714,8 +714,8 @@ the receiver keeps a `span.kind=internal` tag on it, which is searchable as an o
 ### Status Mapping
 Zipkin tags are used to derive the OTLP span status in the following priority order:
 
-1. If the `otel.status_code` tag is present, it is parsed directly as the OTLP `StatusCode` (e.g. `STATUS_CODE_OK`, `STATUS_CODE_ERROR`).
-2. Otherwise, if the `error` tag equals `true` (case-insensitive), the status is set to `STATUS_CODE_ERROR`.
+1. If the `error` tag is present, the status is set to `STATUS_CODE_ERROR`, whatever the value of the tag is, including an empty one. This is Zipkin's error convention, and the `status` a search lists for a span follows it as well.
+2. Otherwise, if the `otel.status_code` tag is present, it is parsed directly as the OTLP `StatusCode` (e.g. `STATUS_CODE_OK`, `STATUS_CODE_ERROR`).
 3. If neither tag is present, the status defaults to `STATUS_CODE_UNSET`.
 
 The `otel.status_description` tag, if present, is used as the status message.

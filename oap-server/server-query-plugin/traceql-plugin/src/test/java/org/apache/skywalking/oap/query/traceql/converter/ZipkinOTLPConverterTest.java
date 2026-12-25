@@ -17,6 +17,7 @@
 
 package org.apache.skywalking.oap.query.traceql.converter;
 
+import io.opentelemetry.proto.trace.v1.Status;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -24,8 +25,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.apache.commons.codec.DecoderException;
 import org.apache.skywalking.oap.query.traceql.entity.SearchResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import zipkin2.Endpoint;
 import zipkin2.Span;
 import zipkin2.storage.QueryRequest;
@@ -150,5 +154,53 @@ class ZipkinOTLPConverterTest {
                                                .findFirst().orElseThrow();
         assertEquals("1010000000", child.getStartTimeUnixNano());
         assertNull(child.getDurationNanos());
+    }
+
+    @ParameterizedTest
+    @CsvSource(emptyValue = "", value = {
+        "error, true, error, STATUS_CODE_ERROR",
+        "error, timeout, error, STATUS_CODE_ERROR",
+        "error, '', error, STATUS_CODE_ERROR",
+        "otel.status_code, STATUS_CODE_OK, unset, STATUS_CODE_OK",
+        "http.method, GET, unset, STATUS_CODE_UNSET"
+    })
+    void shouldOpenASpanWithTheErrorStatusTheSearchLists(final String tag, final String value, final String listed,
+                                                         final Status.StatusCode opened) throws DecoderException {
+        final List<Span> trace = List.of(
+            span("0000000000000001", null, "checkout", "charge", 1_000L, 4_000L, tag, value));
+
+        assertEquals(listed, listedStatus(trace));
+        assertEquals(opened, openedStatus(trace));
+    }
+
+    @Test
+    void shouldOpenASpanOfAnOpenTelemetryExporterAsAnError() throws DecoderException {
+        // The exporter writes the name without the STATUS_CODE_ prefix and the description as the error tag.
+        final List<Span> trace = List.of(span("0000000000000001", null, "checkout", "charge", 1_000L, 4_000L,
+                                              "otel.status_code", "ERROR", "error", ""));
+
+        assertEquals("error", listedStatus(trace));
+        assertEquals(Status.StatusCode.STATUS_CODE_ERROR, openedStatus(trace));
+    }
+
+    @Test
+    void shouldReadTheErrorTagBeforeTheOTLPStatusCode() throws DecoderException {
+        final List<Span> trace = List.of(span("0000000000000001", null, "checkout", "charge", 1_000L, 4_000L,
+                                              "otel.status_code", "STATUS_CODE_OK", "error", "timeout"));
+
+        assertEquals("error", listedStatus(trace));
+        assertEquals(Status.StatusCode.STATUS_CODE_ERROR, openedStatus(trace));
+    }
+
+    private static String listedStatus(final List<Span> trace) {
+        return ZipkinOTLPConverter.convertToSearchResponse(List.of(trace), Set.of(), null, 0)
+                                  .getTraces().get(0).getSpanSets().get(0).getSpans().get(0).getAttributes().stream()
+                                  .filter(a -> "status".equals(a.getKey()))
+                                  .findFirst().orElseThrow().getValue().getStringValue();
+    }
+
+    private static Status.StatusCode openedStatus(final List<Span> trace) throws DecoderException {
+        return ZipkinOTLPConverter.convertToProtobuf(trace).getTrace().getResourceSpans(0).getScopeSpans(0)
+                                  .getSpans(0).getStatus().getCode();
     }
 }
