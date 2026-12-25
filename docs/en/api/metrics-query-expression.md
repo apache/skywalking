@@ -84,6 +84,8 @@ The following table lists if the different result types of the input expressions
 The expression could be on the left or right side of the operator. 
 **Note**: If the expressions result on both sides of the operator are `with labels`, they should have the same labels for calculation.
 If the labels match, will reserve left expression result labels and the calculated value. Otherwise, will return empty value.
+This is the same for a `SINGLE_VALUE` with labels: `service_percentile - avg(service_percentile)` takes the average of `p=50` from the values of `p=50`, and the average of `p=99` from the values of `p=99`.
+If only one side is `with labels`, each of its labels is calculated with the other side, and the result has these labels.
 
 | Expression              | Expression                | Yes/No | ExpressionResultType     |
 |-------------------------|---------------------------|--------|--------------------------|
@@ -93,6 +95,11 @@ If the labels match, will reserve left expression result labels and the calculat
 | TIME_SERIES_VALUES      | TIME_SERIES_VALUES        | Yes    | TIME_SERIES_VALUES       |
 | TIME_SERIES_VALUES      | SORTED_LIST/RECORD_LIST   | no     |                          |
 | SORTED_LIST/RECORD_LIST | SORTED_LIST/RECORD_LIST   | no     |                          |
+
+If one side has no data, the result has no value (`null`) there. This applies to a time bucket, to a label that only one side has, and to a single value such as the `avg` of a metric without data.
+A division or modulo by zero has no value (`null`) either.
+
+A `SORTED_LIST/RECORD_LIST` only has one entry, so it can't be calculated with a `SINGLE_VALUE` which has more than one label, such as `top_n(service_resp_time, 10, des) - avg(service_percentile)`. Select one label, such as `avg(service_percentile{p='99'})`.
 
 ## Compare Operation
 Compare Operation takes two expressions and compares their results.
@@ -185,6 +192,17 @@ If we want to query the `service_resp_time` metric value greater than 3000 and `
 service_resp_time > 3000 && service_cpm < 1000
 ```
 
+`&&` is evaluated before `||`, as in Java and C: `A || B && C` is `A || (B && C)`. Use parentheses for another order, such as `(A || B) && C`.
+
+If one side has no data, it is not a match:
+* `&&` needs both sides, so the result has no value (`null`).
+* `||` takes the result of the side which has data. A label that only one side has is kept.
+* If neither side has data, the result has no value.
+* The exception is a time series with labels but no entry, because its metric has no data or the selected label doesn't exist: together with a single value, the result is empty.
+
+For example, `sum(requests) > 100 && sum(errors) > 10` is evaluated for each label. If `requests` has the labels `group=a` and `group=b`, and `errors` only has `group=b`, then `group=a` is not a match, however many requests it has.
+With `||` instead, `group=a` is a match if it has more than 100 requests.
+
 ## Aggregation Operation
 Aggregation Operation takes an expression and performs aggregate calculations on its results.
 
@@ -224,7 +242,7 @@ Expression:
 |----------|---------------------------------------------------------------------------|--------------------------------------------------------------------|-------------------------------|
 | abs      | returns the absolute value of the result                                  |                                                                    | follow the input expression |
 | ceil     | returns the smallest integer value that is greater or equal to the result |                                                                    | follow the input expression |
-| floor    | returns the largest integer value that is greater or equal to the result  |                                                                    | follow the input expression |
+| floor    | returns the largest integer value that is less than or equal to the result |                                                                    | follow the input expression |
 | round    | returns result round to specific decimal places                           | `places`: a positive integer specific decimal places of the result | follow the input expression |
 
 For example:
@@ -289,21 +307,21 @@ According to the type of the metric, the `ExpressionResultType` of the expressio
 
 ### Multiple TopNs Merging
 As the difference between agent and ebpf, some metrics would be separated, e.g. service cpm and k8s service cpm.
-If you want to merge the topN results of these metrics, you can use the `ton_n_of` operation to merge the results. 
+If you want to merge the topN results of these metrics, you can use the `top_n_of` operation to merge the results. 
 
 expression:
 ```text
-ton_n_of(<top_n>, <top_n>, ...,<top_number>, <order>)
+top_n_of(<top_n>, <top_n>, ...,<top_number>, <order>)
 ```
 
-- `<top_n>` is the [topN](#topn-query) expression. The result type of those tonN expression should be same, can be `SORTED_LIST` or `RECORD_LIST`, `but can not be mixed`.
+- `<top_n>` is the [topN](#topn-query) expression. The result type of those topN expressions should be the same, can be `SORTED_LIST` or `RECORD_LIST`, `but can not be mixed`.
 - `<top_number>` is the number of the merged top results, should be a positive integer. 
 - `<order>` is the order of the merged top results. The value of `<order>` can be `asc` or `des`.
 
 for example:
 If we want to get the top 10 services with the highest `service_cpm` and `k8s_service_cpm`, we can use the following expression:
 ```text
-ton_n_of(top_n(service_cpm, 10, des), top_n(k8s_service_cpm, 10, des), 10, des)
+top_n_of(top_n(service_cpm, 10, des), top_n(k8s_service_cpm, 10, des), 10, des)
 ```
 
 ## Relabel Operation
@@ -312,7 +330,7 @@ Since v10.0.0, SkyWalking supports relabel multiple labels.
 
 Expression:
 ```text
-relabel(Expression, <target_label_name>='<origin_label_value_1>,...', <new_label_name>='<new_label_value_1>,...')
+relabels(Expression, <target_label_name>='<origin_label_value_1>,...', <new_label_name>='<new_label_value_1>,...')
 ```
 
 The order of the new label values should be the same as the order of the label values in the input expression result.
@@ -321,7 +339,7 @@ For example:
 If we want to query the `service_percentile` metric with the label values `50,75,90,95,99`, and rename the label name to `percentile` and the label values to `P50,P75,P90,P95,P99`, we can use the following expression:
 
 ```text
-relabel(service_percentile{p='50,75,90,95,99'}, p='50,75,90,95,99', percentile='P50,P75,P90,P95,P99')
+relabels(service_percentile{p='50,75,90,95,99'}, p='50,75,90,95,99', percentile='P50,P75,P90,P95,P99')
 ```
 
 ### Result Type
@@ -442,14 +460,16 @@ TIME_SERIES_VALUES.
 ### SortValues Operation
 SortValues Operation takes an expression used to sort and pick the top N label value groups, which according to
 the values of a given ExpressionResult and based on the specified order, limit and aggregation type.
-If the input expression is not a labeled result, it will retrurn the original expression result.
+If the input expression is not a labeled result, it will return the original expression result.
+A label value group without data is always the last one, whatever the order is.
+If the input expression is a `SINGLE_VALUE`, its values are sorted as they are, whatever the aggregation type is.
 Expression:
 ```text
 sort_values(Expression, <limit>, <order>, <aggregation_type>)
 ```
 - `limit` is the number of the sort results, should be a positive integer.
 - `order` is the order of the sort results. The value of `order` can be `asc` or `des`.
--  `aggregation_type` is the type of the aggregation operation. The type can be `avg`, `sum`, `max`, `min`.
+-  `aggregation_type` is the type of the aggregation operation. The type can be `avg`, `sum`, `max`, `min`, `count`, `latest`.
 
 For example, the following metrics in time series T1 and T2:
 ```text
@@ -465,7 +485,7 @@ http_requests_total{service="auth"}  10
 ```
 We can use SortValuesOp to pick the top 2 services with the most avg requests in descending order:
 ```text
-sort_values(http_requests_total, 2, desc, avg)
+sort_values(http_requests_total, 2, des, avg)
 ```
 The result will be:
 ```text

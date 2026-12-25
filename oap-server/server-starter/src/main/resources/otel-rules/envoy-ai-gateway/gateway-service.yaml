@@ -21,7 +21,7 @@
 #   gen_ai_server_time_to_first_token  — Histogram (Delta), unit: seconds, streaming only
 #   gen_ai_server_time_per_output_token — Histogram (Delta), unit: seconds, streaming only
 #
-# All durations are in seconds from the AI Gateway; multiply by 1000 for ms display.
+# Averages convert seconds to milliseconds. histogram() already converts the bucket bounds; keep the counts unchanged.
 
 filter: "{ tags -> tags.job_name == 'envoy-ai-gateway' }"
 expSuffix: service(['service_name'], Layer.ENVOY_AI_GATEWAY)
@@ -40,7 +40,7 @@ metricsRules:
 
   # Request latency percentile (ms)
   - name: request_latency_percentile
-    exp: gen_ai_server_request_duration.sum(['le', 'service_name']).increase('PT1M').histogram().histogram_percentile([50,75,90,95,99]) * 1000
+    exp: gen_ai_server_request_duration.sum(['le', 'service_name']).increase('PT1M').histogram().histogram_percentile([50,75,90,95,99])
 
   # Input token rate (tokens/min)
   - name: input_token_rate
@@ -56,7 +56,7 @@ metricsRules:
 
   # TTFT percentile (ms)
   - name: ttft_percentile
-    exp: gen_ai_server_time_to_first_token.sum(['le', 'service_name']).increase('PT1M').histogram().histogram_percentile([50,75,90,95,99]) * 1000
+    exp: gen_ai_server_time_to_first_token.sum(['le', 'service_name']).increase('PT1M').histogram().histogram_percentile([50,75,90,95,99])
 
   # TPOT average (ms) — time per output token, streaming only
   - name: tpot_avg
@@ -64,7 +64,7 @@ metricsRules:
 
   # TPOT percentile (ms)
   - name: tpot_percentile
-    exp: gen_ai_server_time_per_output_token.sum(['le', 'service_name']).increase('PT1M').histogram().histogram_percentile([50,75,90,95,99]) * 1000
+    exp: gen_ai_server_time_per_output_token.sum(['le', 'service_name']).increase('PT1M').histogram().histogram_percentile([50,75,90,95,99])
 
   # ===================== Per-provider breakdown =====================
 

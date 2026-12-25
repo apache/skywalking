@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.server.core.alarm.provider;
 
 import java.lang.reflect.Field;
 import java.util.Map;
+import java.util.Set;
 import org.apache.skywalking.mqe.rt.exception.IllegalExpressionException;
 import org.apache.skywalking.oap.server.core.query.enumeration.Scope;
 import org.apache.skywalking.oap.server.core.source.DefaultScopeDefine;
@@ -115,5 +116,76 @@ public class AlarmRuleTest {
         //trend expression
         rule.setExpression("sum((increase(service_percent,5) + increase(service_percent,2)) > 0) >= 1");
         Assertions.assertEquals(5, rule.getMaxTrendRange());
+    }
+
+    @Test
+    public void testTextAfterExpression() {
+        for (String expression : new String[] {
+            "sum(service_percent < 85) >= 3 and sum(service_percent < 50) >= 3",
+            "sum(service_percent < 85) >= 3 sum(service_percent < 50) >= 3",
+            "sum(service_percent < 85) >= 3)"}) {
+            Assertions.assertTrue(Assertions.assertThrows(IllegalExpressionException.class, () -> {
+                new AlarmRule(null).setExpression(expression);
+            }).getMessage().startsWith("Expression: " + expression + " error: "));
+        }
+    }
+
+    @Test
+    public void testTopNIsNotSupported() {
+        for (String expression : new String[] {
+            "avg(top_n(service_percent, 10, des)) > 1",
+            "avg(top_n(meter_status_code, 10, des)) > 1",
+            "avg(top_n_of(top_n(service_percent, 10, des), top_n(service_percent, 10, des), 10, des)) > 1",
+            "is_present(top_n(service_percent, 10, des), service_percent) == 1",
+            "view_as_seq(avg(service_percent), avg(top_n(service_percent, 10, des))) > 1"}) {
+            Assertions.assertEquals(
+                "Expression: " + expression + " error: Unsupported operation: [top_n] in alarm expression.",
+                Assertions.assertThrows(IllegalExpressionException.class, () -> {
+                    new AlarmRule(null).setExpression(expression);
+                }).getMessage()
+            );
+        }
+    }
+
+    @Test
+    public void testRootOperation() throws IllegalExpressionException {
+        // the root is sum(), not the bool operation in it
+        String expression = "sum(service_percent > 1 && service_percent < 9)";
+        Assertions.assertEquals(
+            "Expression: " + expression + " root operation is not a Compare Operation.",
+            Assertions.assertThrows(IllegalExpressionException.class, () -> {
+                new AlarmRule(null).setExpression(expression);
+            }).getMessage()
+        );
+        AlarmRule rule = new AlarmRule(null);
+        rule.setExpression(expression + " >= 1");
+        rule.setExpression("(avg(service_percent) > 1)");
+        rule.setExpression("((avg(service_percent) > 1) && (avg(service_percent) < 9))");
+    }
+
+    @Test
+    public void testLogicalOperationIncludesAllMetrics() throws IllegalExpressionException {
+        AlarmRule rule = new AlarmRule(null);
+        rule.setExpression(
+            "view_as_seq(sum(service_percent), sum(not_exist), sum(increase(meter_status_code, 5))) > 1");
+        Assertions.assertEquals(Set.of("service_percent", "meter_status_code"), rule.getIncludeMetrics());
+        Assertions.assertEquals(5, rule.getMaxTrendRange());
+        // the first operand has an error, which is_present() takes as no data
+        rule.setExpression("is_present(aggregate_labels(service_percent, sum) + rate(meter_status_code, 3)) == 1");
+        Assertions.assertEquals(Set.of("service_percent", "meter_status_code"), rule.getIncludeMetrics());
+        Assertions.assertEquals(3, rule.getMaxTrendRange());
+        Assertions.assertThrows(IllegalExpressionException.class, () -> {
+            rule.setExpression("view_as_seq(sum(service_percent), sum(endpoint_percent)) > 1");
+        });
+    }
+
+    @Test
+    public void testTrendWithMetric() throws IllegalExpressionException {
+        AlarmRule rule = new AlarmRule(null);
+        for (String metric : new String[] {"service_percent", "meter_status_code"}) {
+            rule.setExpression("sum(increase(" + metric + ",2) > " + metric + ") >= 1");
+            rule.setExpression("sum(" + metric + " / rate(" + metric + ",2) > 1 && " + metric + " > 1) >= 1");
+            Assertions.assertEquals(2, rule.getMaxTrendRange());
+        }
     }
 }

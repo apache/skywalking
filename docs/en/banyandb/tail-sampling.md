@@ -194,8 +194,7 @@ rather than leaving tombstones.
   (`error`) and as `key=value` (`error=<message>`), and a match on either keeps the trace.
   Instrumentation that signals failure only through `http.status_code` 5xx or `otel.status_code`
   writes no `error` tag at all, so those traces need an explicit `keepTagRules` entry.
-- **Even that is lost when the error value exceeds 256 characters.** OAP skips *both* forms —
-  the bare key and `key=value` — when either exceeds `Tag.TAG_LENGTH`, so an `error` tag carrying
-  a long exception message reaches `query` in neither form and `keepErrors` cannot see it. The
-  loudest errors are the ones that go missing. Catch those with a `keepTagRules` entry on a
-  short-valued tag, such as an `http.status_code` regex.
+- **A rule on the value of a tag cannot see a long value.** OAP leaves `key=value` out of `query` when it exceeds 256
+  characters, and writes only the bare key. `keepErrors` and an `exists` rule still match such a tag, so an `error` tag
+  carrying a long exception message keeps its trace, while `equals`, `in` and `regex` do not. Releases before 11.2.0 left
+  out the bare key as well, so `keepErrors` misses the spans they stored with a long error.

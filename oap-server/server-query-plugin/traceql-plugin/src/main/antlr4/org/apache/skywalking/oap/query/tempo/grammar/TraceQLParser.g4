@@ -44,6 +44,8 @@ spansetFilter
 fieldExpression
     : attribute operator staticValue                                    # AttributeFilterExpr
     | intrinsicField operator staticValue                               # IntrinsicFilterExpr
+    | TRUE                                                              # TrueExpr
+    | FALSE                                                             # FalseExpr
     | attribute                                                         # AttributeExistsExpr
     | NOT fieldExpression                                               # NotExpr
     | L_PAREN fieldExpression R_PAREN                                  # ParenExpr

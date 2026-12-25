@@ -58,6 +58,7 @@ import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -120,7 +121,7 @@ public class RunningRule {
         MQELexer lexer = new MQELexer(CharStreams.fromString(alarmRule.getExpression()));
         MQEParser parser = new MQEParser(new CommonTokenStream(lexer));
         parser.addErrorListener(new ParseErrorListener());
-        this.exprTree = parser.expression();
+        this.exprTree = parser.root().expression();
         this.additionalPeriod = alarmRule.getMaxTrendRange();
         this.moduleManager = moduleManager;
     }
@@ -435,6 +436,12 @@ public class RunningRule {
             this.lock.lock();
             int isMatch = 0;
             try {
+                // The entity stopped reporting, only the minutes kept for the trend have values. Don't match on the
+                // empty period, as the sum of no values is 0.
+                if (values.subList(additionalPeriod, size).stream().allMatch(Objects::isNull)) {
+                    this.mqeMetricsSnapshot = null;
+                    return false;
+                }
                 TRACE_CONTEXT.set(new DebuggingTraceContext(expression, false, false));
                 AlarmMQEVisitor visitor = new AlarmMQEVisitor(moduleManager, this.entity, this.values, this.endTime, this.additionalPeriod);
                 ExpressionResult parseResult = visitor.visit(exprTree);
@@ -451,7 +458,8 @@ public class RunningRule {
                     MQEValues mqeValues = parseResult.getResults().get(0);
                     if (mqeValues != null &&
                             CollectionUtils.isNotEmpty(mqeValues.getValues()) &&
-                            mqeValues.getValues().get(0) != null) {
+                            mqeValues.getValues().get(0) != null &&
+                            !mqeValues.getValues().get(0).isEmptyValue()) {
                         isMatch = (int) mqeValues.getValues().get(0).getDoubleValue();
                     }
                 } else {
@@ -467,10 +475,12 @@ public class RunningRule {
                     // P50(0)
                     // P75(1)
                     // then the isMatch is 1
+                    // a label without a value, such as a label that only one side of an operation has, is not a match
                     for (MQEValues mqeValues : parseResult.getResults()) {
                         if (mqeValues != null &&
                                 CollectionUtils.isNotEmpty(mqeValues.getValues()) &&
-                                mqeValues.getValues().get(0) != null) {
+                                mqeValues.getValues().get(0) != null &&
+                                !mqeValues.getValues().get(0).isEmptyValue()) {
                             isMatch = (int) mqeValues.getValues().get(0).getDoubleValue();
                             if (isMatch == 1) {
                                 break;

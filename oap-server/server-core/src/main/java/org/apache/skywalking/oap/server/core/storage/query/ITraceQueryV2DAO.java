@@ -23,8 +23,12 @@ import java.util.List;
 import javax.annotation.Nullable;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
 import org.apache.skywalking.oap.server.core.query.input.TraceQueryCondition;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStream;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamUnsupportedException;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingSpan;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingTraceContext;
+import org.apache.skywalking.oap.server.core.query.type.trace.v2.StoredTrace;
 import org.apache.skywalking.oap.server.core.query.type.trace.v2.TracesQueryResult;
 import org.apache.skywalking.oap.server.core.storage.query.proto.SpanWrapper;
 
@@ -54,4 +58,15 @@ public interface ITraceQueryV2DAO extends ITraceQueryDAO {
     List<SpanWrapper> queryByTraceIdV2(String traceId, @Nullable Duration duration) throws IOException;
 
     TracesQueryResult queryTraces(TraceQueryCondition condition) throws IOException;
+
+    /**
+     * {@link #queryTraces(TraceQueryCondition)} as a stream.
+     *
+     * @param condition the same condition as of {@link #queryTraces(TraceQueryCondition)}
+     * @param options   how the stream runs
+     * @return the traces, which the caller has to close
+     * @throws QueryStreamUnsupportedException if the connected storage cannot stream the query
+     * @throws IOException                     if the query cannot be started
+     */
+    QueryStream<StoredTrace> streamTraces(TraceQueryCondition condition, QueryStreamOptions options) throws IOException;
 }

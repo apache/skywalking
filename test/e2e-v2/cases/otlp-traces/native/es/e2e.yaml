@@ -49,3 +49,11 @@ verify:
         - ../traceql-cases.yaml
         - ../tal-cases.yaml
         - ../log-cases.yaml
+    # Only BanyanDB can stream, so the streaming query of the trace list is refused.
+    - query: |
+        now=$(date +%s)
+        utc() { date -u -d @$1 '+%Y-%m-%d %H%M%S'; }
+        body='{"condition":{"queryDuration":{"start":"'$(utc $((now-1800)))'","end":"'$(utc $now)'","step":"SECOND"},"limit":10}}'
+        answer=$(curl -s -w ' %{http_code}' -X POST -H 'Content-Type: application/json' -d "$body" http://${oap_host}:${oap_12800}/query/stream/otlp-traces)
+        echo "$answer" | grep -q '"status":501,.* 501$' && echo otlp-trace-stream-ok || echo "$answer"
+      expected: ../expected/otlp-trace-stream-ok.yml

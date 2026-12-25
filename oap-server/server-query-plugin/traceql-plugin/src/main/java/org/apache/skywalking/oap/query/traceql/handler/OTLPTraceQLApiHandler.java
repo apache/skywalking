@@ -24,8 +24,6 @@ import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.common.ResponseHeaders;
 import io.grafana.tempo.tempopb.TraceByIDResponse;
-import io.opentelemetry.proto.trace.v1.Span;
-import io.opentelemetry.proto.trace.v1.Status;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,6 +37,7 @@ import java.util.stream.Collectors;
 import org.apache.skywalking.oap.query.traceql.TraceQLConfig;
 import org.apache.skywalking.oap.query.traceql.converter.OTLPSpanMatcher;
 import org.apache.skywalking.oap.query.traceql.converter.OTLPTraceAssembler;
+import org.apache.skywalking.oap.query.traceql.converter.OTLPTraceQLCondition;
 import org.apache.skywalking.oap.query.traceql.entity.SearchResponse;
 import org.apache.skywalking.oap.query.traceql.entity.TagValuesResponse;
 import org.apache.skywalking.oap.query.traceql.exception.IllegalExpressionException;
@@ -49,7 +48,6 @@ import org.apache.skywalking.oap.server.core.Const;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.config.ConfigService;
 import org.apache.skywalking.oap.server.core.config.NamingControl;
-import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.TagType;
 import org.apache.skywalking.oap.server.core.otlp.OTLPSpanRecord;
 import org.apache.skywalking.oap.server.core.query.OTLPTraceQueryService;
@@ -68,12 +66,6 @@ import static org.apache.skywalking.oap.query.traceql.rt.TraceQLQueryVisitor.par
  * sent, regrouped into one message per resource and scope.
  */
 public class OTLPTraceQLApiHandler extends TraceQLApiHandler {
-    /**
-     * TraceQL spellings of the OTLP span kinds, in enum-number order.
-     */
-    private static final List<String> KINDS = Arrays.asList(
-        "unspecified", "internal", "server", "client", "producer", "consumer");
-    private static final String UNSET = "unset";
     private static final List<String> INTRINSIC_TAG_NAMES = Arrays.asList(
         NAME, STATUS, KIND, DURATION,
         SPAN_INTRINSIC_PREFIX + NAME, SPAN_INTRINSIC_PREFIX + STATUS, SPAN_INTRINSIC_PREFIX + KIND, SPAN_INTRINSIC_PREFIX + DURATION);
@@ -82,7 +74,6 @@ public class OTLPTraceQLApiHandler extends TraceQLApiHandler {
     // always publishes; every autocomplete key carries its scope prefix.
     private static final String SPAN_OTEL_SCOPE_NAME = SPAN_PREFIX + OTEL_SCOPE_NAME;
     private static final String RESOURCE_SERVICE_INSTANCE_ID = SCOPE_RESOURCE + Const.POINT + SERVICE_INSTANCE_ID;
-    private static final String PEER_SERVICE = "peer.service";
     /**
      * The tags whose values the service catalog answers.
      */
@@ -157,10 +148,10 @@ public class OTLPTraceQLApiHandler extends TraceQLApiHandler {
                 if (parseResult.hasError()) {
                     return badRequestResponse(parseResult.getErrorInfo());
                 }
-                applyTraceQL(parseResult.getParams(), condition);
+                OTLPTraceQLCondition.apply(parseResult.getParams(), condition);
             } else {
                 if (tags.isPresent() && !tags.get().isEmpty()) {
-                    applyTraceQL(parseTagsParameter(tags.get()), condition);
+                    OTLPTraceQLCondition.apply(parseTagsParameter(tags.get()), condition);
                 }
             }
             if (condition.getMinDurationNanos() == null && minDuration.isPresent()) {
@@ -179,88 +170,6 @@ public class OTLPTraceQLApiHandler extends TraceQLApiHandler {
         } catch (IllegalExpressionException | IllegalArgumentException e) {
             return badRequestResponse(e.getMessage());
         }
-    }
-
-    /**
-     * TraceQL onto the index columns, with no attribute renaming: the named fields go to their columns, every
-     * other {@code span.x}, {@code resource.x} or unscoped {@code x} becomes an equality condition on the
-     * {@code key=value} index, as on the Zipkin datasource.
-     */
-    private void applyTraceQL(final TraceQLQueryParams params, final OTLPTraceQueryCondition condition) {
-        if (StringUtil.isNotBlank(params.getServiceName()) && !ALL.equals(params.getServiceName())) {
-            condition.setServiceName(params.getServiceName());
-        }
-        if (StringUtil.isNotBlank(params.getRemoteServiceName()) && !ALL.equals(params.getRemoteServiceName())) {
-            condition.setPeerService(params.getRemoteServiceName());
-        }
-        if (StringUtil.isNotBlank(params.getServiceInstance()) && !ALL.equals(params.getServiceInstance())) {
-            condition.setServiceInstance(params.getServiceInstance());
-        }
-        if (StringUtil.isNotBlank(params.getSpanName()) && !ALL.equals(params.getSpanName())) {
-            condition.setSpanName(params.getSpanName());
-        }
-        if (params.getMinDuration() != null) {
-            condition.setMinDurationNanos(params.getMinDuration() * 1000L);
-        }
-        if (params.getMaxDuration() != null) {
-            condition.setMaxDurationNanos(params.getMaxDuration() * 1000L);
-        }
-        if (StringUtil.isNotBlank(params.getStatus())) {
-            condition.setStatusCode(statusCode(params.getStatus()));
-        }
-        if (StringUtil.isNotBlank(params.getKind())) {
-            condition.setKind(kind(params.getKind()));
-        }
-        if (StringUtil.isNotBlank(params.getHttpStatusCode())) {
-            condition.getTags().add(new Tag(HTTP_STATUS_CODE, params.getHttpStatusCode()));
-        }
-        for (final Map.Entry<String, String> tag : params.getTags().entrySet()) {
-            // the column-backed keys are matched without their scope, every other key keeps it for the tag index
-            switch (unscoped(tag.getKey())) {
-                case OTEL_SCOPE_NAME:
-                    condition.setScopeName(tag.getValue());
-                    break;
-                case SERVICE_INSTANCE_ID:
-                    condition.setServiceInstance(tag.getValue());
-                    break;
-                case PEER_SERVICE:
-                    condition.setPeerService(tag.getValue());
-                    break;
-                default:
-                    condition.getTags().add(new Tag(tag.getKey(), tag.getValue()));
-            }
-        }
-    }
-
-    private static String unscoped(final String key) {
-        if (key.startsWith(SPAN_PREFIX)) {
-            return key.substring(SPAN_PREFIX.length());
-        }
-        if (key.startsWith(SCOPE_RESOURCE + ".")) {
-            return key.substring(SCOPE_RESOURCE.length() + 1);
-        }
-        return key;
-    }
-
-    private static int statusCode(final String status) {
-        switch (status.toLowerCase(Locale.ROOT)) {
-            case ERROR:
-                return Status.StatusCode.STATUS_CODE_ERROR.getNumber();
-            case OK:
-                return Status.StatusCode.STATUS_CODE_OK.getNumber();
-            case UNSET:
-                return Status.StatusCode.STATUS_CODE_UNSET.getNumber();
-            default:
-                throw new IllegalArgumentException("Unsupported status: " + status + ", expected error, ok or unset.");
-        }
-    }
-
-    private static int kind(final String kind) {
-        final int number = KINDS.indexOf(kind.toLowerCase(Locale.ROOT));
-        if (number < 0) {
-            throw new IllegalArgumentException("Unsupported kind: " + kind + ", expected one of " + KINDS + ".");
-        }
-        return Span.SpanKind.forNumber(number).getNumber();
     }
 
     @Override
@@ -330,7 +239,7 @@ public class OTLPTraceQLApiHandler extends TraceQLApiHandler {
         final OTLPTraceQueryCondition condition = new OTLPTraceQueryCondition();
         condition.setQueryDuration(duration);
         condition.setLimit(TAG_FILTER_SAMPLE_TRACES);
-        applyTraceQL(params, condition);
+        OTLPTraceQLCondition.apply(params, condition);
         return new Sample(queryService.queryTraces(condition), new OTLPSpanMatcher(condition, namingControl, compactTagKeys));
     }
 
@@ -405,9 +314,9 @@ public class OTLPTraceQLApiHandler extends TraceQLApiHandler {
                 return successResponse(stringValues(tagAutoCompleteQueryService.queryTagAutocompleteValues(
                     TagType.OTLP, RESOURCE_SERVICE_INSTANCE_ID, duration), limit));
             case STATUS:
-                return successResponse(stringValues(Arrays.asList(ERROR, OK, UNSET), limit));
+                return successResponse(stringValues(OTLPTraceQLCondition.STATUSES, limit));
             case KIND:
-                return successResponse(stringValues(KINDS, limit));
+                return successResponse(stringValues(OTLPTraceQLCondition.KINDS, limit));
             case DURATION:
                 // A range intrinsic has no value list, Tempo answers an empty one too.
                 return successResponse(new TagValuesResponse());

@@ -17,7 +17,7 @@ If not mentioned, it will not be supported by default.
 
 ### [TraceQL Queries](https://grafana.com/docs/tempo/latest/traceql/)
 The expression supported by TraceQL is composed of the following parts (expression with [✅] is implemented in SkyWalking):
-- [x] **Spanset Filter**: Basic span attribute filtering within braces `{}`
+- [x] **Spanset Filter**: Basic span attribute filtering within braces `{}`, including the boolean literal `true` (`{true}`, `{true && ...}`)
 - [x] **Attribute Filtering**: Filter by span attributes (scoped and unscoped)
   - [x] `.service.name` - Service name (unscoped)
   - [x] `resource.service.name` - Service name (scoped)
@@ -690,10 +690,11 @@ When using the Zipkin backend, the following conversions are applied.
 
 TraceQL filters map onto the Zipkin query: `resource.service.name` and `resource.remote.service` onto the local and
 remote service, `name` onto the span name, `duration` onto the span duration, `status = error` onto the `error` tag,
-and `span.<key>` (including `span.http.status_code`) onto tag equality. Zipkin spans have no filterable kind and no
-`ok` status, so the `intrinsic` scope of `/api/v2/search/tags` lists `name`, `status` and `duration`, and `status`
-has the single value `error`. A `q` narrower than a service name makes the tag endpoints sample the newest 50 matching
-traces and answer from their matching spans.
+and `span.<key>` (including `span.http.status_code`) onto tag equality. A `key=value` longer than 256 characters is
+stored but not indexed, so tag equality does not find it, while `status = error` finds an `error` tag of any length.
+Zipkin spans have no filterable kind and no `ok` status, so the `intrinsic` scope of `/api/v2/search/tags` lists `name`,
+`status` and `duration`, and `status` has the single value `error`. A `q` narrower than a service name makes the tag
+endpoints sample the newest 50 matching traces and answer from their matching spans.
 
 ### Span Kind Mapping
 Zipkin span kinds are mapped to OTLP span kinds:
@@ -714,8 +715,8 @@ the receiver keeps a `span.kind=internal` tag on it, which is searchable as an o
 ### Status Mapping
 Zipkin tags are used to derive the OTLP span status in the following priority order:
 
-1. If the `otel.status_code` tag is present, it is parsed directly as the OTLP `StatusCode` (e.g. `STATUS_CODE_OK`, `STATUS_CODE_ERROR`).
-2. Otherwise, if the `error` tag equals `true` (case-insensitive), the status is set to `STATUS_CODE_ERROR`.
+1. If the `error` tag is present, the status is set to `STATUS_CODE_ERROR`, whatever the value of the tag is, including an empty one. This is Zipkin's error convention, and the `status` a search lists for a span follows it as well.
+2. Otherwise, if the `otel.status_code` tag is present, it is parsed directly as the OTLP `StatusCode` (e.g. `STATUS_CODE_OK`, `STATUS_CODE_ERROR`).
 3. If neither tag is present, the status defaults to `STATUS_CODE_UNSET`.
 
 The `otel.status_description` tag, if present, is used as the status message.
@@ -824,6 +825,9 @@ messages and the instrumentation scope are exactly what the SDK exported.
 
 The datasource is available on every storage. `coldStage=true` on `/api/search` and `/api/v2/traces/{traceId}`
 reads the BanyanDB cold stage instead of the hot and warm stages and needs `start` and `end`.
+
+The search returns its result as one document. On BanyanDB since 0.13, the [streaming query API](streaming-query.md#otlp-traces)
+returns the same traces one by one, while the storage finds them.
 
 ### TraceQL Field Mapping
 | TraceQL field                     | Stored column / index                                                                        |

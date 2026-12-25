@@ -98,7 +98,7 @@ The judge must return one JSON object keyed by task name. OAP skips a task if ei
 }
 ```
 
-Optional level rules can be configured under `level.score` and `level.boolean`. The level is persisted with each record. Invalid task results are skipped; a response with no valid task results is rejected.
+Optional level rules can be configured under `level.score` and `level.boolean`. Under `level.boolean`, the `true` and `false` keys can be written with or without quotes. The level is persisted with each record. Invalid task results are skipped; a response with no valid task results is rejected.
 
 ## Query results
 

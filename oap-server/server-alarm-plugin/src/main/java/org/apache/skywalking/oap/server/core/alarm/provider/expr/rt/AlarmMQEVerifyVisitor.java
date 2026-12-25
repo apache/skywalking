@@ -18,11 +18,15 @@
 
 package org.apache.skywalking.oap.server.core.alarm.provider.expr.rt;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.antlr.v4.runtime.tree.ParseTree;
+import org.antlr.v4.runtime.tree.Trees;
 import org.apache.skywalking.mqe.rt.MQEVisitorBase;
 import org.apache.skywalking.mqe.rt.grammar.MQEParser;
 import org.apache.skywalking.oap.server.core.query.mqe.ExpressionResult;
@@ -43,8 +47,25 @@ public class AlarmMQEVerifyVisitor extends MQEVisitorBase {
     private final Set<String> includeMetrics = new HashSet<>();
     private int maxTrendRange = 0;
 
-    public AlarmMQEVerifyVisitor(final ModuleManager moduleManager) {
+    public AlarmMQEVerifyVisitor(final ModuleManager moduleManager, final ParseTree expression) {
         super(moduleManager, Step.MINUTE);
+        collectMetrics(expression);
+    }
+
+    /**
+     * Collect the metrics and the max trend range of the whole expression from the syntax tree. The visit of the mock
+     * values can leave some out, as a logical operation stops at the first value and other operations at an error.
+     */
+    private void collectMetrics(ParseTree expression) {
+        Trees.findAllRuleNodes(expression, MQEParser.RULE_metricName).forEach(metricName -> {
+            if (ValueColumnMetadata.INSTANCE.readValueColumnDefinition(metricName.getText()).isPresent()) {
+                includeMetrics.add(metricName.getText());
+            }
+        });
+        Trees.findAllRuleNodes(expression, MQEParser.RULE_trend).forEach(trend -> {
+            MQEParser.TrendOPContext trendOP = (MQEParser.TrendOPContext) trend.getParent();
+            maxTrendRange = Math.max(maxTrendRange, Integer.parseInt(trendOP.INTEGER().getText()));
+        });
     }
 
     @Override
@@ -59,19 +80,10 @@ public class AlarmMQEVerifyVisitor extends MQEVisitorBase {
             return result;
         }
 
-        this.includeMetrics.add(metricName);
-
-        if (ctx.parent instanceof MQEParser.TopNOPContext) {
-            result.setType(ExpressionResultType.UNKNOWN);
-            result.setError("Unsupported operation: [top_n] in alarm expression.");
-            return result;
-        }
         Column.ValueDataType dataType = valueColumn.get().getDataType();
 
         MQEValues mockMqeValues = new MQEValues();
-        MQEValue mqeValue = new MQEValue();
-        mqeValue.setEmptyValue(true);
-        mockMqeValues.getValues().add(mqeValue);
+        mockMqeValues.setValues(mockEmptyValues());
         result.getResults().add(mockMqeValues);
         result.setType(ExpressionResultType.TIME_SERIES_VALUES);
         if (dataType == Column.ValueDataType.COMMON_VALUE) {
@@ -95,13 +107,17 @@ public class AlarmMQEVerifyVisitor extends MQEVisitorBase {
             result.setError("The trend range must be greater than 0.");
             return result;
         }
-        setMaxTrendRange(trendRange);
-        return super.visitTrendOP(ctx);
+        ExpressionResult result = super.visitTrendOP(ctx);
+        // The trend takes away the only mock value, add it back to have as many values as the other metrics
+        result.getResults().forEach(mqeValues -> mqeValues.setValues(mockEmptyValues()));
+        return result;
     }
 
-    private void setMaxTrendRange(int trendRange) {
-        if (trendRange > maxTrendRange) {
-            maxTrendRange = trendRange;
-        }
+    private List<MQEValue> mockEmptyValues() {
+        MQEValue mqeValue = new MQEValue();
+        mqeValue.setEmptyValue(true);
+        List<MQEValue> mqeValues = new ArrayList<>();
+        mqeValues.add(mqeValue);
+        return mqeValues;
     }
 }

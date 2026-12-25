@@ -27,8 +27,10 @@ import java.util.Set;
 import javax.annotation.Nullable;
 import org.apache.skywalking.banyandb.model.v1.BanyandbModel;
 import org.apache.skywalking.banyandb.trace.v1.BanyandbTrace;
+import org.apache.skywalking.library.banyandb.v1.client.BanyanDBAPIVersion;
 import org.apache.skywalking.library.banyandb.v1.client.DataPoint;
 import org.apache.skywalking.library.banyandb.v1.client.MeasureQueryResponse;
+import org.apache.skywalking.library.banyandb.v1.client.TimestampRange;
 import org.apache.skywalking.library.banyandb.v1.client.TraceQueryResponse;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
@@ -38,7 +40,13 @@ import org.apache.skywalking.oap.server.core.otlp.OTLPServiceTraffic;
 import org.apache.skywalking.oap.server.core.otlp.OTLPSpanRecord;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
 import org.apache.skywalking.oap.server.core.query.input.OTLPTraceQueryCondition;
+import org.apache.skywalking.oap.server.core.query.stream.LimitedQueryStream;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStream;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamOptions;
+import org.apache.skywalking.oap.server.core.query.stream.QueryStreamUnsupportedException;
 import org.apache.skywalking.oap.server.core.query.type.QueryOrder;
+import org.apache.skywalking.oap.server.core.query.type.trace.v2.RetrievedTimeRange;
+import org.apache.skywalking.oap.server.core.query.type.trace.v2.StoredTrace;
 import org.apache.skywalking.oap.server.core.storage.query.IOTLPTraceQueryDAO;
 import org.apache.skywalking.oap.server.core.storage.query.proto.Source;
 import org.apache.skywalking.oap.server.core.storage.query.proto.SpanWrapper;
@@ -150,7 +158,46 @@ public class BanyanDBOTLPTraceQueryDAO extends AbstractBanyanDBDAO implements IO
     @Override
     public List<List<SpanWrapper>> queryTraces(final OTLPTraceQueryCondition condition) throws IOException {
         final Duration duration = condition.getQueryDuration();
-        final boolean isColdStage = duration != null && duration.isColdStage();
+        // The search reads only the projected tags, so it asks for no span payload, data_binary. A server older
+        // than API version 0.12 still returns it with every span; the compact read then saves only its decoding.
+        final TraceQueryResponse resp = queryTraceDebuggable(
+            duration != null && duration.isColdStage(), OTLPSpanRecord.INDEX_NAME, getTimestampRange(duration),
+            buildConditions(condition, condition.getLimit()), COMPACT_TAGS, true);
+        final List<List<SpanWrapper>> traces = new ArrayList<>(resp.getTraces().size());
+        for (final var trace : resp.getTraces()) {
+            traces.add(unwrapCompact(trace.getSpansList()));
+        }
+        return traces;
+    }
+
+    @Override
+    public QueryStream<StoredTrace> streamTraces(final OTLPTraceQueryCondition condition,
+                                                 final QueryStreamOptions options) throws IOException {
+        if (!getClient().isServerCompatibleWith(BanyanDBAPIVersion.V0_12)) {
+            throw new QueryStreamUnsupportedException(
+                "a stream of OTLP traces needs BanyanDB API version 0.12 or later, use the TraceQL search");
+        }
+        final Duration duration = condition.getQueryDuration();
+        final TimestampRange timestampRange = getTimestampRange(duration);
+        if (timestampRange == null) {
+            throw new IllegalArgumentException("a stream of OTLP traces needs a time range that starts after 1970-01-01");
+        }
+        final long limit = condition.getLimit();
+        return new LimitedQueryStream<>(
+            new BanyanDBTraceStream(
+                getClient(),
+                streamTrace(duration.isColdStage(), OTLPSpanRecord.INDEX_NAME, timestampRange,
+                            buildConditions(condition, limit + 1), COMPACT_TAGS, true, options),
+                new RetrievedTimeRange(timestampRange.getBegin(), timestampRange.getEnd())) {
+                @Override
+                List<SpanWrapper> parseSpans(final BanyandbTrace.Trace trace) throws IOException {
+                    return unwrapCompact(trace.getSpansList());
+                }
+            },
+            limit);
+    }
+
+    private static Conditions buildConditions(final OTLPTraceQueryCondition condition, final long limit) {
         final Conditions where = Conditions.create();
         if (StringUtil.isNotEmpty(condition.getTraceId())) {
             where.eq(OTLPSpanRecord.TRACE_ID, condition.getTraceId());
@@ -207,17 +254,7 @@ public class BanyanDBOTLPTraceQueryDAO extends AbstractBanyanDBDAO implements IO
         } else {
             where.orderByDesc(OTLPSpanRecord.START_TIME);
         }
-        where.limit(condition.getLimit());
-
-        // The search reads only the projected tags, so it asks for no span payload, data_binary. A server older
-        // than API version 0.12 still returns it with every span; the compact read then saves only its decoding.
-        final TraceQueryResponse resp = queryTraceDebuggable(
-            isColdStage, OTLPSpanRecord.INDEX_NAME, getTimestampRange(duration), where, COMPACT_TAGS, true);
-        final List<List<SpanWrapper>> traces = new ArrayList<>(resp.getTraces().size());
-        for (final var trace : resp.getTraces()) {
-            traces.add(unwrapCompact(trace.getSpansList()));
-        }
-        return traces;
+        return where.limit(limit);
     }
 
     /**

@@ -81,8 +81,9 @@ CALLER='[.nodes[].records[] | select(.context.kind == "span") | .spans[0]
          | select(.run.outputs[]? | .kind == "pairing" and .role == "caller" and .outcome == "sent")]'
 CALLEE='[.nodes[].records[] | select(.context.kind == "span") | .spans[0]
          | select(.run.outputs[]? | .kind == "pairing" and .role == "callee" and .outcome == "sent")]'
-FOUND="[.matchedPeers[] | select(.peer == \"${PEER}\" and .server == \"e2e-tal-backend\"
-        and (.outcomes.registered // 0) > 0)]"
+# A half that arrived just before the capture started can still match, but the capture did not receive it.
+FOUND="[select(.received.caller > 0 and .received.callee > 0) | .matchedPeers[]
+        | select(.peer == \"${PEER}\" and .server == \"e2e-tal-backend\" and (.outcomes.registered // 0) > 0)]"
 # The block session installs after the statement one, so both are polled until each holds what is asserted.
 BLOCK_OUTPUTS='[.nodes[].records[] | select(.context.kind == "span") | .spans[0].run.outputs[]
                 | select(.kind == "metrics" or .kind == "pairing") | .kind] | unique | length'

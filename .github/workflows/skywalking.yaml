@@ -280,7 +280,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           java-version: ${{ matrix.java-version }}
-          distribution: temurin
+          # On macOS, setup-java downloads JDK 11 instead of finding it on the runner. For Temurin that needs
+          # Adoptium's API, so an outage there fails this job. Zulu comes from Azul.
+          distribution: ${{ runner.os == 'macOS' && 'zulu' || 'temurin' }}
       - name: Unit test
         run: ./mvnw clean test -q -B -D"checkstyle.skip" || ./mvnw clean test -q -B -D"checkstyle.skip"
 
@@ -495,6 +497,9 @@ jobs:
             config: test/e2e-v2/cases/runtime-rule/lal/e2e.yaml
           - name: Runtime Rule Cluster (kind)
             config: test/e2e-v2/cases/runtime-rule/cluster/e2e.yaml
+            runs-on: ubuntu-24.04
+          - name: On-demand Pod Logs (kind)
+            config: test/e2e-v2/cases/on-demand-pod-log/e2e.yaml
             runs-on: ubuntu-24.04
           - name: Runtime Rule Meter Hot-Update
             config: test/e2e-v2/cases/runtime-rule/meter/e2e.yaml

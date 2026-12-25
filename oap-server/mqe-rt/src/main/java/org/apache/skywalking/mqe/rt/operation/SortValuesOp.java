@@ -21,14 +21,13 @@ package org.apache.skywalking.mqe.rt.operation;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 import org.apache.skywalking.mqe.rt.exception.IllegalExpressionException;
 import org.apache.skywalking.mqe.rt.grammar.MQEParser;
 import org.apache.skywalking.oap.server.core.query.mqe.ExpressionResult;
 import org.apache.skywalking.oap.server.core.query.mqe.ExpressionResultType;
+import org.apache.skywalking.oap.server.core.query.mqe.MQEValue;
 import org.apache.skywalking.oap.server.core.query.mqe.MQEValues;
-import org.apache.skywalking.oap.server.core.query.mqe.Metadata;
 
 /**
  * When a result has multiple label value groups, it is often required to sort the values of these groups.
@@ -66,50 +65,43 @@ public class SortValuesOp {
                                                   int order,
                                                   int aggregationType) throws IllegalExpressionException {
         // no label result, no need to sort
-        if (!expResult.isLabeledResult()) {
+        // a list only has one entry, there are no labels to sort
+        if (!expResult.isLabeledResult()
+            || expResult.getType() == ExpressionResultType.SORTED_LIST
+            || expResult.getType() == ExpressionResultType.RECORD_LIST) {
             return expResult;
         }
-        // store the original results in a map to avoid losing data during aggregation
-        Map<Metadata, MQEValues> resultMap = expResult.getResults()
-                                                      .stream()
-                                                      .collect(Collectors.toMap(
-                                                          MQEValues::getMetric, v -> {
-                                                              MQEValues newValues = new MQEValues();
-                                                              newValues.setMetric(v.getMetric());
-                                                              newValues.setValues(v.getValues());
-                                                              return newValues;
-                                                          }
-                                                      ));
-        // do aggregation first
-        ExpressionResult aggResult = AggregationOp.doAggregationOp(expResult, aggregationType);
-
-        List<MQEValues> sorted =
-            aggResult.getResults().stream()
-                     .sorted(getComparator(order))
-                     .collect(Collectors.toList());
-        if (limit < sorted.size()) {
-            sorted = sorted.subList(0, limit);
+        List<MQEValues> results = expResult.getResults();
+        // the aggregation replaces the values and the type, keep the original ones
+        List<List<MQEValue>> originalValues = results.stream().map(MQEValues::getValues).collect(Collectors.toList());
+        ExpressionResultType originalType = expResult.getType();
+        // a single value is sorted by itself
+        if (originalType != ExpressionResultType.SINGLE_VALUE) {
+            AggregationOp.doAggregationOp(expResult, aggregationType);
         }
-        List<MQEValues> results = new ArrayList<>();
-        sorted.forEach(v -> {
-                           MQEValues mqeValues = resultMap.get(v.getMetric());
-                           if (mqeValues != null) {
-                               results.add(mqeValues);
-                           }
-                       }
-        );
 
-        expResult.setResults(results);
-        expResult.setType(ExpressionResultType.TIME_SERIES_VALUES);
+        List<Integer> withData = new ArrayList<>();
+        List<Integer> withoutData = new ArrayList<>();
+        double[] sortValues = new double[results.size()];
+        for (int i = 0; i < results.size(); i++) {
+            if (originalValues.get(i).stream().allMatch(MQEValue::isEmptyValue)) {
+                withoutData.add(i);
+            } else {
+                withData.add(i);
+                sortValues[i] = results.get(i).getValues().get(0).getDoubleValue();
+            }
+        }
+        Comparator<Integer> comparator = Comparator.comparingDouble(i -> sortValues[i]);
+        withData.sort(order == MQEParser.ASC ? comparator : comparator.reversed());
+        // a label without data has no value to sort by, so it is the last one in both orders
+        withData.addAll(withoutData);
+
+        expResult.setResults(withData.stream().limit(limit).map(i -> {
+            MQEValues mqeValues = results.get(i);
+            mqeValues.setValues(originalValues.get(i));
+            return mqeValues;
+        }).collect(Collectors.toList()));
+        expResult.setType(originalType);
         return expResult;
-    }
-
-    private static Comparator<MQEValues> getComparator(int order) {
-        Comparator<MQEValues> comparator = Comparator.comparingDouble(
-            mqeValues -> mqeValues.getValues().isEmpty()
-                ? Double.NaN
-                : mqeValues.getValues().get(0).getDoubleValue()
-        );
-        return order == MQEParser.ASC ? comparator : comparator.reversed();
     }
 }

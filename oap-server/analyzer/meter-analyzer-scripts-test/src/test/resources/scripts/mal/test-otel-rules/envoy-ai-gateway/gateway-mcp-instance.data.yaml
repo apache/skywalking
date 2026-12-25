@@ -1,0 +1,73 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+script: oap-server/server-starter/src/main/resources/otel-rules/envoy-ai-gateway/gateway-mcp-instance.yaml
+# Agent Router's ordinary tools/call application failures use failed, while RPC failures use error.
+# The harness primes cumulative counters with half the declared value. The two backends and pods
+# make both aggregate and backend-scoped counts observable.
+input:
+  mcp_method_count:
+    - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs, mcp_method_name: tools/call, status: success}
+      value: 20
+    - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs, mcp_method_name: tools/call, status: failed}
+      value: 8
+    - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs, mcp_method_name: tools/call, status: error}
+      value: 4
+    - labels: {service_name: gateway, service_instance_id: pod-b, mcp_backend: status, mcp_method_name: tools/call, status: success}
+      value: 16
+    - labels: {service_name: gateway, service_instance_id: pod-b, mcp_backend: status, mcp_method_name: tools/call, status: failed}
+      value: 6
+  mcp_request_duration_count: &count
+    - labels: &backend {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs}
+      value: 32
+  mcp_initialization_duration_count: *count
+  mcp_request_duration_sum: &sum
+    - labels: *backend
+      value: 8
+  mcp_initialization_duration_sum: *sum
+  mcp_request_duration: &buckets
+    - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs, le: '0.25'}
+      value: 32
+  mcp_initialization_duration: *buckets
+  mcp_capabilities_negotiated:
+    - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs, capability_type: tools}
+      value: 2
+expected:
+  meter_envoy_ai_gw_mcp_instance_error_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a}
+        value: 2
+  meter_envoy_ai_gw_mcp_instance_failed_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a}
+        value: 4
+      - labels: {service_name: gateway, service_instance_id: pod-b}
+        value: 3
+  meter_envoy_ai_gw_mcp_instance_backend_error_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs}
+        value: 2
+  meter_envoy_ai_gw_mcp_instance_backend_failed_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs}
+        value: 4
+      - labels: {service_name: gateway, service_instance_id: pod-b, mcp_backend: status}
+        value: 3
+  meter_envoy_ai_gw_mcp_instance_method_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, mcp_method_name: tools/call}
+        value: 16
+      - labels: {service_name: gateway, service_instance_id: pod-b, mcp_method_name: tools/call}
+        value: 11
