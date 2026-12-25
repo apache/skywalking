@@ -26,7 +26,9 @@ import org.apache.skywalking.oap.server.core.query.mqe.ExpressionResultType;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class BinaryOpTest {
     private final MockData mockData = new MockData();
@@ -289,5 +291,25 @@ public class BinaryOpTest {
         //label=2, label2=21
         assertEquals("2", add.getResults().get(1).getMetric().getLabels().get(0).getValue());
         assertEquals(302, add.getResults().get(1).getValues().get(0).getDoubleValue());
+    }
+
+    @Test
+    public void noValueWhenOneSideHasNone() throws Exception {
+        //seriesNoLabeled - seriesLabeled, no value of label=1 at 100 and of the left at 300
+        ExpressionResult sub = BinaryOp.doBinaryOp(
+            mockData.newSeriesNoLabeledResult(100, 0), mockData.newSeriesLabeledResult(0, 5, 30, 6), MQEParser.SUB);
+        //label=1
+        assertTrue(sub.getResults().get(0).getValues().get(0).isEmptyValue());
+        assertTrue(sub.getResults().get(0).getValues().get(1).isEmptyValue());
+        //label=2, not affected by label=1
+        assertFalse(sub.getResults().get(1).getValues().get(0).isEmptyValue());
+        assertEquals(70, sub.getResults().get(1).getValues().get(0).getDoubleValue());
+        assertTrue(sub.getResults().get(1).getValues().get(1).isEmptyValue());
+
+        //a single value which has no data, such as avg() of a metric without data
+        sub = BinaryOp.doBinaryOp(mockData.newSeriesNoLabeledResult(), mockData.newSingleResult(0), MQEParser.SUB);
+        assertTrue(sub.getResults().get(0).getValues().get(0).isEmptyValue());
+        sub = BinaryOp.doBinaryOp(mockData.newSingleResult(0), mockData.newSingleLabeledResult(1, 2), MQEParser.SUB);
+        assertTrue(sub.getResults().get(0).getValues().get(0).isEmptyValue());
     }
 }
