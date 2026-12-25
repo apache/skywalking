@@ -21,6 +21,9 @@ package org.apache.skywalking.oap.server.admin.uimanagement.handler;
 import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.MediaType;
+import com.linecorp.armeria.common.logging.RequestLogProperty;
+import com.linecorp.armeria.server.RequestTimeoutException;
+import com.linecorp.armeria.server.ServiceRequestContext;
 import com.linecorp.armeria.server.annotation.Blocking;
 import com.linecorp.armeria.server.annotation.Get;
 import com.linecorp.armeria.server.annotation.Param;
@@ -30,6 +33,7 @@ import com.linecorp.armeria.server.annotation.RequestObject;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.admin.uimanagement.response.ErrorResponse;
 import org.apache.skywalking.oap.server.core.CoreModule;
@@ -112,6 +116,9 @@ public class UIManagementRestHandler {
      */
     @Post("/ui-management/templates")
     public HttpResponse addTemplate(@RequestObject final DashboardSetting setting) {
+        if (isRequestCancelled()) {
+            return HttpResponse.ofFailure(RequestTimeoutException.get());
+        }
         if (setting == null || setting.getId() == null || setting.getId().isEmpty()) {
             return errorResponse(HttpStatus.BAD_REQUEST, "missing_id",
                                  "Request body must include 'id'.");
@@ -135,6 +142,9 @@ public class UIManagementRestHandler {
      */
     @Put("/ui-management/templates")
     public HttpResponse changeTemplate(@RequestObject final DashboardSetting setting) {
+        if (isRequestCancelled()) {
+            return HttpResponse.ofFailure(RequestTimeoutException.get());
+        }
         if (setting == null || setting.getId() == null || setting.getId().isEmpty()) {
             return errorResponse(HttpStatus.BAD_REQUEST, "missing_id",
                                  "Request body must include 'id'.");
@@ -158,6 +168,9 @@ public class UIManagementRestHandler {
      */
     @Post("/ui-management/templates/{id}/disable")
     public HttpResponse disableTemplate(@Param("id") final String id) {
+        if (isRequestCancelled()) {
+            return HttpResponse.ofFailure(RequestTimeoutException.get());
+        }
         if (id == null || id.isEmpty()) {
             return errorResponse(HttpStatus.BAD_REQUEST, "missing_id", "Path parameter 'id' is required.");
         }
@@ -184,5 +197,31 @@ public class UIManagementRestHandler {
     private HttpResponse errorResponse(final HttpStatus status, final String code, final String message) {
         return HttpResponse.ofJson(status, MediaType.JSON_UTF_8,
                                    ErrorResponse.builder().error(code).message(message).build());
+    }
+
+    /**
+     * A write waits for a blocking thread; if its request has timed out or been cancelled while waiting, the client
+     * already got the timeout response and the queued write must not run.
+     */
+    private static boolean isRequestCancelled() {
+        final ServiceRequestContext ctx = ServiceRequestContext.currentOrNull();
+        if (ctx == null) {
+            return false;
+        }
+        // Armeria's timer can fire a little after deadlinePassed turns true; time out now so the client gets
+        // the timeout response rather than this write running after the deadline.
+        if (deadlinePassed(ctx)) {
+            ctx.timeoutNow();
+        }
+        return ctx.isCancelled();
+    }
+
+    private static boolean deadlinePassed(final ServiceRequestContext ctx) {
+        final long timeoutMillis = ctx.requestTimeoutMillis();
+        if (timeoutMillis <= 0) {
+            return false;
+        }
+        final long startNanos = ctx.log().ensureAvailable(RequestLogProperty.REQUEST_START_TIME).requestStartTimeNanos();
+        return System.nanoTime() - startNanos >= TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
     }
 }
