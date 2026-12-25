@@ -186,6 +186,7 @@
 * Fix failed Zipkin spans with a long error message missing from a search, `status = error` in TraceQL or `error` in the Zipkin API, and dropped by the `keepErrors` rule of the BanyanDB tail sampling: a tag whose `key=value` is longer than 256 characters was not indexed at all. Now only its `key=value` is left out, and its key is indexed, unless the key itself is longer than 256 characters. Spans stored before the upgrade are not indexed again.
 * Fix inflated observation counts in Agent Router latency percentiles for LLM requests and MCP calls.
 * Honor custom GenAI evaluation levels when the true and false keys in `level.boolean` are unquoted.
+* Add separate Agent Router MCP tool failure CPM metrics for services, instances and their backends without changing protocol error rates.
 
 #### UI
 
