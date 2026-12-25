@@ -125,13 +125,16 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
                     entity.getName(), metricName, queryLabels, windowTimes, parent.baseline_type()
                                                                      .getStart()
                                                                      .getType());
+                removeLabelsBeforePeriod(mqeValuesList);
                 snapshotMetricName = parent.getText();
             } else {
                 Map<String, DataTable> timeValues = labeledValuesMap.get(metricName);
-                if (CollectionUtils.isEmpty(timeValues)) {
+                List<String> periodTimes = windowTimes.subList(maxTrendRange, windowSize);
+                if (CollectionUtils.isEmpty(timeValues) || periodTimes.stream().noneMatch(timeValues::containsKey)) {
                     mqeValuesList = buildEmptyMQEValuesList();
                 } else {
                     mqeValuesList = buildLabledMqeValuesList(timeValues, queryLabels, windowTimes);
+                    removeLabelsBeforePeriod(mqeValuesList);
                 }
             }
             result.setLabeledResult(true);
@@ -140,18 +143,22 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
             result.setError("Unsupported value type: " + dataType);
             return result;
         }
-        if (!(ctx.parent instanceof MQEParser.TrendOPContext)) {
+        boolean isTrend = ctx.parent instanceof MQEParser.TrendOPContext;
+        if (!isTrend && maxTrendRange > 0) {
             //Trim the redundant data
-            result.getResults().forEach(resultValues -> {
+            mqeValuesList.forEach(resultValues -> {
                 List<MQEValue> mqeValues = resultValues.getValues();
-                if (maxTrendRange > 0 && mqeValues.size() > maxTrendRange) {
+                if (mqeValues.size() > maxTrendRange) {
                     resultValues.setValues(mqeValues.subList(maxTrendRange, mqeValues.size()));
                 }
             });
         }
         result.setResults(mqeValuesList);
         result.setType(ExpressionResultType.TIME_SERIES_VALUES);
-        this.mqeMetricsSnapshot.addProperty(snapshotMetricName, GSON.toJson(mqeValuesList));
+        // A metric used both in and outside a trend keeps the values of the trend, they cover the period too.
+        if (isTrend || !this.mqeMetricsSnapshot.has(snapshotMetricName)) {
+            this.mqeMetricsSnapshot.addProperty(snapshotMetricName, GSON.toJson(mqeValuesList));
+        }
         return result;
     }
 
@@ -171,6 +178,14 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
             });
         }
         return result;
+    }
+
+    //Only the labels which have values in the period are evaluated, as in a rule without a trend
+    private void removeLabelsBeforePeriod(List<MQEValues> mqeValuesList) {
+        mqeValuesList.removeIf(labelValues -> labelValues.getValues()
+                                                         .subList(maxTrendRange, windowSize)
+                                                         .stream()
+                                                         .allMatch(MQEValue::isEmptyValue));
     }
 
     private ArrayList<String> initWindowTimes() {
