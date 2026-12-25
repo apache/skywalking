@@ -51,14 +51,15 @@ public class BoolOp {
         }
 
         //The following operations need to know whether it is a labeled result, whatever data it has.
-        //The result of a single value with a series has the labels of the series only.
+        //A labeled single value makes a series without labels a labeled one only if it has labels to join by.
         boolean isLabeledResult = left.isLabeledResult() && !isSingleWithSeries(left, right)
             || right.isLabeledResult() && !isSingleWithSeries(right, left);
-        left.setLabeledResult(hasLabels(left));
-        right.setLabeledResult(hasLabels(right));
+        //A labeled metric without data has no label to match, so it is a condition for all labels of the other side.
+        left.setLabeledResult(LROp.hasLabels(left));
+        right.setLabeledResult(LROp.hasLabels(right));
         try {
             ExpressionResult result = LROp.doLROp(left, right, opType, BOOL_OP);
-            result.setLabeledResult(isLabeledResult);
+            result.setLabeledResult(isLabeledResult || result.isLabeledResult());
             return result;
         } catch (IllegalExpressionException e) {
             throw new IllegalExpressionException("Unsupported bool operation: " + e.getMessage());
@@ -90,15 +91,6 @@ public class BoolOp {
             default:
                 throw new IllegalExpressionException("Unsupported bool operation.");
         }
-    }
-
-    /**
-     * A labeled metric without data is a labeled result which only has one entry without labels.
-     * It has no label to match, so it is a condition for all labels of the other side, as a no labeled result.
-     */
-    private static boolean hasLabels(ExpressionResult result) {
-        return result.isLabeledResult()
-            && !(result.getResults().size() == 1 && result.getResults().get(0).getMetric().getLabels().isEmpty());
     }
 
     private static boolean isSingleWithSeries(ExpressionResult single, ExpressionResult series) {

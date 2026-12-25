@@ -86,7 +86,7 @@ public class MQEExecutor {
             parser.addErrorListener(new ParseErrorListener());
             final ParseTree tree;
             try {
-                tree = parser.expression();
+                tree = parser.root().expression();
             } catch (ParseCancellationException e) {
                 final ExpressionResult errorResult = new ExpressionResult();
                 errorResult.setType(ExpressionResultType.UNKNOWN);

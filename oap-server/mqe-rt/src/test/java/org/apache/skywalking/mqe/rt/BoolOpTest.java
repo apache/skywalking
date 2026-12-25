@@ -181,12 +181,12 @@ public class BoolOpTest {
     }
 
     @Test
-    public void singleValueDoesNotGiveItsLabelsToASeries() throws IllegalExpressionException {
+    public void singleValueGivesItsLabelsToASeries() throws IllegalExpressionException {
         for (ExpressionResult result : List.of(
             BoolOp.doBoolOp(labeled(value("1", 1.0)), noLabeled(1.0, 0.0), MQEParser.AND),
             BoolOp.doBoolOp(noLabeled(1.0, 0.0), labeled(value("1", 1.0)), MQEParser.AND))) {
-            Assertions.assertEquals("=[1, 0]", describe(result));
-            Assertions.assertFalse(result.isLabeledResult());
+            Assertions.assertEquals("1=[1, 0]", describe(result));
+            Assertions.assertTrue(result.isLabeledResult());
         }
         Assertions.assertTrue(BoolOp.doBoolOp(
             noLabeled(1.0), labeled(value("1", 1.0, 0.0)), MQEParser.AND).isLabeledResult());
