@@ -170,21 +170,19 @@ public class MQEVisitor extends MQEVisitorBase {
                         queryMetrics(metricName, getTrendQueryDuration(trendRange), result);
                     } else if (ctx.parent instanceof MQEParser.BaselineOPContext) {
                         MQEParser.BaselineOPContext parent = (MQEParser.BaselineOPContext) ctx.parent;
-                        ArrayList<String> times = new ArrayList<>();
-                        for (PointOfTime pointOfTime : duration.assembleDurationPoints()) {
-                            times.add(Long.toString(pointOfTime.getPoint()));
-                        }
+                        List<PointOfTime> points = duration.assembleDurationPoints();
                         List<MQEValues> valuesList = super.queryBaseline(
-                            entity.getServiceName(), metricName, times,
+                            entity.getServiceName(), metricName, toTimeBuckets(points),
                             parent.baseline_type().getStart().getType()
                         );
+                        setTimestampAsId(valuesList, points);
                         result.setResults(valuesList);
                         result.setType(ExpressionResultType.TIME_SERIES_VALUES);
                     } else {
                         queryMetrics(metricName, this.duration, result);
                     }
                 } else if (Column.ValueDataType.LABELED_VALUE == dataType) {
-                    if (ctx.parent instanceof MQEParser.TopNOPContext) {
+                    if (ctx.parent instanceof MQEParser.TopNContext) {
                         throw new IllegalExpressionException(
                             "Metric: [" + metricName + "] is labeled value, does not support top_n query.");
                     }
@@ -195,15 +193,14 @@ public class MQEVisitor extends MQEVisitorBase {
                         queryLabeledMetrics(metricName, queryLabels, getTrendQueryDuration(trendRange), result);
                     } else if (ctx.parent instanceof MQEParser.BaselineOPContext) {
                         MQEParser.BaselineOPContext parent = (MQEParser.BaselineOPContext) ctx.parent;
-                        ArrayList<String> times = new ArrayList<>();
-                        for (PointOfTime pointOfTime : duration.assembleDurationPoints()) {
-                            times.add(Long.toString(pointOfTime.getPoint()));
-                        }
+                        List<PointOfTime> points = duration.assembleDurationPoints();
                         List<MQEValues> valuesList = super.queryLabeledBaseline(
-                            entity.getServiceName(), metricName, queryLabels, times, parent.baseline_type()
+                            entity.getServiceName(), metricName, queryLabels, toTimeBuckets(points), parent.baseline_type()
                                                                                               .getStart()
                                                                                               .getType());
+                        setTimestampAsId(valuesList, points);
                         result.setResults(valuesList);
+                        result.setLabeledResult(true);
                         result.setType(ExpressionResultType.TIME_SERIES_VALUES);
                     } else {
                         queryLabeledMetrics(metricName, queryLabels, this.duration, result);
@@ -232,6 +229,25 @@ public class MQEVisitor extends MQEVisitorBase {
             return result;
         } finally {
             traceContext.stopSpan(span);
+        }
+    }
+
+    private ArrayList<String> toTimeBuckets(List<PointOfTime> points) {
+        ArrayList<String> timeBuckets = new ArrayList<>(points.size());
+        points.forEach(point -> timeBuckets.add(Long.toString(point.getPoint())));
+        return timeBuckets;
+    }
+
+    /**
+     * The baseline has the time bucket as the id of a value, the query protocol requires the timestamp.
+     */
+    private void setTimestampAsId(List<MQEValues> baseline, List<PointOfTime> points) {
+        for (int i = 0; i < points.size(); i++) {
+            String timestamp = Long.toString(
+                DurationUtils.INSTANCE.parseToDateTime(duration.getStep(), points.get(i).getPoint()).getMillis());
+            for (MQEValues mqeValues : baseline) {
+                mqeValues.getValues().get(i).setId(timestamp);
+            }
         }
     }
 
@@ -403,6 +419,7 @@ public class MQEVisitor extends MQEVisitorBase {
         Duration duration = new Duration();
         duration.setStep(this.duration.getStep());
         duration.setEnd(this.duration.getEnd());
+        duration.setColdStage(this.duration.isColdStage());
         DateTime startDT = new DateTime(this.duration.getStartTimestamp());
 
         switch (duration.getStep()) {

@@ -96,14 +96,19 @@ public abstract class MQEVisitorBase extends MQEParserBaseVisitor<ExpressionResu
     @Override
     public ExpressionResult visitParensOp(MQEParser.ParensOpContext ctx) {
         ExpressionResult result = visit(ctx.expression());
-        if (result.isBoolResult()) {
-            // The other operation will change the bool result of the expression
-            if (!(ctx.parent instanceof MQEParser.BoolOPContext
-                || ctx.parent instanceof MQEParser.ParensOpContext)) {
-                result.setBoolResult(false);
-            }
-        }
+        result.setBoolResult(result.isBoolResult() && keepsBoolResult(ctx));
         return result;
+    }
+
+    /**
+     * Whether the result of a compare or bool expression is still a bool result where the expression is used. It is not
+     * when another operation takes it, such as `sum(a > 1 && b > 1)`.
+     */
+    private boolean keepsBoolResult(MQEParser.ExpressionContext ctx) {
+        return ctx.parent == null
+            || ctx.parent instanceof MQEParser.RootContext
+            || ctx.parent instanceof MQEParser.ParensOpContext
+            || ctx.parent instanceof MQEParser.BoolOPContext;
     }
 
     @Override
@@ -221,10 +226,8 @@ public abstract class MQEVisitorBase extends MQEParserBaseVisitor<ExpressionResu
                     for (MQEParser.LabelNameContext labelNameContext : labelNameListContext.labelName()) {
                         // ignore the label name that does not exist in the result
                         if (expResult.getResults()
-                                     .get(0)
-                                     .getMetric()
-                                     .getLabels()
                                      .stream()
+                                     .flatMap(mqeValues -> mqeValues.getMetric().getLabels().stream())
                                      .anyMatch(label -> label.getKey().equals(labelNameContext.getText()))) {
                             labelNames.add(labelNameContext.getText());
                         }
@@ -316,6 +319,9 @@ public abstract class MQEVisitorBase extends MQEParserBaseVisitor<ExpressionResu
         DebuggingSpan span = traceContext.createSpan("MQE Relabels OP: " + ctx.getText());
         try {
             ExpressionResult result = visit(ctx.expression());
+            if (StringUtil.isNotEmpty(result.getError())) {
+                return result;
+            }
             if (!result.isLabeledResult()) {
                 // Reserve the original result type
                 result.setError("The result of expression [" + ctx.expression().getText() + "] is not a labeled result.");
@@ -385,12 +391,7 @@ public abstract class MQEVisitorBase extends MQEParserBaseVisitor<ExpressionResu
             int opType = ctx.compare().getStart().getType();
             try {
                 ExpressionResult result = CompareOp.doCompareOP(left, right, opType);
-                // The following operation won't change the bool result of the expression
-                if (ctx.parent == null ||
-                    ctx.parent instanceof MQEParser.ParensOpContext ||
-                    ctx.parent instanceof MQEParser.BoolOPContext) {
-                    result.setBoolResult(true);
-                }
+                result.setBoolResult(keepsBoolResult(ctx));
                 return result;
             } catch (IllegalExpressionException e) {
                 return getErrorResult(e.getMessage());
@@ -438,7 +439,8 @@ public abstract class MQEVisitorBase extends MQEParserBaseVisitor<ExpressionResu
             int order = ctx.order().getStart().getType();
             int limit = Integer.parseInt(ctx.INTEGER().getText());
             try {
-                return SortValuesOp.doSortValuesOp(result, limit, order, MQEParser.AVG);
+                return SortValuesOp.doSortValuesOp(
+                    result, limit, order, ctx.aggregation().getStart().getType());
             } catch (IllegalExpressionException e) {
                 return getErrorResult(e.getMessage());
             }
@@ -481,14 +483,10 @@ public abstract class MQEVisitorBase extends MQEParserBaseVisitor<ExpressionResu
             if (StringUtil.isNotBlank(right.getError())) {
                 return right;
             }
-            int opType = ctx.bool_operator().getStart().getType();
+            int opType = ctx.op.getType();
             try {
                 ExpressionResult result = BoolOp.doBoolOp(left, right, opType);
-                if (ctx.parent == null ||
-                    ctx.parent instanceof MQEParser.ParensOpContext ||
-                    ctx.parent instanceof MQEParser.BoolOPContext) {
-                    result.setBoolResult(true);
-                }
+                result.setBoolResult(keepsBoolResult(ctx));
                 return result;
             } catch (IllegalExpressionException e) {
                 return getErrorResult(e.getMessage());
