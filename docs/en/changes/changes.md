@@ -168,6 +168,7 @@
 * Accept the boolean literal `true` in TraceQL spanset filters (`{true}`, `{true && ...}`).
 * Fix MQE operations treating missing data as a value, which made alarm rules fire wrongly or not at all. `sum(requests) > 100 && sum(errors) > 10` fired for a label that only `requests` has, and `||` ignored a label that only the right side has and a minute in which one side has no data. Now `&&` needs data on both sides, and `||` takes the side which has data. Arithmetic and compare operations have no result if either side has no data, also between a metric without labels and a labeled one, and with a single value such as the `avg` of a metric without data. An alarm rule no longer matches on a result without a value.
 * Fix an alarm rule with `increase` or `rate` evaluating its other metrics over more minutes than its `period`: the window is enlarged by the trend range for the trend only, but the extra minutes were left in the other metrics too, so `sum(service_resp_time > 1000) >= 3 && sum(increase(service_cpm, 5) > 0) >= 1` with a `period` of 5 counted the response times of 10 minutes and could fire or stay firing on values older than the period. The metrics snapshot of the alarm showed them as well. A rule with `increase` or `rate` also no longer matches for an entity that has reported nothing for a whole `period`. A `period` below 1 is now refused when the rules are read.
+* Count Agent Router MCP tool application failures in service, instance and backend error CPM metrics.
 
 #### UI
 
