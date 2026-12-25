@@ -94,9 +94,10 @@ public class AIEvaluationConfigLoader {
 
         final Object bool = levelConfig.get("boolean");
         if (bool instanceof Map) {
-            final Map<String, ?> booleanConfig = (Map<String, ?>) bool;
-            setString(booleanConfig, "true", level::setBooleanTrue);
-            setString(booleanConfig, "false", level::setBooleanFalse);
+            final Map<?, ?> booleanConfig = (Map<?, ?>) bool;
+            // SnakeYAML uses Boolean keys for plain scalars and String keys for quoted ones.
+            setString(booleanConfig, booleanConfig.containsKey("true") ? "true" : Boolean.TRUE, level::setBooleanTrue);
+            setString(booleanConfig, booleanConfig.containsKey("false") ? "false" : Boolean.FALSE, level::setBooleanFalse);
         }
         return level;
     }
@@ -143,8 +144,8 @@ public class AIEvaluationConfigLoader {
         return task;
     }
 
-    private void setString(final Map<String, ?> config,
-                           final String key,
+    private void setString(final Map<?, ?> config,
+                           final Object key,
                            final Consumer<String> setter) {
         final Object value = config.get(key);
         if (value != null) {
