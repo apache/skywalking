@@ -35,6 +35,7 @@ import org.apache.skywalking.oap.query.traceql.entity.SearchResponse;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -400,9 +401,10 @@ public class ZipkinOTLPConverter {
         zipkin2.Span firstSpan = zipkinTrace.get(0);
         trace.setTraceID(firstSpan.traceId());
 
+        // The server that shares the span ID of the trace's first client has no parent ID either.
         zipkin2.Span rootSpan = zipkinTrace.stream()
                                            .filter(s -> s.parentId() == null)
-                                           .findFirst()
+                                           .min(Comparator.comparing(s -> Boolean.TRUE.equals(s.shared())))
                                            .orElse(firstSpan);
 
         trace.setRootServiceName(rootSpan.localServiceName() != null

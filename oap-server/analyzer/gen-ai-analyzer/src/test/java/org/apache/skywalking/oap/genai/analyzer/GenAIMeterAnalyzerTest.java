@@ -422,6 +422,15 @@ public class GenAIMeterAnalyzerTest {
     }
 
     @Test
+    void zipkinSpanWithoutTagsIsNoModelCall() {
+        final ZipkinSpan span = new ZipkinSpan();
+        span.setTimestamp(1_000_000L);
+        span.setDuration(1_000L);
+
+        assertNull(analyzer.extractMetricsFromZipkinSpan(span));
+    }
+
+    @Test
     void testZipkinSpanReadsTheSameAttributes() {
         final JsonObject tags = new JsonObject();
         tags.addProperty(GenAISemanticAttributes.OPERATION_NAME, "chat");

@@ -18,6 +18,7 @@
 
 package org.apache.skywalking.oap.server.core.zipkin;
 
+import com.google.common.base.Strings;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -188,9 +189,22 @@ public class ZipkinSpanRecord extends Record implements BanyanDBTrace {
     @SQLDatabase.AdditionalEntity(additionalTables = {ADDITIONAL_QUERY_TABLE})
     private List<String> query;
 
+    /**
+     * Several spans of a trace can have one span ID: the client and the server of a call that share it, as B3
+     * propagation allows, or the consumers of one message. As in Zipkin, the reporting side tells them apart. A span
+     * reported twice still has one storage ID.
+     */
     @Override
     public StorageID id() {
-        return new StorageID().append(TRACE_ID, traceId).append(SPAN_ID, spanId);
+        return new StorageID()
+            .append(TRACE_ID, traceId)
+            .append(SPAN_ID, spanId)
+            .append(KIND, Strings.nullToEmpty(kind))
+            .append(LOCAL_ENDPOINT_SERVICE_NAME, Strings.nullToEmpty(localEndpointServiceName))
+            .append(
+                LOCAL_ENDPOINT_IPV4,
+                StringUtil.isEmpty(localEndpointIPV4) ? Strings.nullToEmpty(localEndpointIPV6) : localEndpointIPV4
+            );
     }
 
     @Override
