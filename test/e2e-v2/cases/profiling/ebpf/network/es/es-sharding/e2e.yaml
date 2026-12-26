@@ -46,9 +46,9 @@ setup:
     - name: Install ECK operator CRDs
       command: |
         kubectl create namespace istio-system
-        helm pull oci://ghcr.io/apache/skywalking-helm/skywalking-helm \
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh helm pull oci://ghcr.io/apache/skywalking-helm/skywalking-helm \
           --version "0.0.0-${SW_KUBERNETES_COMMIT_SHA}" --untar
-        helm dep up skywalking-helm
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh helm dep up skywalking-helm
         tar xzf skywalking-helm/charts/eck-operator-3.3.1.tgz -C /tmp eck-operator/charts/eck-operator-crds
         helm -n istio-system install eck-crds /tmp/eck-operator/charts/eck-operator-crds
     - name: Install SkyWalking
