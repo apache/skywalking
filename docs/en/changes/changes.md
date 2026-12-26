@@ -204,6 +204,7 @@
 * Retry reading a watched file after an I/O failure even if its modification time stays the same. Restoring read access to a rotated certificate or credentials file now lets OAP reload it without another edit.
 * Resolve classpath files and directories from file URIs so TAL and LAL can list rules and OpenAPI can discover definitions when the installation path contains spaces or non-ASCII characters.
 * Fix the pprof parser throwing `IndexOutOfBoundsException` on a valid profile whose location or function IDs are not 1-based contiguous, or on malformed profiles with negative or out-of-range IDs, by resolving locations and functions by their declared IDs and falling back to `unknown` placeholders, and switch `FrameTreeBuilder` from recursive to iterative tree conversion.
+* Run the request parsing and content-filter compilation of the trace and Pod log stream handlers on the blocking task executor, so large request bodies or regular expressions do not stall the shared HTTP event loop.
 
 #### UI
 

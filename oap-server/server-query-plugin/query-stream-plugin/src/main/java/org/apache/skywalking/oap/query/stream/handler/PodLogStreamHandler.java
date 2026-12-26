@@ -22,6 +22,7 @@ import com.linecorp.armeria.common.AggregatedHttpRequest;
 import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.server.ServiceRequestContext;
+import com.linecorp.armeria.server.annotation.Blocking;
 import com.linecorp.armeria.server.annotation.Post;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import java.io.IOException;
@@ -44,6 +45,7 @@ import org.apache.skywalking.oap.server.library.util.StringUtil;
  * {@code POST /query/stream/pod-logs}: the log of a container of the Pod that a service instance runs in, as the GraphQL
  * {@code ondemandPodLogs} returns it for the same condition, or followed.
  */
+@Blocking
 @RequiredArgsConstructor
 public class PodLogStreamHandler {
     private final StreamResponder responder;

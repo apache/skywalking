@@ -22,6 +22,7 @@ import com.linecorp.armeria.common.AggregatedHttpRequest;
 import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.server.ServiceRequestContext;
+import com.linecorp.armeria.server.annotation.Blocking;
 import com.linecorp.armeria.server.annotation.Post;
 import javax.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,7 @@ import org.apache.skywalking.oap.server.library.util.StringUtil;
  * {@code POST /query/stream/traces}: the traces the GraphQL {@code queryTraces} returns for the same condition, on the
  * storages that have it.
  */
+@Blocking
 @RequiredArgsConstructor
 public class TraceStreamHandler {
     private final StreamResponder responder;
