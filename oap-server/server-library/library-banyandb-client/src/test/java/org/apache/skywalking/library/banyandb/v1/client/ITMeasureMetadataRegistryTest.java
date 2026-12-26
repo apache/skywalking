@@ -23,7 +23,6 @@ import java.util.List;
 import org.apache.skywalking.banyandb.common.v1.BanyandbCommon;
 import org.apache.skywalking.banyandb.common.v1.BanyandbCommon.Metadata;
 import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.CompressionMethod;
-import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.EncodingMethod;
 import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.Entity;
 import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.FieldSpec;
 import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.FieldType;
@@ -128,18 +127,14 @@ public class ITMeasureMetadataRegistryTest extends BanyanDBClientTestCI {
                                                       .setFieldType(
                                                           FieldType.FIELD_TYPE_INT)
                                                       .setCompressionMethod(
-                                                          CompressionMethod.COMPRESSION_METHOD_ZSTD)
-                                                      .setEncodingMethod(
-                                                          EncodingMethod.ENCODING_METHOD_GORILLA))
+                                                          CompressionMethod.COMPRESSION_METHOD_ZSTD))
                                          .addFields(
                                              FieldSpec.newBuilder()
                                                       .setName("value")
                                                       .setFieldType(
                                                           FieldType.FIELD_TYPE_INT)
                                                       .setCompressionMethod(
-                                                          CompressionMethod.COMPRESSION_METHOD_ZSTD)
-                                                      .setEncodingMethod(
-                                                          EncodingMethod.ENCODING_METHOD_GORILLA));
+                                                          CompressionMethod.COMPRESSION_METHOD_ZSTD));
         return builder.build();
     }
 
