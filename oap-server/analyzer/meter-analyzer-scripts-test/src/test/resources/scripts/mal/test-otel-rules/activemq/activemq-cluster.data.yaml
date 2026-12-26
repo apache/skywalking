@@ -93,18 +93,22 @@ input:
       value: 100.0
   org_apache_activemq_Broker_TotalEnqueueCount:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
       value: 100.0
   org_apache_activemq_Broker_TotalDequeueCount:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
       value: 100.0
   org_apache_activemq_Broker_DispatchCount:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
       value: 100.0
   org_apache_activemq_Broker_ExpiredCount:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
       value: 100.0
   org_apache_activemq_Broker_AverageEnqueueTime:
@@ -256,40 +260,44 @@ expected:
           cluster: 'activemq::test-cluster'
           service_instance_id: test-instance
         value: 50.0
-  meter_activemq_cluster_enqueue_rate:
+  meter_activemq_cluster_enqueue_rate_by_instance:
     entities:
       - scope: SERVICE
         service: 'activemq::test-cluster'
         layer: ACTIVEMQ
     samples:
       - labels:
+          service_instance_id: test-instance
           cluster: 'activemq::test-cluster'
         value: 25.0
-  meter_activemq_cluster_dequeue_rate:
+  meter_activemq_cluster_dequeue_rate_by_instance:
     entities:
       - scope: SERVICE
         service: 'activemq::test-cluster'
         layer: ACTIVEMQ
     samples:
       - labels:
+          service_instance_id: test-instance
           cluster: 'activemq::test-cluster'
         value: 25.0
-  meter_activemq_cluster_dispatch_rate:
+  meter_activemq_cluster_dispatch_rate_by_instance:
     entities:
       - scope: SERVICE
         service: 'activemq::test-cluster'
         layer: ACTIVEMQ
     samples:
       - labels:
+          service_instance_id: test-instance
           cluster: 'activemq::test-cluster'
         value: 25.0
-  meter_activemq_cluster_expired_rate:
+  meter_activemq_cluster_expired_rate_by_instance:
     entities:
       - scope: SERVICE
         service: 'activemq::test-cluster'
         layer: ACTIVEMQ
     samples:
       - labels:
+          service_instance_id: test-instance
           cluster: 'activemq::test-cluster'
         value: 25.0
   meter_activemq_cluster_average_enqueue_time:

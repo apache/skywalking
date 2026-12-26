@@ -63,11 +63,13 @@ input:
       value: 3.5
   airflow_dag_file_refresh_error:
     - labels:
+        host_name: test-host
         cluster: airflow-cluster
         job_name: Airflow
       value: 1.0
   airflow_asset_updates:
     - labels:
+        host_name: test-host
         cluster: airflow-cluster
         job_name: Airflow
       value: 7.0
@@ -154,21 +156,23 @@ expected:
       - labels:
           cluster: 'airflow::airflow-cluster'
         value: 3.5
-  meter_airflow_dag_file_refresh_error:
+  meter_airflow_dag_file_refresh_error_by_instance:
     entities:
       - scope: SERVICE
         service: 'airflow::airflow-cluster'
         layer: AIRFLOW
     samples:
       - labels:
+          host_name: test-host
           cluster: 'airflow::airflow-cluster'
         value: 0.5
-  meter_airflow_asset_updates:
+  meter_airflow_asset_updates_by_instance:
     entities:
       - scope: SERVICE
         service: 'airflow::airflow-cluster'
         layer: AIRFLOW
     samples:
       - labels:
+          host_name: test-host
           cluster: 'airflow::airflow-cluster'
         value: 3.5
