@@ -34,9 +34,22 @@ import java.util.List;
 public class ZabbixProtocolDecoder extends ByteToMessageDecoder {
     private static final int HEADER_LEN = 9;
     private static final byte[] PROTOCOL = new byte[] {'Z', 'B', 'X', 'D'};
+    public static final int DEFAULT_MAX_FRAME_LENGTH = 4 * 1024 * 1024;
 
+    private final int maxFrameLength;
     private final Gson requestParser = new GsonBuilder()
         .registerTypeAdapter(ZabbixRequest.class, new ZabbixRequestJsonDeserializer()).create();
+
+    public ZabbixProtocolDecoder() {
+        this(DEFAULT_MAX_FRAME_LENGTH);
+    }
+
+    public ZabbixProtocolDecoder(int maxFrameLength) {
+        if (maxFrameLength <= 0) {
+            throw new IllegalArgumentException("maxFrameLength must be greater than 0");
+        }
+        this.maxFrameLength = maxFrameLength;
+    }
 
     @Override
     protected void decode(ChannelHandlerContext channelHandlerContext, ByteBuf byteBuf, List<Object> list) throws Exception {
@@ -79,26 +92,29 @@ public class ZabbixProtocolDecoder extends ByteToMessageDecoder {
         }
 
         // Check payload
-        int dataLength = headerBuf.getByte(5) & 0xFF
-            | (headerBuf.getByte(6) & 0xFF) << 8
-            | (headerBuf.getByte(7) & 0xFF) << 16
-            | (headerBuf.getByte(8) & 0xFF) << 24;
-        int totalLength = HEADER_LEN + dataLength + 4;
+        long dataLength = (headerBuf.getByte(5) & 0xFFL)
+            | ((headerBuf.getByte(6) & 0xFFL) << 8)
+            | ((headerBuf.getByte(7) & 0xFFL) << 16)
+            | ((headerBuf.getByte(8) & 0xFFL) << 24);
+        if (dataLength > maxFrameLength) {
+            throw new ZabbixErrorProtocolException(
+                "content length " + dataLength + " exceeds max frame length " + maxFrameLength);
+        }
+        if (dataLength <= 0) {
+            throw new ZabbixErrorProtocolException("content could not be empty");
+        }
+        long totalLength = HEADER_LEN + dataLength + 4L;
         // If not receive all data, reset buffer and re-decode after content receive finish
         if (readable < totalLength) {
             byteBuf.readerIndex(baseIndex);
             return null;
         }
 
-        if (dataLength <= 0) {
-            throw new ZabbixErrorProtocolException("content could not be empty");
-        }
-
         // Skip protocol extensions
         byteBuf.skipBytes(4);
 
         // Reading content
-        ByteBuf payload = byteBuf.readSlice(dataLength);
+        ByteBuf payload = byteBuf.readSlice((int) dataLength);
 
         return payload.toString(Charsets.UTF_8);
     }

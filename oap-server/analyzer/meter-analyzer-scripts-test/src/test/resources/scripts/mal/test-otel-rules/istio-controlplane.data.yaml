@@ -49,6 +49,7 @@ input:
       value: 100.0
   process_cpu_seconds_total:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: istiod
       value: 100.0
@@ -59,6 +60,7 @@ input:
       value: 100.0
   pilot_xds_pushes:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: test-app
         type: lds
@@ -85,51 +87,61 @@ input:
       value: 100.0
   pilot_xds_write_timeout:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: istiod
       value: 100.0
   pilot_total_xds_internal_errors:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: istiod
       value: 100.0
   pilot_total_xds_rejects:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: istiod
       value: 100.0
   pilot_xds_push_context_errors:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: istiod
       value: 100.0
   pilot_xds_push_timeout:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: istiod
       value: 100.0
   pilot_proxy_convergence_time:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: test-app
         le: '50'
       value: 10.0
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: test-app
         le: '100'
       value: 20.0
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: test-app
         le: '250'
       value: 30.0
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: test-app
         le: '500'
       value: 40.0
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: test-app
         le: '1000'
@@ -171,21 +183,25 @@ input:
       value: 100.0
   galley_validation_passed:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: istiod
       value: 100.0
   galley_validation_failed:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: istiod
       value: 100.0
   sidecar_injection_success_total:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: istiod
       value: 100.0
   sidecar_injection_failure_total:
     - labels:
+        service_instance_id: test-instance
         cluster: test-cluster
         app: istiod
       value: 100.0
@@ -278,6 +294,7 @@ expected:
         layer: MESH_CP
     samples:
       - labels:
+          service_instance_id: test-instance
           app: test-app
           type: lds
           cluster: 'istio-ctrl::test-cluster'
@@ -322,53 +339,58 @@ expected:
           app: istiod
           cluster: 'istio-ctrl::test-cluster'
         value: 100.0
-  meter_istio_pilot_xds_write_timeout:
+  meter_istio_pilot_xds_write_timeout_by_instance:
     entities:
       - scope: SERVICE
         service: 'istio-ctrl::test-cluster.istiod'
         layer: MESH_CP
     samples:
       - labels:
+          service_instance_id: test-instance
           app: istiod
           cluster: 'istio-ctrl::test-cluster'
         value: 25.0
-  meter_istio_pilot_total_xds_internal_errors:
+  meter_istio_pilot_total_xds_internal_errors_by_instance:
     entities:
       - scope: SERVICE
         service: 'istio-ctrl::test-cluster.istiod'
         layer: MESH_CP
     samples:
       - labels:
+          service_instance_id: test-instance
           app: istiod
           cluster: 'istio-ctrl::test-cluster'
         value: 25.0
-  meter_istio_pilot_total_xds_rejects:
+  meter_istio_pilot_total_xds_rejects_by_instance:
     entities:
       - scope: SERVICE
         service: 'istio-ctrl::test-cluster.istiod'
         layer: MESH_CP
     samples:
       - labels:
+          service_instance_id: test-instance
           app: istiod
           cluster: 'istio-ctrl::test-cluster'
         value: 25.0
-  meter_istio_pilot_xds_push_context_errors:
+  meter_istio_pilot_xds_push_context_errors_by_instance:
     entities:
       - scope: SERVICE
         service: 'istio-ctrl::test-cluster.istiod'
         layer: MESH_CP
     samples:
       - labels:
+          service_instance_id: test-instance
           app: istiod
           cluster: 'istio-ctrl::test-cluster'
         value: 25.0
-  meter_istio_pilot_xds_push_timeout:
+  meter_istio_pilot_xds_push_timeout_by_instance:
     entities:
       - scope: SERVICE
         service: 'istio-ctrl::test-cluster.istiod'
         layer: MESH_CP
     samples:
       - labels:
+          service_instance_id: test-instance
           app: istiod
           cluster: 'istio-ctrl::test-cluster'
         value: 25.0
@@ -473,43 +495,47 @@ expected:
           app: istiod
           cluster: 'istio-ctrl::test-cluster'
         value: 100.0
-  meter_istio_galley_validation_passed:
+  meter_istio_galley_validation_passed_by_instance:
     entities:
       - scope: SERVICE
         service: 'istio-ctrl::test-cluster.istiod'
         layer: MESH_CP
     samples:
       - labels:
+          service_instance_id: test-instance
           app: istiod
           cluster: 'istio-ctrl::test-cluster'
         value: 25.0
-  meter_istio_galley_validation_failed:
+  meter_istio_galley_validation_failed_by_instance:
     entities:
       - scope: SERVICE
         service: 'istio-ctrl::test-cluster.istiod'
         layer: MESH_CP
     samples:
       - labels:
+          service_instance_id: test-instance
           app: istiod
           cluster: 'istio-ctrl::test-cluster'
         value: 25.0
-  meter_istio_sidecar_injection_success_total:
+  meter_istio_sidecar_injection_success_total_by_instance:
     entities:
       - scope: SERVICE
         service: 'istio-ctrl::test-cluster.istiod'
         layer: MESH_CP
     samples:
       - labels:
+          service_instance_id: test-instance
           app: istiod
           cluster: 'istio-ctrl::test-cluster'
         value: 25.0
-  meter_istio_sidecar_injection_failure_total:
+  meter_istio_sidecar_injection_failure_total_by_instance:
     entities:
       - scope: SERVICE
         service: 'istio-ctrl::test-cluster.istiod'
         layer: MESH_CP
     samples:
       - labels:
+          service_instance_id: test-instance
           app: istiod
           cluster: 'istio-ctrl::test-cluster'
         value: 25.0

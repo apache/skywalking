@@ -16,6 +16,9 @@
 # specific language governing permissions and limitations
 # under the License.
 #
+# Every Kong node is scraped on its own, and the rules run on one scrape at a time, so a sum never adds up several nodes.
+# The rates therefore keep one series per node. A query adds them up, e.g.
+# aggregate_labels(meter_kong_endpoint_http_status, sum(code)).
 filter: "{ tags -> tags.job_name == 'kong-monitoring' }"
 expSuffix: tag({tags -> tags.host_name = 'kong::' + tags.host_name}).endpoint(['host_name'], ['route'], Layer.KONG)
 metricPrefix: meter_kong_endpoint
@@ -23,10 +26,10 @@ metricsRules:
   # counter
     # Total bandwidth (ingress/egress) throughput in bytes
   - name: http_bandwidth
-    exp: kong_bandwidth_bytes.sum(['host_name','direction','route']).rate('PT1M')
+    exp: kong_bandwidth_bytes.sum(['host_name','service_instance_id','direction','route']).rate('PT1M')
     # HTTP status codes per consumer/service/route in Kong
   - name: http_status
-    exp: kong_http_requests_total.sum(['host_name','route','code']).rate('PT1M')
+    exp: kong_http_requests_total.sum(['host_name','service_instance_id','route','code']).rate('PT1M')
     
   # histogram
     # Latency added by Kong and enabled plugins for each service/route in Kong

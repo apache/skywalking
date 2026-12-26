@@ -22,6 +22,10 @@ import io.netty.channel.CombinedChannelDuplexHandler;
 
 public class ZabbixProtocolDataCodec extends CombinedChannelDuplexHandler<ZabbixProtocolDecoder, ZabbixProtocolEncoder> {
     public ZabbixProtocolDataCodec() {
-        init(new ZabbixProtocolDecoder(), new ZabbixProtocolEncoder());
+        this(ZabbixProtocolDecoder.DEFAULT_MAX_FRAME_LENGTH);
+    }
+
+    public ZabbixProtocolDataCodec(int maxFrameLength) {
+        init(new ZabbixProtocolDecoder(maxFrameLength), new ZabbixProtocolEncoder());
     }
 }

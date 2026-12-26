@@ -139,7 +139,7 @@ public class KafkaFetcherHandlerRegister {
 
         AdminClient adminClient = AdminClient.create(adminProps);
         Set<String> missedTopics = adminClient.describeTopics(topics)
-                                              .values()
+                                              .topicNameValues()
                                               .entrySet()
                                               .stream()
                                               .map(entry -> {
