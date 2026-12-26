@@ -19,8 +19,10 @@
 package org.apache.skywalking.oap.server.library.pprof.type;
 
 import com.google.perftools.profiles.ProfileProto;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,23 +44,43 @@ class RawFrameTree {
 public class FrameTreeBuilder {
     private final ProfileProto.Profile profile;
     private final RawFrameTree root;
+    private final Map<Long, ProfileProto.Location> locations;
+    private final Map<Long, ProfileProto.Function> functions;
 
     public FrameTreeBuilder(ProfileProto.Profile profile) {
         this.profile = profile;
         this.root = new RawFrameTree(0, 0, 0);
+        this.locations = PprofParser.buildLocationMap(profile);
+        this.functions = PprofParser.buildFunctionMap(profile);
     }
 
     private FrameTree parseTree(RawFrameTree rawTree) {
-        FrameTree tree = new FrameTree(getSignature(rawTree.getLocationId()), rawTree.getTotal(), rawTree.getSelf());
-        for (RawFrameTree rawChild : rawTree.getChildren().values()) {
-            FrameTree child = parseTree(rawChild);
-            tree.getChildren().add(child);
+        FrameTree result = toFrameTree(rawTree);
+        Deque<RawFrameTree> rawNodes = new ArrayDeque<>();
+        Deque<FrameTree> frameNodes = new ArrayDeque<>();
+        rawNodes.push(rawTree);
+        frameNodes.push(result);
+        while (!rawNodes.isEmpty()) {
+            RawFrameTree raw = rawNodes.pop();
+            FrameTree current = frameNodes.pop();
+            List<RawFrameTree> children = new ArrayList<>(raw.getChildren().values());
+            for (RawFrameTree rawChild : children) {
+                current.getChildren().add(toFrameTree(rawChild));
+            }
+            for (int i = children.size() - 1; i >= 0; i--) {
+                rawNodes.push(children.get(i));
+                frameNodes.push(current.getChildren().get(i));
+            }
         }
-        return tree;
+        return result;
+    }
+
+    private FrameTree toFrameTree(RawFrameTree rawTree) {
+        return new FrameTree(getSignature(rawTree.getLocationId()), rawTree.getTotal(), rawTree.getSelf());
     }
 
     private String getSignature(long locationId) {
-        return PprofParser.resolveSignature(locationId, profile);
+        return PprofParser.resolveSignature(locationId, profile, locations, functions);
     }
 
     public FrameTree build() {

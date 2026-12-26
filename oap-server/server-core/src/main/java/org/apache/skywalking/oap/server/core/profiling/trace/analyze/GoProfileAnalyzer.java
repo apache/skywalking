@@ -55,17 +55,23 @@ public class GoProfileAnalyzer {
 
         // Strict per-segment filtering
         final List<String> stringTable = profile.getStringTableList();
+        Map<Long, ProfileProto.Location> locations = null;
+        Map<Long, ProfileProto.Function> functions = null;
 
         for (ProfileProto.Sample sample : profile.getSampleList()) {
             final String seg = PprofSegmentParser.extractSegmentIdFromLabels(sample.getLabelList(), stringTable);
             if (seg == null || !seg.equals(segmentId)) {
                 continue;
             }
+            if (locations == null) {
+                locations = PprofParser.buildLocationMap(profile);
+                functions = PprofParser.buildFunctionMap(profile);
+            }
             long sampleCount = sample.getValueCount() > 0 ? sample.getValue(0) : 1L;
             long weightMs = sampleCount * periodMs;
             
             // Build function stack then ensure root->leaf order for aggregation
-            List<String> stack = PprofSegmentParser.extractStackFromSample(sample, profile);
+            List<String> stack = PprofSegmentParser.extractStackFromSample(sample, profile, locations, functions);
             Collections.reverse(stack);
             
             // Aggregate along path (similar to FrameTreeBuilder.mergeSample)
