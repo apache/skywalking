@@ -44,18 +44,14 @@ class RawFrameTree {
 public class FrameTreeBuilder {
     private final ProfileProto.Profile profile;
     private final RawFrameTree root;
-    private final Map<Long, ProfileProto.Location> locations = new HashMap<>();
-    private final Map<Long, ProfileProto.Function> functions = new HashMap<>();
+    private final Map<Long, ProfileProto.Location> locations;
+    private final Map<Long, ProfileProto.Function> functions;
 
     public FrameTreeBuilder(ProfileProto.Profile profile) {
         this.profile = profile;
         this.root = new RawFrameTree(0, 0, 0);
-        for (ProfileProto.Location location : profile.getLocationList()) {
-            locations.put(location.getId(), location);
-        }
-        for (ProfileProto.Function function : profile.getFunctionList()) {
-            functions.put(function.getId(), function);
-        }
+        this.locations = PprofParser.buildLocationMap(profile);
+        this.functions = PprofParser.buildFunctionMap(profile);
     }
 
     private FrameTree parseTree(RawFrameTree rawTree) {

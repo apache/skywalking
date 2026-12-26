@@ -210,7 +210,7 @@ public class PprofParserTest {
     }
 
     @Test
-    public void buildHandlesDeepCallChainWithoutStackOverflow() {
+    public void buildConvertsDeepTreeIteratively() {
         int depth = 20_000;
         ProfileProto.Profile.Builder profile = ProfileProto.Profile.newBuilder()
             .addStringTable("")
@@ -269,6 +269,19 @@ public class PprofParserTest {
         assertEquals(
             Arrays.asList("main:10", "worker:20", PprofParser.UNKNOWN_SIGNATURE),
             segments.get(0).getStack()
+        );
+        assertEquals(
+            Arrays.asList("main:10", "worker:20", PprofParser.UNKNOWN_SIGNATURE),
+            PprofSegmentParser.extractStackFromSample(profile.getSample(0), profile)
+        );
+        assertEquals(
+            Arrays.asList("main:10", "worker:20", PprofParser.UNKNOWN_SIGNATURE),
+            PprofSegmentParser.extractStackFromSample(
+                profile.getSample(0),
+                profile,
+                PprofParser.buildLocationMap(profile),
+                PprofParser.buildFunctionMap(profile)
+            )
         );
     }
 

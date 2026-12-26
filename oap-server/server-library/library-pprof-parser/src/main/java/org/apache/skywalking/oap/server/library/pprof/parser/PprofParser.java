@@ -28,6 +28,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PushbackInputStream;
 import java.nio.ByteBuffer;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -103,6 +104,22 @@ public class PprofParser {
             return functionName + ":" + line.getLine();
         }).collect(Collectors.joining(";"));
         return signature.isEmpty() ? UNKNOWN_SIGNATURE : signature;
+    }
+
+    public static Map<Long, ProfileProto.Location> buildLocationMap(ProfileProto.Profile profile) {
+        Map<Long, ProfileProto.Location> locations = new HashMap<>(profile.getLocationCount());
+        for (ProfileProto.Location location : profile.getLocationList()) {
+            locations.put(location.getId(), location);
+        }
+        return locations;
+    }
+
+    public static Map<Long, ProfileProto.Function> buildFunctionMap(ProfileProto.Profile profile) {
+        Map<Long, ProfileProto.Function> functions = new HashMap<>(profile.getFunctionCount());
+        for (ProfileProto.Function function : profile.getFunctionList()) {
+            functions.put(function.getId(), function);
+        }
+        return functions;
     }
 
     private static ProfileProto.Location findLocation(long locationId, ProfileProto.Profile profile) {

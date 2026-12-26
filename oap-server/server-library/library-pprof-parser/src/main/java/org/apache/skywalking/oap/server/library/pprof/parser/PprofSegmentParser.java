@@ -97,8 +97,6 @@ public class PprofSegmentParser {
      */
     public static List<SegmentInfo> parseSegments(ProfileProto.Profile profile) {
         List<String> stringTable = profile.getStringTableList();
-        Map<Long, ProfileProto.Location> locations = buildLocationMap(profile);
-        Map<Long, ProfileProto.Function> functions = buildFunctionMap(profile);
 
         // Group samples by segmentId
         Map<String, List<ProfileProto.Sample>> segmentSamples = new HashMap<>();
@@ -109,6 +107,13 @@ public class PprofSegmentParser {
                 segmentSamples.computeIfAbsent(segmentId, k -> new ArrayList<>()).add(sample);
             }
         }
+
+        if (segmentSamples.isEmpty()) {
+            return new ArrayList<>();
+        }
+
+        Map<Long, ProfileProto.Location> locations = PprofParser.buildLocationMap(profile);
+        Map<Long, ProfileProto.Function> functions = PprofParser.buildFunctionMap(profile);
 
         // Create SegmentInfo for each segment
         List<SegmentInfo> result = new ArrayList<>(segmentSamples.size());
@@ -218,13 +223,16 @@ public class PprofSegmentParser {
      * Extract call stack from a single sample
      */
     public static List<String> extractStackFromSample(ProfileProto.Sample sample, ProfileProto.Profile profile) {
-        return extractStackFromSample(sample, profile, buildLocationMap(profile), buildFunctionMap(profile));
+        return extractStackFromSample(sample, profile, null, null);
     }
 
-    private static List<String> extractStackFromSample(ProfileProto.Sample sample,
-                                                       ProfileProto.Profile profile,
-                                                       Map<Long, ProfileProto.Location> locations,
-                                                       Map<Long, ProfileProto.Function> functions) {
+    /**
+     * Extract call stack from a single sample using prebuilt location and function ID maps.
+     */
+    public static List<String> extractStackFromSample(ProfileProto.Sample sample,
+                                                      ProfileProto.Profile profile,
+                                                      Map<Long, ProfileProto.Location> locations,
+                                                      Map<Long, ProfileProto.Function> functions) {
         List<String> stack = new ArrayList<>();
 
         // Traverse location_id from leaf to root
@@ -239,22 +247,6 @@ public class PprofSegmentParser {
         }
 
         return stack;
-    }
-
-    private static Map<Long, ProfileProto.Location> buildLocationMap(ProfileProto.Profile profile) {
-        Map<Long, ProfileProto.Location> locations = new HashMap<>(profile.getLocationCount());
-        for (ProfileProto.Location location : profile.getLocationList()) {
-            locations.put(location.getId(), location);
-        }
-        return locations;
-    }
-
-    private static Map<Long, ProfileProto.Function> buildFunctionMap(ProfileProto.Profile profile) {
-        Map<Long, ProfileProto.Function> functions = new HashMap<>(profile.getFunctionCount());
-        for (ProfileProto.Function function : profile.getFunctionList()) {
-            functions.put(function.getId(), function);
-        }
-        return functions;
     }
 
     /**
