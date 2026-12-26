@@ -45,6 +45,10 @@ Each Kong server is cataloged as a `LAYER: KONG` `instance`, meanwhile, the rout
 | HTTP Status      | count | meter_kong_service_http_status<br />meter_kong_instance_http_status<br />meter_kong_endpoint_http_status          | HTTP status codes per consumer/service/route in Kong | Kong        |
 | HTTP Request     | count | meter_kong_service_http_requests<br />meter_kong_instance_http_requests                                           | Total number of requests                             | Kong        |
 
+`meter_kong_endpoint_http_bandwidth` and `meter_kong_endpoint_http_status` keep one series per Kong node (label
+`service_instance_id`, since 11.2.0). Add them up in the query, such as
+`aggregate_labels(meter_kong_endpoint_http_status, sum(code))`.
+
 #### Kong Database Supported Metrics
 
 | Monitoring Panel | Unit  | Metric Name                                                                         | Description                               | Data Source |

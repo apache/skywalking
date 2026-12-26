@@ -21,9 +21,13 @@
 
 BASE_DIR=$1
 BIN_DIR=$2
+CURRENT_DIR="$(cd "$(dirname $0)"; pwd)"
 
 if ! command -v istioctl &> /dev/null; then
   mkdir -p $BASE_DIR/istioctl && cd $BASE_DIR/istioctl
-  curl -L https://istio.io/downloadIstio | sh -
+  # The downloaded script is run from a file, so an error page is never piped into the shell.
+  bash $CURRENT_DIR/retry.sh bash -ec 'curl -fsSL https://istio.io/downloadIstio -o downloadIstio.sh
+    sh downloadIstio.sh
+    test -x istio-$ISTIO_VERSION/bin/istioctl' || exit 1
   cp istio-$ISTIO_VERSION/bin/istioctl $BIN_DIR/istioctl
 fi

@@ -129,6 +129,9 @@ final class VirtualThreadScheduledExecutor implements ScheduledExecutorService {
     @Override
     public ScheduledFuture<?> scheduleAtFixedRate(final Runnable command, final long initialDelay,
                                                    final long period, final TimeUnit unit) {
+        if (period <= 0) {
+            throw new IllegalArgumentException("period must be positive");
+        }
         final long periodNanos = unit.toNanos(period);
         final long firstTrigger = System.nanoTime() + unit.toNanos(initialDelay);
         final VirtualScheduledFuture<Void> sf = new VirtualScheduledFuture<>(firstTrigger);
@@ -149,6 +152,9 @@ final class VirtualThreadScheduledExecutor implements ScheduledExecutorService {
     @Override
     public ScheduledFuture<?> scheduleWithFixedDelay(final Runnable command, final long initialDelay,
                                                       final long delay, final TimeUnit unit) {
+        if (delay <= 0) {
+            throw new IllegalArgumentException("delay must be positive");
+        }
         final long delayNanos = unit.toNanos(delay);
         final long firstTrigger = System.nanoTime() + unit.toNanos(initialDelay);
         final VirtualScheduledFuture<Void> sf = new VirtualScheduledFuture<>(firstTrigger);

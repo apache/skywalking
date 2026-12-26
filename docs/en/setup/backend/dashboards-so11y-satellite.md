@@ -26,6 +26,9 @@ Self observability monitoring provides monitoring of the status and resources of
 |  | Count | satellite_service_queue_input_count   | The event count of push to the queue | SkyWalking Satellite |
 |  | Count | satellite_service_send_event_count    | The event count of push data to the upstream | SkyWalking Satellite |
 
+The four event counts keep one series per Satellite (label `instance`, since 11.2.0). Add them up in the query, such as
+`aggregate_labels(satellite_service_receive_event_count, sum(pipe, status))`.
+
 ## Customizations
 You can customize your own metrics/expression/dashboard panel.
 The self observability dashboard panel configurations ship from the SkyWalking Horizon UI bundle (apache/skywalking-horizon-ui); the OAP backend no longer hosts UI dashboard JSONs.

@@ -17,12 +17,14 @@ script: oap-server/server-starter/src/main/resources/otel-rules/kong/kong-endpoi
 input:
   kong_bandwidth_bytes:
     - labels:
+        service_instance_id: test-instance
         host_name: test-host
         direction: in
         route: test-route
       value: 100.0
   kong_http_requests_total:
     - labels:
+        service_instance_id: test-instance
         host_name: test-host
         route: test-route
         code: 200
@@ -114,6 +116,7 @@ expected:
         layer: KONG
     samples:
       - labels:
+          service_instance_id: test-instance
           host_name: 'kong::test-host'
           direction: in
           route: test-route
@@ -126,6 +129,7 @@ expected:
         layer: KONG
     samples:
       - labels:
+          service_instance_id: test-instance
           host_name: 'kong::test-host'
           route: test-route
           code: '200'

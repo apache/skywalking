@@ -423,6 +423,7 @@ receiver-zabbix:
     port: ${SW_RECEIVER_ZABBIX_PORT:10051}
     host: ${SW_RECEIVER_ZABBIX_HOST:0.0.0.0}
     activeFiles: ${SW_RECEIVER_ZABBIX_ACTIVE_FILES:agent}
+    maxFrameLength: ${SW_RECEIVER_ZABBIX_MAX_FRAME_LENGTH:4194304}
 
 service-mesh:
   selector: ${SW_SERVICE_MESH:default}

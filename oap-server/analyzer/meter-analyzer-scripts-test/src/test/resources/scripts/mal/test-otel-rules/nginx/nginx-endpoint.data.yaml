@@ -17,15 +17,18 @@ script: oap-server/server-starter/src/main/resources/otel-rules/nginx/nginx-endp
 input:
   nginx_http_requests_total:
     - labels:
+        service_instance_id: test-instance
         service: test-service
         route: /test-route
       value: 100.0
     - labels:
+        service_instance_id: test-instance
         service: test-service
         route: /test-route
         status: '404'
       value: 10.0
     - labels:
+        service_instance_id: test-instance
         service: test-service
         route: /test-route
         status: '500'
@@ -43,11 +46,12 @@ input:
       value: 50.0
   nginx_http_size_bytes:
     - labels:
+        service_instance_id: test-instance
         service: test-service
         route: /test-route
       value: 100.0
 expected:
-  meter_nginx_endpoint_http_requests:
+  meter_nginx_endpoint_http_requests_by_instance:
     entities:
       - scope: ENDPOINT
         service: 'nginx::test-service'
@@ -55,6 +59,7 @@ expected:
         layer: NGINX
     samples:
       - labels:
+          service_instance_id: test-instance
           service: 'nginx::test-service'
           route: /test-route
         value: 28.75
@@ -98,6 +103,7 @@ expected:
         layer: NGINX
     samples:
       - labels:
+          service_instance_id: test-instance
           type: 
           service: 'nginx::test-service'
           route: /test-route
@@ -110,21 +116,24 @@ expected:
         layer: NGINX
     samples:
       - labels:
+          service_instance_id: test-instance
           status: 
           service: 'nginx::test-service'
           route: /test-route
         value: 25.0
       - labels:
+          service_instance_id: test-instance
           status: '404'
           service: 'nginx::test-service'
           route: /test-route
         value: 2.5
       - labels:
+          service_instance_id: test-instance
           status: '500'
           service: 'nginx::test-service'
           route: /test-route
         value: 1.25
-  meter_nginx_endpoint_http_requests_increment:
+  meter_nginx_endpoint_http_requests_increment_by_instance:
     entities:
       - scope: ENDPOINT
         service: 'nginx::test-service'
@@ -132,10 +141,11 @@ expected:
         layer: NGINX
     samples:
       - labels:
+          service_instance_id: test-instance
           service: 'nginx::test-service'
           route: /test-route
         value: 57.5
-  meter_nginx_endpoint_http_4xx_requests_increment:
+  meter_nginx_endpoint_http_4xx_requests_increment_by_instance:
     entities:
       - scope: ENDPOINT
         service: 'nginx::test-service'
@@ -143,10 +153,11 @@ expected:
         layer: NGINX
     samples:
       - labels:
+          service_instance_id: test-instance
           service: 'nginx::test-service'
           route: /test-route
         value: 5.0
-  meter_nginx_endpoint_http_5xx_requests_increment:
+  meter_nginx_endpoint_http_5xx_requests_increment_by_instance:
     entities:
       - scope: ENDPOINT
         service: 'nginx::test-service'
@@ -154,6 +165,7 @@ expected:
         layer: NGINX
     samples:
       - labels:
+          service_instance_id: test-instance
           service: 'nginx::test-service'
           route: /test-route
         value: 2.5

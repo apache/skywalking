@@ -17,36 +17,43 @@ script: oap-server/server-starter/src/main/resources/envoy-metrics-rules/envoy-s
 input:
   envoy_cluster_metrics:
     - labels:
+        instance: test-instance
         app: test-app
         cluster_name: test-cluster
         metrics_name: cluster.outbound.test-cluster.upstream_cx_active
       value: 100.0
     - labels:
+        instance: test-instance
         app: test-app
         cluster_name: test-cluster
         metrics_name: cluster.outbound.test-cluster.upstream_cx_total
       value: 100.0
     - labels:
+        instance: test-instance
         app: test-app
         cluster_name: test-cluster
         metrics_name: cluster.outbound.test-cluster.upstream_rq_active
       value: 100.0
     - labels:
+        instance: test-instance
         app: test-app
         cluster_name: test-cluster
         metrics_name: cluster.outbound.test-cluster.upstream_rq_total
       value: 100.0
     - labels:
+        instance: test-instance
         app: test-app
         cluster_name: test-cluster
         metrics_name: cluster.outbound.test-cluster.upstream_rq_pending_active
       value: 100.0
     - labels:
+        instance: test-instance
         app: test-app
         cluster_name: test-cluster
         metrics_name: cluster.outbound.test-cluster.lb_healthy_panic
       value: 100.0
     - labels:
+        instance: test-instance
         app: test-app
         cluster_name: test-cluster
         metrics_name: cluster.outbound.test-cluster.upstream_cx_none_healthy
@@ -61,12 +68,13 @@ expected:
           app: test-app
           cluster_name: test-cluster
         value: 100.0
-  envoy_sr_cluster_up_cx_incr:
+  envoy_sr_cluster_up_cx_incr_by_instance:
     entities:
       - scope: SERVICE_RELATION
         layer: MESH_DP
     samples:
       - labels:
+          instance: test-instance
           app: test-app
           cluster_name: test-cluster
         value: 50.0
@@ -79,12 +87,13 @@ expected:
           app: test-app
           cluster_name: test-cluster
         value: 100.0
-  envoy_sr_cluster_up_rq_incr:
+  envoy_sr_cluster_up_rq_incr_by_instance:
     entities:
       - scope: SERVICE_RELATION
         layer: MESH_DP
     samples:
       - labels:
+          instance: test-instance
           app: test-app
           cluster_name: test-cluster
         value: 50.0
@@ -97,21 +106,23 @@ expected:
           app: test-app
           cluster_name: test-cluster
         value: 100.0
-  envoy_sr_cluster_lb_healthy_panic_incr:
+  envoy_sr_cluster_lb_healthy_panic_incr_by_instance:
     entities:
       - scope: SERVICE_RELATION
         layer: MESH_DP
     samples:
       - labels:
+          instance: test-instance
           app: test-app
           cluster_name: test-cluster
         value: 50.0
-  envoy_sr_cluster_up_cx_none_healthy_incr:
+  envoy_sr_cluster_up_cx_none_healthy_incr_by_instance:
     entities:
       - scope: SERVICE_RELATION
         layer: MESH_DP
     samples:
       - labels:
+          instance: test-instance
           app: test-app
           cluster_name: test-cluster
         value: 50.0

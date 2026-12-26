@@ -182,7 +182,7 @@ public class BanyanDBIT {
         BanyandbDatabase.Measure measure = client.client.findMeasure(groupName, "testMetric_minute");
         assertEquals("entity=[service_id] shardingKey=[service_id] interval=1m indexMode=false"
                 + " tags=[storage-only/service_id:TAG_TYPE_STRING, searchable/tag:TAG_TYPE_STRING]"
-                + " fields=[value:FIELD_TYPE_INT:ENCODING_METHOD_GORILLA:COMPRESSION_METHOD_ZSTD]",
+                + " fields=[value:FIELD_TYPE_INT:COMPRESSION_METHOD_ZSTD]",
             describe(measure));
         //test TopNAggregation install
         BanyandbDatabase.TopNAggregation topNAggregation = client.client.findTopNAggregation(
@@ -250,8 +250,8 @@ public class BanyanDBIT {
         assertEquals("entity=[service_id] shardingKey=[] interval=1m indexMode=false"
                 + " tags=[storage-only/service_id:TAG_TYPE_STRING, searchable/tag:TAG_TYPE_STRING,"
                 + " searchable/new_tag:TAG_TYPE_STRING]"
-                + " fields=[value:FIELD_TYPE_INT:ENCODING_METHOD_GORILLA:COMPRESSION_METHOD_ZSTD,"
-                + " new_value:FIELD_TYPE_INT:ENCODING_METHOD_GORILLA:COMPRESSION_METHOD_ZSTD]",
+                + " fields=[value:FIELD_TYPE_INT:COMPRESSION_METHOD_ZSTD,"
+                + " new_value:FIELD_TYPE_INT:COMPRESSION_METHOD_ZSTD]",
             describe(updatedMeasure));
         //test IndexRule update
         BanyandbDatabase.IndexRule updatedIndexRuleTag = client.client.findIndexRule(groupName, "tag");
@@ -613,8 +613,8 @@ public class BanyanDBIT {
         assertEquals("entity=[service_id] shardingKey=[service_id] interval=1m indexMode=false"
                 + " tags=[storage-only/service_id:TAG_TYPE_STRING, searchable/tag:TAG_TYPE_STRING,"
                 + " searchable/new_tag:TAG_TYPE_STRING]"
-                + " fields=[value:FIELD_TYPE_INT:ENCODING_METHOD_GORILLA:COMPRESSION_METHOD_ZSTD,"
-                + " new_value:FIELD_TYPE_INT:ENCODING_METHOD_GORILLA:COMPRESSION_METHOD_ZSTD]",
+                + " fields=[value:FIELD_TYPE_INT:COMPRESSION_METHOD_ZSTD,"
+                + " new_value:FIELD_TYPE_INT:COMPRESSION_METHOD_ZSTD]",
             describe(reshaped));
         assertOutcome(bootOpt, "measure", groupName + "/testMetric_minute", StorageManipulationOpt.Outcome.UPDATED);
     }
@@ -655,7 +655,7 @@ public class BanyanDBIT {
         BanyandbDatabase.Measure live = client.client.findMeasure(groupName, "testMetric_minute");
         assertEquals("entity=[service_id] shardingKey=[service_id] interval=1m indexMode=false"
                 + " tags=[storage-only/service_id:TAG_TYPE_STRING, searchable/tag:TAG_TYPE_STRING]"
-                + " fields=[value:FIELD_TYPE_INT:ENCODING_METHOD_GORILLA:COMPRESSION_METHOD_ZSTD]",
+                + " fields=[value:FIELD_TYPE_INT:COMPRESSION_METHOD_ZSTD]",
             describe(live));
         assertOutcome(bootOpt, "measure", groupName + "/testMetric_minute",
             StorageManipulationOpt.Outcome.BOOT_REFUSED_BREAKING_CHANGE);
@@ -857,7 +857,7 @@ public class BanyanDBIT {
             + " indexMode=" + measure.getIndexMode()
             + " tags=" + tags(measure.getTagFamiliesList())
             + " fields=" + measure.getFieldsList().stream()
-                                  .map(f -> f.getName() + ":" + f.getFieldType() + ":" + f.getEncodingMethod() + ":"
+                                  .map(f -> f.getName() + ":" + f.getFieldType() + ":"
                                       + f.getCompressionMethod())
                                   .collect(Collectors.toList());
     }

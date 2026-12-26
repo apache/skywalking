@@ -70,7 +70,7 @@ setup:
           for: condition=available
     - name: Deploy rover services
       command: |
-        kubectl apply -f https://raw.githubusercontent.com/istio/istio/1.18.0/samples/bookinfo/platform/kube/bookinfo.yaml
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh kubectl apply -f https://raw.githubusercontent.com/istio/istio/1.18.0/samples/bookinfo/platform/kube/bookinfo.yaml
         envsubst < test/e2e-v2/cases/profiling/ebpf/access_log/rover.yaml | kubectl apply -f -
       wait:
         - namespace: default
