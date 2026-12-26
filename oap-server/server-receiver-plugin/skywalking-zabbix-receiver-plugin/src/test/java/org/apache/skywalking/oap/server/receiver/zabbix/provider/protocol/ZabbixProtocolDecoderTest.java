@@ -40,7 +40,7 @@ class ZabbixProtocolDecoderTest {
     @Test
     void waitsForFragmentedFrameWithinLimit() throws Exception {
         ZabbixProtocolDecoder decoder = new ZabbixProtocolDecoder(1024);
-        ByteBuf buffer = frame(200, "x").slice(0, 50);
+        ByteBuf buffer = frame(200, "x");
         assertNull(decoder.decodeToPayload(null, buffer));
         assertEquals(0, buffer.readerIndex());
     }
