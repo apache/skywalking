@@ -203,6 +203,7 @@
 * Keep slow SQL statements and TAL `cut` results valid UTF-16 when the length limit falls between the two halves of a supplementary character. Drop that character to stay within the limit.
 * Retry reading a watched file after an I/O failure even if its modification time stays the same. Restoring read access to a rotated certificate or credentials file now lets OAP reload it without another edit.
 * Resolve classpath files and directories from file URIs so TAL and LAL can list rules and OpenAPI can discover definitions when the installation path contains spaces or non-ASCII characters.
+* Fix the error logs of the Docker images printing `[%swversion]` instead of the OAP version since 10.4.0, and the two Log4j errors about `swversion` at every start. The `server-core` jar had lost its Log4j plugin descriptor (`Log4j2Plugins.dat`).
 
 #### UI
 
