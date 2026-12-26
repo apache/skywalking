@@ -34,7 +34,6 @@ import org.apache.skywalking.banyandb.common.v1.BanyandbCommon.Metadata;
 import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase;
 import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.Property;
 import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.CompressionMethod;
-import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.EncodingMethod;
 import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.FieldSpec;
 import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.FieldType;
 import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.IndexRule;
@@ -550,7 +549,7 @@ public enum MetadataRegistry {
         }
     }
 
-    private FieldSpec parseFieldSpec(ModelColumn modelColumn) {
+    FieldSpec parseFieldSpec(ModelColumn modelColumn) {
         String colName = modelColumn.getColumnName().getStorageName();
         if (String.class.equals(modelColumn.getType())) {
             return FieldSpec.newBuilder().setName(colName)
@@ -561,7 +560,6 @@ public enum MetadataRegistry {
             return FieldSpec.newBuilder().setName(colName)
                     .setFieldType(FieldType.FIELD_TYPE_INT)
                     .setCompressionMethod(CompressionMethod.COMPRESSION_METHOD_ZSTD)
-                    .setEncodingMethod(EncodingMethod.ENCODING_METHOD_GORILLA)
                     .build();
         } else if (StorageDataComplexObject.class.isAssignableFrom(modelColumn.getType()) || JsonObject.class.equals(modelColumn.getType())) {
             return FieldSpec.newBuilder().setName(colName)

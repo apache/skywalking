@@ -1063,8 +1063,8 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
             throw new IllegalStateException("Measure: " + measure.getMetadata().getName() + " exist but can't find it from BanyanDB server");
         }
         final String name = nameOf(measure.getMetadata());
-        final Measure live = hisMeasure.toBuilder().clearUpdatedAt().clearCreatedAt().clearMetadata().build();
-        if (live.equals(measure.toBuilder().clearMetadata().build())) {
+        final Measure live = withoutFieldEncoding(hisMeasure).toBuilder().clearUpdatedAt().clearCreatedAt().clearMetadata().build();
+        if (live.equals(withoutFieldEncoding(measure).toBuilder().clearMetadata().build())) {
             opt.recordOutcome("measure", name, StorageManipulationOpt.Outcome.MATCHED, null);
             return true;
         }
@@ -1077,7 +1077,7 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
             .named("fields", fieldsOf(hisMeasure.getFieldsList()), fieldsOf(measure.getFieldsList()))
             .toString();
         return reconcileShape(opt, "measure", name, isPurelyAdditiveMeasure(measure, hisMeasure), diff,
-            () -> client.update(measure));
+            () -> client.update(preserveLiveFieldEncoding(measure, hisMeasure)));
     }
 
     /**
@@ -1221,9 +1221,9 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
             declared.getTagFamiliesList(), live.getTagFamiliesList(), declared.getEntity().getTagNamesList())) {
             return false;
         }
-        final Map<String, BanyandbDatabase.FieldSpec> declaredFields = declared.getFieldsList().stream()
+        final Map<String, BanyandbDatabase.FieldSpec> declaredFields = withoutFieldEncoding(declared).getFieldsList().stream()
             .collect(Collectors.toMap(BanyandbDatabase.FieldSpec::getName, f -> f, (a, b) -> a));
-        for (BanyandbDatabase.FieldSpec liveField : live.getFieldsList()) {
+        for (BanyandbDatabase.FieldSpec liveField : withoutFieldEncoding(live).getFieldsList()) {
             if (!liveField.equals(declaredFields.get(liveField.getName()))) {
                 return false;
             }
@@ -1324,10 +1324,44 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
     private static Map<String, String> fieldsOf(final List<BanyandbDatabase.FieldSpec> fieldSpecs) {
         final Map<String, String> fields = new TreeMap<>();
         for (final BanyandbDatabase.FieldSpec field : fieldSpecs) {
-            fields.put(field.getName(),
-                field.getFieldType() + "/" + field.getEncodingMethod() + "/" + field.getCompressionMethod());
+            fields.put(field.getName(), field.getFieldType() + "/" + field.getCompressionMethod());
         }
         return fields;
+    }
+
+    /**
+     * The declared measure to send in an update: each field that the live measure already has keeps the live
+     * encoding method. BanyanDB compares whole {@code FieldSpec}s on update, so a declared field without the
+     * deprecated encoding would look like a change of a legacy {@code ENCODING_METHOD_GORILLA} field. Fields the
+     * live measure does not have (new ones) stay without an encoding method, as in {@code CreateMeasure}.
+     */
+    static Measure preserveLiveFieldEncoding(final Measure declared, final Measure live) {
+        final Map<String, BanyandbDatabase.EncodingMethod> liveEncoding = new HashMap<>();
+        for (final BanyandbDatabase.FieldSpec field : live.getFieldsList()) {
+            liveEncoding.put(field.getName(), field.getEncodingMethod());
+        }
+        final Measure.Builder builder = declared.toBuilder();
+        for (int i = 0; i < builder.getFieldsCount(); i++) {
+            final BanyandbDatabase.EncodingMethod encoding = liveEncoding.get(builder.getFields(i).getName());
+            if (encoding != null) {
+                builder.getFieldsBuilder(i).setEncodingMethod(encoding);
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * The measure with the encoding method of every field cleared. BanyanDB selects the field encoding by itself and
+     * ignores {@code FieldSpec.encoding_method}, and OAP no longer sets it. A measure created by an earlier OAP
+     * stores {@code ENCODING_METHOD_GORILLA} on its integer fields, which is not a shape difference: comparing
+     * through this view keeps such a measure from being reported as changed, or updated, on every boot.
+     */
+    static Measure withoutFieldEncoding(final Measure measure) {
+        final Measure.Builder builder = measure.toBuilder();
+        for (int i = 0; i < builder.getFieldsCount(); i++) {
+            builder.getFieldsBuilder(i).clearEncodingMethod();
+        }
+        return builder.build();
     }
 
     /**

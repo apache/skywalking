@@ -43,6 +43,9 @@ public class ZabbixServer {
 
     public ZabbixServer(final ZabbixModuleConfig config,
                         final ZabbixMetrics metrics) {
+        if (config.getMaxFrameLength() <= 0) {
+            throw new IllegalArgumentException("maxFrameLength must be greater than 0");
+        }
         this.config = config;
         this.metrics = metrics;
     }
@@ -76,7 +79,7 @@ public class ZabbixServer {
         ChannelPipeline pipeline = channel.pipeline();
 
         // encoder and decoder
-        pipeline.addLast(new ZabbixProtocolDataCodec());
+        pipeline.addLast(new ZabbixProtocolDataCodec(config.getMaxFrameLength()));
         // handler
         pipeline.addLast(new ZabbixProtocolHandler(metrics));
     }

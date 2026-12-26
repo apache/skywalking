@@ -118,8 +118,13 @@ OpenTelemetry export.
 | DAG Import Errors | count | meter_airflow_dag_import_errors | DAG files that failed to parse |
 | DAG Bag Size | count | meter_airflow_dagbag_size | DAGs found in the last scheduler scan |
 | DAG Total Parse Time | seconds | meter_airflow_dag_total_parse_time | Time to scan and import queued DAG files |
-| DAG File Refresh Errors | count/min | meter_airflow_dag_file_refresh_error | DAG file load failures per minute |
-| Asset Updates | count/min | meter_airflow_asset_updates | Updated assets per minute |
+| DAG File Refresh Errors | count/min | meter_airflow_dag_file_refresh_error_by_instance | DAG file load failures per minute |
+| Asset Updates | count/min | meter_airflow_asset_updates_by_instance | Updated assets per minute |
+
+DAG File Refresh Errors and Asset Updates keep one series per host (label `host_name`). Add them up in the query, such as
+`aggregate_labels(meter_airflow_asset_updates_by_instance, sum)`. Until 11.1.0 their names had no suffix `_by_instance`,
+and their values were wrong with more than one host. Change the alarm rules and dashboards that name an old metric. Data
+stored under the old names is not carried over.
 
 ### Airflow Instance Supported Metrics
 

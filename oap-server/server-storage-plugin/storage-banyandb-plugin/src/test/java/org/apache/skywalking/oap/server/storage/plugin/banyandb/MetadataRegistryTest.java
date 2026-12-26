@@ -19,6 +19,13 @@
 package org.apache.skywalking.oap.server.storage.plugin.banyandb;
 
 import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.CompressionMethod;
+import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.EncodingMethod;
+import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.FieldSpec;
+import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.FieldType;
+import org.apache.skywalking.banyandb.database.v1.BanyandbDatabase.Measure;
+import org.apache.skywalking.oap.server.core.storage.model.ModelColumn;
+import org.apache.skywalking.oap.server.core.storage.model.ColumnName;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
 import org.junit.jupiter.api.AfterEach;
@@ -26,6 +33,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -106,5 +114,67 @@ class MetadataRegistryTest {
             MetadataRegistry.INSTANCE.evict(record);
             MetadataRegistry.INSTANCE.evict(metric);
         }, "evict must be a safe no-op for an absent entry across all model kinds");
+    }
+
+    @Test
+    void newIntegerFieldSpecLeavesEncodingUnsetAndKeepsCompression() {
+        final ModelColumn column = mock(ModelColumn.class);
+        final ColumnName name = mock(ColumnName.class);
+        when(name.getStorageName()).thenReturn("value");
+        when(column.getColumnName()).thenReturn(name);
+        for (final Class<?> type : new Class<?>[] {long.class, int.class}) {
+            when(column.getType()).thenAnswer(inv -> type);
+
+            final FieldSpec spec = MetadataRegistry.INSTANCE.parseFieldSpec(column);
+
+            assertEquals(FieldType.FIELD_TYPE_INT, spec.getFieldType());
+            assertEquals(CompressionMethod.COMPRESSION_METHOD_ZSTD, spec.getCompressionMethod());
+            assertEquals(EncodingMethod.ENCODING_METHOD_UNSPECIFIED, spec.getEncodingMethod());
+            assertFalse(spec.toString().contains("encoding_method"),
+                "a new schema must not carry encoding_method on the wire: " + spec);
+        }
+    }
+
+    @Test
+    void existingMeasureWithGorillaEncodedFieldStillMatchesNewDeclaredShape() {
+        final FieldSpec.Builder base = FieldSpec.newBuilder().setName("value")
+            .setFieldType(FieldType.FIELD_TYPE_INT)
+            .setCompressionMethod(CompressionMethod.COMPRESSION_METHOD_ZSTD);
+        // what an earlier OAP stored, and what this OAP declares.
+        final Measure live = Measure.newBuilder()
+            .addFields(base.clone().setEncodingMethod(EncodingMethod.ENCODING_METHOD_GORILLA)).build();
+        final Measure declared = Measure.newBuilder().addFields(base).build();
+
+        assertFalse(live.equals(declared), "precondition: the raw messages differ in the encoding method");
+        assertEquals(BanyanDBIndexInstaller.withoutFieldEncoding(declared),
+            BanyanDBIndexInstaller.withoutFieldEncoding(live),
+            "an old schema with GORILLA must compare equal to the new one without an encoding method");
+        assertEquals(CompressionMethod.COMPRESSION_METHOD_ZSTD,
+            BanyanDBIndexInstaller.withoutFieldEncoding(live).getFields(0).getCompressionMethod(),
+            "only the encoding is dropped from the comparison, compression stays");
+        // the declared (outgoing) message is left untouched by the helper
+        assertEquals(EncodingMethod.ENCODING_METHOD_GORILLA, live.getFields(0).getEncodingMethod());
+    }
+
+    @Test
+    void updateKeepsLegacyGorillaOnExistingFieldsAndLeavesNewFieldsUnset() {
+        final FieldSpec.Builder base = FieldSpec.newBuilder().setFieldType(FieldType.FIELD_TYPE_INT)
+            .setCompressionMethod(CompressionMethod.COMPRESSION_METHOD_ZSTD);
+        final Measure live = Measure.newBuilder()
+            .addFields(base.clone().setName("value").setEncodingMethod(EncodingMethod.ENCODING_METHOD_GORILLA))
+            .build();
+        final Measure declared = Measure.newBuilder()
+            .addFields(base.clone().setName("value"))
+            .addFields(base.clone().setName("new_value"))
+            .build();
+
+        final Measure sent = BanyanDBIndexInstaller.preserveLiveFieldEncoding(declared, live);
+
+        assertEquals(EncodingMethod.ENCODING_METHOD_GORILLA, sent.getFields(0).getEncodingMethod(),
+            "an existing field must keep its legacy encoding so the update does not change it");
+        assertEquals(EncodingMethod.ENCODING_METHOD_UNSPECIFIED, sent.getFields(1).getEncodingMethod(),
+            "a newly added field is sent without an encoding method");
+        assertEquals(EncodingMethod.ENCODING_METHOD_UNSPECIFIED, declared.getFields(0).getEncodingMethod(),
+            "the declared measure itself is not modified");
     }
 }

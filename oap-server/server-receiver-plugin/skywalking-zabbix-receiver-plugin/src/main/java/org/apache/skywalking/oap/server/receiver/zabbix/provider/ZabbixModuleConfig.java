@@ -44,4 +44,9 @@ public class ZabbixModuleConfig extends ModuleConfig {
      */
     private String activeFiles = Const.EMPTY_STRING;
 
+    /**
+     * Maximum accepted Zabbix protocol payload length in bytes
+     */
+    private int maxFrameLength = 4 * 1024 * 1024;
+
 }
