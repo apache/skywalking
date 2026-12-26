@@ -18,8 +18,15 @@
 
 package org.apache.skywalking.oap.server.admin.status;
 
+import com.google.common.util.concurrent.ListenableFuture;
 import com.google.gson.Gson;
+import io.grpc.ManagedChannel;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.alarm.AlarmModule;
@@ -43,6 +50,12 @@ import org.apache.skywalking.oap.server.library.module.Service;
 
 @Slf4j
 public class AlarmStatusQueryService implements Service {
+    /**
+     * The deadline of each gRPC call to another OAP node, counted from when the call is sent. The calls are fanned
+     * out in parallel and collected within one shared budget of the same length, so a stuck node cannot use up the
+     * time of the healthy nodes.
+     */
+    private static final long SYNC_STATUS_DEADLINE_MS = 3_000L;
     private final ModuleManager moduleManager;
     private final static Gson GSON = new Gson();
     private AlarmRulesWatcher alarmRulesWatcher;
@@ -79,110 +92,147 @@ public class AlarmStatusQueryService implements Service {
     }
 
     public ClusterAlarmStatus<InstanceAlarmStatus<AlarmRuleList>> getAlarmRules() {
-        ClusterAlarmStatus<InstanceAlarmStatus<AlarmRuleList>> result = new ClusterAlarmStatus<>();
-        List<RemoteClient> list = getRemoteClientManager().getRemoteClient();
-        for (RemoteClient remoteClient : list) {
-            String rulesInfo = null;
+        return queryCluster(
+            AlarmRequest.newBuilder()
+                        .setRequestType(AlarmRequest.RequestType.GET_ALARM_RULES)
+                        .build(),
+            AlarmRuleList.class,
+            () -> getAlarmStatusWatcher().getAlarmRules(),
+            "alarm rule list"
+        );
+    }
+
+    public ClusterAlarmStatus<InstanceAlarmStatus<AlarmRuleDetail>> getAlarmRuleById(final String ruleId) {
+        return queryCluster(
+            AlarmRequest.newBuilder()
+                        .setRequestType(AlarmRequest.RequestType.GET_ALARM_RULE_BY_ID)
+                        .setRuleId(ruleId)
+                        .build(),
+            AlarmRuleDetail.class,
+            () -> getAlarmStatusWatcher().getAlarmRuleById(ruleId),
+            "alarm rule detail by ID: " + ruleId
+        );
+    }
+
+    public ClusterAlarmStatus<InstanceAlarmStatus<AlarmRunningContext>> getAlarmRuleContext(
+        final String ruleId, final String entityName) {
+        return queryCluster(
+            AlarmRequest.newBuilder()
+                        .setRequestType(AlarmRequest.RequestType.GET_ALARM_RULE_CONTEXT)
+                        .setRuleId(ruleId)
+                        .setEntityName(entityName)
+                        .build(),
+            AlarmRunningContext.class,
+            () -> getAlarmStatusWatcher().getAlarmRuleContext(ruleId, entityName),
+            "alarm running context by ruleId: " + ruleId + " and entityName: " + entityName
+        );
+    }
+
+    private <T> ClusterAlarmStatus<InstanceAlarmStatus<T>> queryCluster(
+        final AlarmRequest alarmRequest,
+        final Class<T> resultType,
+        final Supplier<String> selfQuery,
+        final String what) {
+        final List<RemoteClient> remoteClients = getRemoteClientManager().getRemoteClient();
+        final List<InstanceAlarmStatus<T>> instances = new ArrayList<>(remoteClients.size());
+        for (int i = 0; i < remoteClients.size(); i++) {
+            instances.add(null);
+        }
+        final List<PendingQuery> pendingQueries = new ArrayList<>();
+        final long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SYNC_STATUS_DEADLINE_MS);
+        final StatusRequest statusRequest = StatusRequest.newBuilder().setAlarmRequest(alarmRequest).build();
+
+        for (int i = 0; i < remoteClients.size(); i++) {
+            final RemoteClient remoteClient = remoteClients.get(i);
+            if (remoteClient instanceof SelfRemoteClient) {
+                continue;
+            }
+            final ManagedChannel channel = remoteClient.getChannel();
+            if (channel == null) {
+                instances.set(i, toInstance(remoteClient, resultType, null, "channel not ready"));
+                continue;
+            }
+            try {
+                final RemoteServiceGrpc.RemoteServiceFutureStub stub =
+                    RemoteServiceGrpc.newFutureStub(channel)
+                                     .withDeadlineAfter(SYNC_STATUS_DEADLINE_MS, TimeUnit.MILLISECONDS);
+                pendingQueries.add(new PendingQuery(i, remoteClient, stub.syncStatus(statusRequest)));
+            } catch (RuntimeException e) {
+                log.warn("Failed to get {} from node {}.", what, remoteClient.getAddress(), e);
+                instances.set(i, toInstance(remoteClient, resultType, null, errorMessage(e)));
+            }
+        }
+
+        // Query this node only after the remote calls are sent, so local work does not delay them.
+        for (int i = 0; i < remoteClients.size(); i++) {
+            final RemoteClient remoteClient = remoteClients.get(i);
+            if (!(remoteClient instanceof SelfRemoteClient)) {
+                continue;
+            }
+            String payload = null;
             String errorMsg = null;
             try {
-                if (remoteClient instanceof SelfRemoteClient) {
-                    rulesInfo = getAlarmStatusWatcher().getAlarmRules();
-                } else {
-                    // get from remote oap in the cluster
-                    RemoteServiceGrpc.RemoteServiceBlockingStub stub = RemoteServiceGrpc.newBlockingStub(
-                        remoteClient.getChannel());
-                    AlarmRequest alarmRequest = AlarmRequest.newBuilder()
-                                                            .setRequestType(AlarmRequest.RequestType.GET_ALARM_RULES)
-                                                            .build();
-                    StatusResponse statusResponse = stub.syncStatus(
-                        StatusRequest.newBuilder().setAlarmRequest(alarmRequest).build());
-                    rulesInfo = statusResponse.getAlarmStatus();
-                }
-            } catch (Exception e) {
-                log.warn("Failed to get alarm rule list.", e);
-                errorMsg = e.getMessage();
+                payload = selfQuery.get();
+            } catch (RuntimeException e) {
+                log.warn("Failed to get {} from node {}.", what, remoteClient.getAddress(), e);
+                errorMsg = errorMessage(e);
             }
-            AlarmRuleList alarmRuleList = GSON.fromJson(rulesInfo, AlarmRuleList.class);
-            InstanceAlarmStatus<AlarmRuleList> instanceAlarmStatus = new InstanceAlarmStatus<>();
-            instanceAlarmStatus.setStatus(alarmRuleList);
-            instanceAlarmStatus.setAddress(remoteClient.getAddress().toString());
-            instanceAlarmStatus.setErrorMsg(errorMsg);
-            result.getOapInstances().add(instanceAlarmStatus);
+            instances.set(i, toInstance(remoteClient, resultType, payload, errorMsg));
         }
+
+        for (final PendingQuery pending : pendingQueries) {
+            String payload = null;
+            String errorMsg = null;
+            try {
+                payload = pending.future.get(
+                    Math.max(0L, deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS).getAlarmStatus();
+            } catch (TimeoutException e) {
+                pending.future.cancel(true);
+                errorMsg = "timeout";
+                log.warn("Timed out getting {} from node {}.", what, pending.remoteClient.getAddress());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                pending.future.cancel(true);
+                errorMsg = "interrupted";
+            } catch (ExecutionException e) {
+                final Throwable cause = e.getCause() == null ? e : e.getCause();
+                errorMsg = errorMessage(cause);
+                log.warn("Failed to get {} from node {}.", what, pending.remoteClient.getAddress(), cause);
+            }
+            instances.set(pending.index, toInstance(pending.remoteClient, resultType, payload, errorMsg));
+        }
+
+        final ClusterAlarmStatus<InstanceAlarmStatus<T>> result = new ClusterAlarmStatus<>();
+        result.setOapInstances(instances);
         return result;
     }
 
-    public ClusterAlarmStatus<InstanceAlarmStatus<AlarmRuleDetail>> getAlarmRuleById(String ruleId) {
-        ClusterAlarmStatus<InstanceAlarmStatus<AlarmRuleDetail>> result = new ClusterAlarmStatus<>();
-        List<RemoteClient> list = getRemoteClientManager().getRemoteClient();
-        for (RemoteClient remoteClient : list) {
-            String ruleDetail = null;
-            String errorMsg = null;
-            try {
-                if (remoteClient instanceof SelfRemoteClient) {
-                    ruleDetail = getAlarmStatusWatcher().getAlarmRuleById(ruleId);
-                } else {
-                    // get from remote oap in the cluster
-                    RemoteServiceGrpc.RemoteServiceBlockingStub stub = RemoteServiceGrpc.newBlockingStub(
-                        remoteClient.getChannel());
-                    AlarmRequest alarmRequest = AlarmRequest.newBuilder()
-                                                            .setRequestType(
-                                                                AlarmRequest.RequestType.GET_ALARM_RULE_BY_ID)
-                                                            .setRuleId(ruleId)
-                                                            .build();
-                    StatusResponse statusResponse = stub.syncStatus(
-                        StatusRequest.newBuilder().setAlarmRequest(alarmRequest).build());
-                    ruleDetail = statusResponse.getAlarmStatus();
-                }
-            } catch (Exception e) {
-                log.warn("Failed to get alarm rule detail by ID: {}.", ruleId, e);
-                errorMsg = e.getMessage();
-            }
-
-            AlarmRuleDetail alarmRuleDetail = GSON.fromJson(ruleDetail, AlarmRuleDetail.class);
-            InstanceAlarmStatus<AlarmRuleDetail> instanceAlarmRuleDetail = new InstanceAlarmStatus<>();
-            instanceAlarmRuleDetail.setStatus(alarmRuleDetail);
-            instanceAlarmRuleDetail.setAddress(remoteClient.getAddress().toString());
-            instanceAlarmRuleDetail.setErrorMsg(errorMsg);
-            result.getOapInstances().add(instanceAlarmRuleDetail);
-        }
-        return result;
+    private static <T> InstanceAlarmStatus<T> toInstance(final RemoteClient remoteClient,
+                                                         final Class<T> resultType,
+                                                         final String payload,
+                                                         final String errorMsg) {
+        final InstanceAlarmStatus<T> instance = new InstanceAlarmStatus<>();
+        instance.setStatus(GSON.fromJson(payload, resultType));
+        instance.setAddress(remoteClient.getAddress().toString());
+        instance.setErrorMsg(errorMsg);
+        return instance;
     }
 
-    public ClusterAlarmStatus<InstanceAlarmStatus<AlarmRunningContext>> getAlarmRuleContext(String ruleId, String entityName) {
-        ClusterAlarmStatus<InstanceAlarmStatus<AlarmRunningContext>> result = new ClusterAlarmStatus<>();
-        List<RemoteClient> list = getRemoteClientManager().getRemoteClient();
-        for (RemoteClient remoteClient : list) {
-            String context = null;
-            String errorMsg = null;
-            try {
-                if (remoteClient instanceof SelfRemoteClient) {
-                    context = getAlarmStatusWatcher().getAlarmRuleContext(ruleId, entityName);
-                } else {
-                    // get from remote oap in the cluster
-                    RemoteServiceGrpc.RemoteServiceBlockingStub stub = RemoteServiceGrpc.newBlockingStub(
-                        remoteClient.getChannel());
-                    AlarmRequest alarmRequest = AlarmRequest.newBuilder()
-                                                            .setRequestType(
-                                                                AlarmRequest.RequestType.GET_ALARM_RULE_CONTEXT)
-                                                            .setRuleId(ruleId)
-                                                            .setEntityName(entityName)
-                                                            .build();
-                    StatusResponse statusResponse = stub.syncStatus(
-                        StatusRequest.newBuilder().setAlarmRequest(alarmRequest).build());
-                    context = statusResponse.getAlarmStatus();
-                }
-            } catch (Exception e) {
-                log.warn("Failed to get alarm running context by ruleId: {} and entityName: {}.", ruleId, entityName, e);
-                errorMsg = e.getMessage();
-            }
-            AlarmRunningContext alarmRunningContext = GSON.fromJson(context, AlarmRunningContext.class);
-            InstanceAlarmStatus<AlarmRunningContext> runningContext = new InstanceAlarmStatus<>();
-            runningContext.setStatus(alarmRunningContext);
-            runningContext.setAddress(remoteClient.getAddress().toString());
-            runningContext.setErrorMsg(errorMsg);
-            result.getOapInstances().add(runningContext);
+    private static String errorMessage(final Throwable throwable) {
+        return throwable.getMessage() == null ? throwable.getClass().getSimpleName() : throwable.getMessage();
+    }
+
+    private static final class PendingQuery {
+        private final int index;
+        private final RemoteClient remoteClient;
+        private final ListenableFuture<StatusResponse> future;
+
+        private PendingQuery(final int index,
+                             final RemoteClient remoteClient,
+                             final ListenableFuture<StatusResponse> future) {
+            this.index = index;
+            this.remoteClient = remoteClient;
+            this.future = future;
         }
-        return result;
     }
 }

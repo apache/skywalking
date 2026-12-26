@@ -25,6 +25,7 @@ import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.common.ResponseHeaders;
+import com.linecorp.armeria.server.annotation.Blocking;
 import com.linecorp.armeria.server.annotation.Get;
 import com.linecorp.armeria.server.annotation.Header;
 import com.linecorp.armeria.server.annotation.Param;
@@ -64,6 +65,7 @@ import org.joda.time.DateTime;
  * - 400 Bad Request: Invalid request parameters (malformed TraceQL query, invalid duration format, etc.)
  * - 501 Not Implemented: TraceQL metrics endpoints, which no datasource serves
  */
+@Blocking
 public abstract class TraceQLApiHandler {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 

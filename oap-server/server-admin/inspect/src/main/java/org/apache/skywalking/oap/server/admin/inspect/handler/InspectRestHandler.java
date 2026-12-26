@@ -78,6 +78,7 @@ import org.apache.skywalking.oap.server.library.module.ModuleManager;
  * metric in a time range, decoded into MQE-ready form.
  */
 @Slf4j
+@Blocking
 public class InspectRestHandler {
 
     private static final int LIMIT_DEFAULT = 300;
@@ -419,7 +420,6 @@ public class InspectRestHandler {
      * (best-effort) value series are supported; {@code top_n} and record/heatmap shapes need a local
      * model and surface as an error.
      */
-    @Blocking
     @Post("/inspect/values")
     public HttpResponse listValues(final HttpData requestBody) {
         final InspectValuesRequest req;

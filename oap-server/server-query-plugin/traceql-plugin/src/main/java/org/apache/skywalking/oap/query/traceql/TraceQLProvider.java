@@ -83,6 +83,7 @@ public class TraceQLProvider extends ModuleProvider {
                                                             .build();
 
         httpServer = new HTTPServer(httpServerConfig);
+        httpServer.setBlockingTaskName("traceql-http");
         httpServer.initialize();
         if (config.isEnableDatasourceZipkin()) {
             // Register Zipkin-compatible Tempo API handler with /zipkin context path

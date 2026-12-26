@@ -103,5 +103,15 @@
             <artifactId>mockito-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!--
+          grpc-testing provides InProcessServerBuilder / InProcessChannelBuilder
+          for the alarm status query tests, so the gRPC deadline is exercised over
+          a real channel without TCP loopback.
+        -->
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

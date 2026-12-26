@@ -21,6 +21,7 @@ package org.apache.skywalking.oap.server.admin.status;
 import com.google.gson.Gson;
 import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.MediaType;
+import com.linecorp.armeria.server.annotation.Blocking;
 import com.linecorp.armeria.server.annotation.ExceptionHandler;
 import com.linecorp.armeria.server.annotation.Get;
 import com.linecorp.armeria.server.annotation.Param;
@@ -28,6 +29,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
 
 @Slf4j
+@Blocking
 @ExceptionHandler(StatusQueryExceptionHandler.class)
 public class AlarmStatusQueryHandler {
     private final static Gson GSON = new Gson();
