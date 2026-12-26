@@ -199,6 +199,7 @@
 * Stop setting `FieldSpec.encoding_method` (`ENCODING_METHOD_GORILLA`) on the integer fields of the BanyanDB schemas OAP creates. BanyanDB selects the field encoding by itself and ignores the setting; compression (`ZSTD`) is unchanged. A measure created by an earlier OAP, which still stores `ENCODING_METHOD_GORILLA`, is not reported as changed at boot, and when such a measure is updated for another change its existing fields keep the stored encoding method: the schema comparison ignores the deprecated field and updates send the live value.
 * Harden the Zabbix protocol decoder against oversized and overflowing frame lengths: compute the frame length with `long` arithmetic, reject declared lengths above the configurable `receiver-zabbix.maxFrameLength` (default 4 MiB) before buffering the frame, and add the `SW_RECEIVER_ZABBIX_MAX_FRAME_LENGTH` setting.
 * Skip GenAI evaluation results with a non-string value for a `STRING` task instead of converting the value to text.
+* Run the request parsing and content-filter compilation of the trace and Pod log stream handlers on the blocking task executor, so large request bodies or regular expressions do not stall the shared HTTP event loop.
 
 #### UI
 
