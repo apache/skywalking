@@ -26,6 +26,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.ai.evaluation.task.EvaluationTask;
+import org.apache.skywalking.oap.server.ai.evaluation.value.ValueType;
 
 @Slf4j
 public class EvaluationResultParser {
@@ -41,8 +42,8 @@ public class EvaluationResultParser {
                 }
 
                 final JsonObject metric = metricElement.getAsJsonObject();
-                final String value = getAsString(metric, "value");
-                final String reason = getAsString(metric, "reason");
+                final String value = getAsString(metric, "value", task.getValueType() == ValueType.STRING);
+                final String reason = getAsString(metric, "reason", false);
                 validate(task, value);
                 results.add(EvaluationResult.builder()
                                             .name(task.getName())
@@ -137,10 +138,13 @@ public class EvaluationResultParser {
         }
     }
 
-    private static String getAsString(final JsonObject object, final String memberName) {
+    private static String getAsString(final JsonObject object, final String memberName, final boolean requireString) {
         final JsonElement element = object.get(memberName);
         if (element == null || element.isJsonNull()) {
             throw new IllegalArgumentException("Missing or null evaluation result field: " + memberName);
+        }
+        if (requireString && (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString())) {
+            throw new IllegalArgumentException("Expected a string for evaluation result field: " + memberName);
         }
         return element.isJsonPrimitive() ? element.getAsString() : element.toString();
     }

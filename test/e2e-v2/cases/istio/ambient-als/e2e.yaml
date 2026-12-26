@@ -42,7 +42,7 @@ setup:
           --set meshConfig.defaultConfig.envoyAccessLogService.address=skywalking-oap.istio-system:11800 \
           --set meshConfig.enableEnvoyAccessLogService=true
         kubectl get crd gateways.gateway.networking.k8s.io &> /dev/null || \
-          kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.3.0-rc.1/standard-install.yaml
+          bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.3.0-rc.1/standard-install.yaml
         kubectl label namespace default istio.io/dataplane-mode=ambient
     - name: install waypoint
       command: istioctl waypoint apply --name simple-http-waypoint && sleep 10
@@ -54,9 +54,9 @@ setup:
       command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh helm
     - name: Install ECK operator CRDs
       command: |
-        helm pull oci://ghcr.io/apache/skywalking-helm/skywalking-helm \
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh helm pull oci://ghcr.io/apache/skywalking-helm/skywalking-helm \
           --version "0.0.0-${SW_KUBERNETES_COMMIT_SHA}" --untar
-        helm dep up skywalking-helm
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh helm dep up skywalking-helm
         tar xzf skywalking-helm/charts/eck-operator-3.3.1.tgz -C /tmp eck-operator/charts/eck-operator-crds
         helm -n istio-system install eck-crds /tmp/eck-operator/charts/eck-operator-crds \
           --create-namespace
@@ -84,13 +84,13 @@ setup:
           for: condition=available
     - name: Deploy demo services
       command: |
-        kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/platform/kube/bookinfo.yaml
-        kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/networking/bookinfo-gateway.yaml
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/platform/kube/bookinfo.yaml
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/networking/bookinfo-gateway.yaml
         # Enable TCP services
-        kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/platform/kube/bookinfo-ratings-v2.yaml
-        kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/platform/kube/bookinfo-db.yaml
-        kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/networking/destination-rule-all.yaml
-        kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/networking/virtual-service-ratings-db.yaml
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/platform/kube/bookinfo-ratings-v2.yaml
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/platform/kube/bookinfo-db.yaml
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/networking/destination-rule-all.yaml
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh kubectl apply -f https://raw.githubusercontent.com/istio/istio/$ISTIO_VERSION/samples/bookinfo/networking/virtual-service-ratings-db.yaml
       wait:
         - namespace: default
           resource: pod

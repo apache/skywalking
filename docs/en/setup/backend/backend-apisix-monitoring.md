@@ -70,6 +70,10 @@ Do **not** use the OpenTelemetry `service.name` resource attribute to name the s
 | HTTP Latency | ms | `meter_apisix_endpoint_http_latency` | Endpoint | Request latency for a route or upstream node | APISIX Prometheus plugin |
 | HTTP Bandwidth | KB | `meter_apisix_endpoint_bandwidth` | Endpoint | Ingress and egress bandwidth for a route or upstream node | APISIX Prometheus plugin |
 
+The service and endpoint metrics of the HTTP status and the bandwidth keep one series per APISIX node (label
+`service_instance_id`, since 11.2.0). Add them up in the query, such as
+`aggregate_labels(meter_apisix_sv_http_status_matched, sum(code))`.
+
 For Dashboard widget semantics and display units, see the Horizon UI [APISIX Dashboard reference](https://github.com/apache/skywalking-horizon-ui/blob/main/docs/dashboards/apisix.md).
 
 ### Customizations
