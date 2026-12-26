@@ -28,6 +28,10 @@
 #    "-P6H3M"    -- parses as "-6 hours and -3 minutes"
 #    "-P-6H+3M"  -- parses as "+6 hours and -3 minutes"
 # </pre>
+# Every istiod is scraped on its own, and the rules run on one scrape at a time, so a sum never adds up several istiod.
+# The counts therefore keep one series per istiod. A query adds them up, e.g.
+# aggregate_labels(meter_istio_pilot_xds_pushes, sum(type)).
+# The resource usage is the average of the istiod.
 expSuffix: tag({tags -> tags.cluster = 'istio-ctrl::' + tags.cluster}).service(['cluster', 'app'], Layer.MESH_CP)
 metricPrefix: meter_istio
 metricsRules:
@@ -48,14 +52,14 @@ metricsRules:
     exp: go_memstats_stack_inuse_bytes.tagEqual('app', 'istiod').sum(['cluster', 'app'])
   # CPU
   - name: cpu
-    exp: (process_cpu_seconds_total * 100).tagEqual('app', 'istiod').sum(['cluster', 'app']).rate('PT1M')
+    exp: (process_cpu_seconds_total * 100).tagEqual('app', 'istiod').rate('PT1M').sum(['cluster', 'app'])
   # Goroutines
   - name: go_goroutines
     exp: go_goroutines.tagEqual('app', 'istiod').sum(['cluster', 'app'])
   ## Pilot push info
   # Pilot pushes
   - name: pilot_xds_pushes
-    exp: pilot_xds_pushes.tagMatch('type', 'lds|cds|rds|eds').sum(['cluster', 'app', 'type']).irate()
+    exp: pilot_xds_pushes.tagMatch('type', 'lds|cds|rds|eds').sum(['cluster', 'app', 'type', 'service_instance_id']).irate()
   # Pilot Errors
   - name: pilot_xds_cds_reject
     exp: pilot_xds_cds_reject.tagEqual('app', 'istiod').sum(['cluster', 'app'])
@@ -65,19 +69,19 @@ metricsRules:
     exp: pilot_xds_rds_reject.tagEqual('app', 'istiod').sum(['cluster', 'app'])
   - name: pilot_xds_lds_reject
     exp: pilot_xds_lds_reject.tagEqual('app', 'istiod').sum(['cluster', 'app'])
-  - name: pilot_xds_write_timeout
-    exp: pilot_xds_write_timeout.tagEqual('app', 'istiod').sum(['cluster', 'app']).rate('PT1M')
-  - name: pilot_total_xds_internal_errors
-    exp: pilot_total_xds_internal_errors.tagEqual('app', 'istiod').sum(['cluster', 'app']).rate('PT1M')
-  - name: pilot_total_xds_rejects
-    exp: pilot_total_xds_rejects.tagEqual('app', 'istiod').sum(['cluster', 'app']).rate('PT1M')
-  - name: pilot_xds_push_context_errors
-    exp: pilot_xds_push_context_errors.tagEqual('app', 'istiod').sum(['cluster', 'app']).rate('PT1M')
-  - name: pilot_xds_push_timeout
-    exp: pilot_xds_push_timeout.tagEqual('app', 'istiod').sum(['cluster', 'app']).rate('PT1M')
+  - name: pilot_xds_write_timeout_by_instance
+    exp: pilot_xds_write_timeout.tagEqual('app', 'istiod').sum(['cluster', 'app', 'service_instance_id']).rate('PT1M')
+  - name: pilot_total_xds_internal_errors_by_instance
+    exp: pilot_total_xds_internal_errors.tagEqual('app', 'istiod').sum(['cluster', 'app', 'service_instance_id']).rate('PT1M')
+  - name: pilot_total_xds_rejects_by_instance
+    exp: pilot_total_xds_rejects.tagEqual('app', 'istiod').sum(['cluster', 'app', 'service_instance_id']).rate('PT1M')
+  - name: pilot_xds_push_context_errors_by_instance
+    exp: pilot_xds_push_context_errors.tagEqual('app', 'istiod').sum(['cluster', 'app', 'service_instance_id']).rate('PT1M')
+  - name: pilot_xds_push_timeout_by_instance
+    exp: pilot_xds_push_timeout.tagEqual('app', 'istiod').sum(['cluster', 'app', 'service_instance_id']).rate('PT1M')
   # Proxy Push Time
   - name: pilot_proxy_push_percentile
-    exp: pilot_proxy_convergence_time.sum(['cluster', 'app', 'le']).rate('PT1M').histogram().histogram_percentile([50,90,99])
+    exp: pilot_proxy_convergence_time.sum(['cluster', 'app', 'service_instance_id', 'le']).rate('PT1M').sum(['cluster', 'app', 'le']).histogram().histogram_percentile([50,90,99])
   # Conflicts
   - name: pilot_conflict_il
     exp: pilot_conflict_inbound_listener.tagEqual('app', 'istiod').sum(['cluster', 'app'])
@@ -97,12 +101,12 @@ metricsRules:
 
   ## Webhooks
   # Configuration Validation
-  - name: galley_validation_passed
-    exp: galley_validation_passed.tagEqual('app', 'istiod').sum(['cluster', 'app']).rate('PT1M')
-  - name: galley_validation_failed
-    exp: galley_validation_failed.tagEqual('app', 'istiod').sum(['cluster', 'app']).rate('PT1M')
+  - name: galley_validation_passed_by_instance
+    exp: galley_validation_passed.tagEqual('app', 'istiod').sum(['cluster', 'app', 'service_instance_id']).rate('PT1M')
+  - name: galley_validation_failed_by_instance
+    exp: galley_validation_failed.tagEqual('app', 'istiod').sum(['cluster', 'app', 'service_instance_id']).rate('PT1M')
   # Sidecar Injection
-  - name: sidecar_injection_success_total
-    exp: sidecar_injection_success_total.tagEqual('app', 'istiod').sum(['cluster', 'app']).rate('PT1M')
-  - name: sidecar_injection_failure_total
-    exp: sidecar_injection_failure_total.tagEqual('app', 'istiod').sum(['cluster', 'app']).rate('PT1M')
+  - name: sidecar_injection_success_total_by_instance
+    exp: sidecar_injection_success_total.tagEqual('app', 'istiod').sum(['cluster', 'app', 'service_instance_id']).rate('PT1M')
+  - name: sidecar_injection_failure_total_by_instance
+    exp: sidecar_injection_failure_total.tagEqual('app', 'istiod').sum(['cluster', 'app', 'service_instance_id']).rate('PT1M')

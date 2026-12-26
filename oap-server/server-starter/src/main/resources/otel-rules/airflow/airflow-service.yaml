@@ -16,6 +16,9 @@
 # Airflow cluster-level metrics from native OpenTelemetry export (SWIP-7).
 # Requires resource attribute `cluster` (set via OTEL_RESOURCE_ATTRIBUTES or Collector transform).
 # OAP maps resource `service.name` (default "Airflow") to tag `job_name`.
+# Every Airflow component pushes its own metrics, and the rules run on one push at a time, so a sum never adds up several
+# hosts. The *_by_instance counts therefore keep one series per host. A query adds them up, e.g.
+# aggregate_labels(meter_airflow_asset_updates_by_instance, sum).
 filter: "{ tags -> tags.job_name == 'Airflow' }"
 expSuffix: tag({tags -> tags.cluster = 'airflow::' + tags.cluster}).service(['cluster'], Layer.AIRFLOW)
 metricPrefix: meter_airflow
@@ -38,7 +41,7 @@ metricsRules:
     exp: airflow_dagbag_size.sum(['cluster'])
   - name: dag_total_parse_time
     exp: airflow_dag_processing_total_parse_time.sum(['cluster'])
-  - name: dag_file_refresh_error
-    exp: airflow_dag_file_refresh_error.sum(['cluster']).increase('PT1M')
-  - name: asset_updates
-    exp: airflow_asset_updates.sum(['cluster']).increase('PT1M')
+  - name: dag_file_refresh_error_by_instance
+    exp: airflow_dag_file_refresh_error.sum(['cluster', 'host_name']).increase('PT1M')
+  - name: asset_updates_by_instance
+    exp: airflow_asset_updates.sum(['cluster', 'host_name']).increase('PT1M')
