@@ -200,6 +200,7 @@
 * Harden the Zabbix protocol decoder against oversized and overflowing frame lengths: compute the frame length with `long` arithmetic, reject declared lengths above the configurable `receiver-zabbix.maxFrameLength` (default 4 MiB) before buffering the frame, and add the `SW_RECEIVER_ZABBIX_MAX_FRAME_LENGTH` setting.
 * Skip GenAI evaluation results with a non-string value for a `STRING` task instead of converting the value to text.
 * Reject non-positive periods and fixed delays in the virtual thread scheduler so invalid intervals cannot run a periodic task in a tight loop.
+* Keep slow SQL statements and TAL `cut` results valid UTF-16 when the length limit falls between the two halves of a supplementary character. Drop that character to stay within the limit.
 
 #### UI
 

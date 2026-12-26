@@ -79,6 +79,9 @@ public final class StringUtil {
         if (isEmpty(str) || str.length() <= threshold) {
             return str;
         }
+        if (threshold > 0 && Character.isSurrogatePair(str.charAt(threshold - 1), str.charAt(threshold))) {
+            return str.substring(0, threshold - 1);
+        }
         return str.substring(0, threshold);
     }
 
