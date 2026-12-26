@@ -22,20 +22,46 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 public class MultipleFilesChangeMonitorTest {
     private static final String FILE_NAME = "FileChangeMonitorTest.tmp";
     private static final String PERIOD_FILE_NAME = "FileChangeMonitorPeriodTest.tmp";
+
+    @Test
+    public void shouldRetryFailedReadWithUnchangedTimestamp(@TempDir Path directory) throws IOException {
+        // A directory cannot be read as a file, even when the test runs as root.
+        Path watched = Files.createDirectory(directory.resolve("watched"));
+        FileTime timestamp = Files.getLastModifiedTime(watched);
+        AtomicReference<byte[]> received = new AtomicReference<>();
+        MultipleFilesChangeMonitor monitor = new MultipleFilesChangeMonitor(
+            0, contents -> received.set(contents.get(0)), watched.toString());
+
+        monitor.checkAndNotify();
+        assertNull(received.get());
+
+        Files.delete(watched);
+        byte[] content = "updated".getBytes(StandardCharsets.UTF_8);
+        Files.write(watched, content);
+        Files.setLastModifiedTime(watched, timestamp);
+        assertEquals(timestamp.toMillis(), watched.toFile().lastModified());
+        monitor.checkAndNotify();
+        assertArrayEquals(content, received.get());
+    }
 
     @Test
     public void test() throws InterruptedException, IOException {
