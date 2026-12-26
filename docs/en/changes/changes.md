@@ -200,6 +200,8 @@
 * Harden the Zabbix protocol decoder against oversized and overflowing frame lengths: compute the frame length with `long` arithmetic, reject declared lengths above the configurable `receiver-zabbix.maxFrameLength` (default 4 MiB) before buffering the frame, and add the `SW_RECEIVER_ZABBIX_MAX_FRAME_LENGTH` setting.
 * Skip GenAI evaluation results with a non-string value for a `STRING` task instead of converting the value to text.
 * Reject non-positive periods and fixed delays in the virtual thread scheduler so invalid intervals cannot run a periodic task in a tight loop.
+* Zipkin receiver: store a span that has neither tags nor annotations. The Virtual GenAI analysis failed on such a span, so the receiver dropped it, though it answered `202`.
+* Fix lost Zipkin spans that share a span ID on Elasticsearch, OpenSearch, MySQL and PostgreSQL. A client and its server can share the span ID, as B3 propagation allows, and so can the consumers of one message, but a span was stored under its trace ID and span ID only: one of them replaced the other, or its insert failed on a duplicate key, which on PostgreSQL also lost the other spans of the insert batch. The storage ID now also has the kind, the service name and the IP of the reporting side, so all of them are kept, as BanyanDB already did. An event of eBPF profiling goes to the client's or the server's span of such a pair by its own side, and the TraceQL search names the trace after the client's span.
 
 #### UI
 

@@ -24,6 +24,7 @@ import io.vavr.Tuple2;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -226,6 +227,8 @@ public class ZipkinQueryService {
 
         final List<Tuple2<Integer, Span>> spanWithIndex = IntStream.range(0, spans.size()).mapToObj(i -> Tuple.of(i, spans.get(i))).collect(
             Collectors.toList());
+        final List<Tuple2<Integer, Span>> serverSpans = spanWithIndex.stream()
+            .filter(s -> isServer(s._2)).collect(Collectors.toList());
 
         // sort by start time
         events.sort((e1, e2) -> {
@@ -260,16 +263,23 @@ public class ZipkinQueryService {
                 // find matched span
                 Integer target = targets.get(targetKey);
                 if (target == null) {
-                    Tuple2<Integer, Span> matchesSpan = spanWithIndex.stream().filter(s -> Objects.equals(s._2.id(), spanId)).
-                                                                     findFirst().orElse(null);
+                    // A client and its server can share the span ID, and the event names the client's span.
+                    Tuple2<Integer, Span> matchesSpan = spanWithIndex.stream()
+                        .filter(s -> Objects.equals(s._2.id(), spanId))
+                        .min(Comparator.comparing(s -> isServer(s._2)))
+                        .orElse(null);
                     if (matchesSpan == null) {
                         continue;
                     }
 
                     if (serverSide) {
-                        final String parentSpanId = matchesSpan._2.id();
-                        matchesSpan = spanWithIndex.stream().filter(s -> Objects.equals(s._2.parentId(), parentSpanId)
-                            && Objects.equals(s._2.kind(), Span.Kind.SERVER)).findFirst().orElse(matchesSpan);
+                        // The server's span shares the ID of the client's span, or is a child of the span named.
+                        final boolean namesClient = !isServer(matchesSpan._2);
+                        matchesSpan = serverSpans.stream()
+                            .filter(s -> namesClient && Objects.equals(s._2.id(), spanId)).findFirst()
+                            .or(() -> serverSpans.stream()
+                                .filter(s -> Objects.equals(s._2.parentId(), spanId)).findFirst())
+                            .orElse(matchesSpan);
                     }
 
                     target = matchesSpan._1;
@@ -282,6 +292,11 @@ public class ZipkinQueryService {
 
         // re-build modified spans
         builders.forEach((index, builder) -> spans.set(index, builder.build()));
+    }
+
+    /** The kind is optional, but only a server marks its span as shared. */
+    private static boolean isServer(final Span span) {
+        return span.kind() == Span.Kind.SERVER || Boolean.TRUE.equals(span.shared());
     }
 
     private void appendEventDebuggable(Span.Builder span, String eventName, SpanAttachedEvent event) {
