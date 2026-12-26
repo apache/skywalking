@@ -55,7 +55,9 @@
         <h2.version>2.1.210</h2.version>
         <mysql.version>8.0.13</mysql.version>
         <lombok.version>1.18.40</lombok.version>
-        <kafka-clients.version>3.9.2</kafka-clients.version>
+        <!-- Needs Java 11, and most cases run these services on Java 8: a case that sets kafka_enable has to use a
+             Java 11 image. -->
+        <kafka-clients.version>4.2.2</kafka-clients.version>
 
         <maven-failsafe-plugin.version>2.22.0</maven-failsafe-plugin.version>
         <maven-compiler-plugin.version>3.13.0</maven-compiler-plugin.version>

@@ -34,6 +34,7 @@ services:
     extends:
       file: ../../script/docker-compose/base-compose.yml
       service: provider
+    image: "ghcr.io/apache/skywalking-java/skywalking-java:${SW_AGENT_JAVA_COMMIT}-java11"
     environment:
       SW_METER_REPORT_INTERVAL: 5
       kafka_enable: "true"
@@ -51,6 +52,7 @@ services:
     extends:
       file: ../../script/docker-compose/base-compose.yml
       service: consumer
+    image: "ghcr.io/apache/skywalking-java/skywalking-java:${SW_AGENT_JAVA_COMMIT}-java11"
     environment:
       SW_AGENT_COLLECTOR_BACKEND_SERVICES: oap:11800
       SW_AGENT_NAME: e2e-service-consumer

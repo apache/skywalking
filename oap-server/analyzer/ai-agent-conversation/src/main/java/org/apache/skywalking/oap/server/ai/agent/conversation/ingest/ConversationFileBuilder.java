@@ -301,7 +301,7 @@ public class ConversationFileBuilder implements LALOutputBuilder {
         record.setConversation(conversation);
         record.setRound(round);
         record.setSessionFromTime(Times.millis(sessionFromTime));
-        record.setTitle(clip(title, AIAgentSessionFlowRecord.TITLE_MAX_LENGTH));
+        record.setTitle(StringUtil.cut(title, AIAgentSessionFlowRecord.TITLE_MAX_LENGTH));
         record.setTalks(talks);
         record.setSteps(steps);
         record.setStreams(streams);
@@ -332,11 +332,6 @@ public class ConversationFileBuilder implements LALOutputBuilder {
         if (counter != null) {
             counter.inc();
         }
-    }
-
-    @Nullable
-    private static String clip(@Nullable final String value, final int max) {
-        return value == null || value.length() <= max ? value : value.substring(0, max);
     }
 
     @Override

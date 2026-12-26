@@ -28,6 +28,7 @@ import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.skywalking.e2e.E2EConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import zipkin2.Endpoint;
@@ -35,6 +36,7 @@ import zipkin2.Span;
 import zipkin2.codec.SpanBytesEncoder;
 
 @RestController
+@ConditionalOnExpression("#{'true'.equals(environment['kafka_enable'])}")
 public class ZipkinKafkaProduceController {
     private final KafkaProducer<byte[], byte[]> producer;
     private final E2EConfiguration config;
