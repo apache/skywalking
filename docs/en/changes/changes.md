@@ -202,6 +202,7 @@
 * Reject non-positive periods and fixed delays in the virtual thread scheduler so invalid intervals cannot run a periodic task in a tight loop.
 * Keep slow SQL statements and TAL `cut` results valid UTF-16 when the length limit falls between the two halves of a supplementary character. Drop that character to stay within the limit.
 * Retry reading a watched file after an I/O failure even if its modification time stays the same. Restoring read access to a rotated certificate or credentials file now lets OAP reload it without another edit.
+* Resolve classpath files and directories from file URIs so TAL and LAL can list rules and OpenAPI can discover definitions when the installation path contains spaces or non-ASCII characters.
 
 #### UI
 
