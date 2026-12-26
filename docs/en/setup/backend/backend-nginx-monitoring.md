@@ -74,36 +74,42 @@ server {
 ```
 
 #### Nginx Service Supported Metrics 
-| Monitoring Panel        | Unit | Metric Name                                                                                   | Catalog | Description                                          | Data Source                    |
-|-------------------------|------|-----------------------------------------------------------------------------------------------|---------|------------------------------------------------------|--------------------------------|
-| HTTP Request Trend      |      | meter_nginx_service_http_requests                                                             | Service | The increment rate of HTTP requests                  | nginx-lua-prometheus           |
-| HTTP Latency            | ms   | meter_nginx_service_http_latency                                                              | Service | The increment rate of the latency of HTTP requests   | nginx-lua-prometheus           |
-| HTTP Bandwidth          | KB   | meter_nginx_service_bandwidth                                                                 | Service | The increment rate of the bandwidth of HTTP requests | nginx-lua-prometheus           |
-| HTTP Connections        |      | meter_nginx_service_http_connections                                                          | Service | The avg number of the connections                    | nginx-lua-prometheus           |
-| HTTP Status Trend       |      | meter_nginx_service_http_status                                                               | Service | The increment rate of the status of HTTP requests    | nginx-lua-prometheus           |
-| HTTP Status 4xx Percent | %    | meter_nginx_service_http_4xx_requests_increment / meter_nginx_service_http_requests_increment | Service | The percentage of 4xx status of HTTP requests        | nginx-lua-prometheus           |
-| HTTP Status 5xx Percent | %    | meter_nginx_service_http_5xx_requests_increment / meter_nginx_service_http_requests_increment | Service | The percentage of 4xx status of HTTP requests        | nginx-lua-prometheus           |
+| Monitoring Panel        | Unit | Metric Name                                                                                                                                       | Catalog | Description                                          | Data Source          |
+|-------------------------|------|---------------------------------------------------------------------------------------------------------------------------------------------------|---------|------------------------------------------------------|----------------------|
+| HTTP Request Trend      |      | meter_nginx_service_http_requests                                                                                                                 | Service | The increment rate of HTTP requests                  | nginx-lua-prometheus |
+| HTTP Latency            | ms   | meter_nginx_service_http_latency                                                                                                                  | Service | The increment rate of the latency of HTTP requests   | nginx-lua-prometheus |
+| HTTP Bandwidth          | KB   | meter_nginx_service_http_bandwidth                                                                                                                | Service | The increment rate of the bandwidth of HTTP requests | nginx-lua-prometheus |
+| HTTP Connections        |      | meter_nginx_service_http_connections                                                                                                              | Service | The avg number of the connections                    | nginx-lua-prometheus |
+| HTTP Status Trend       |      | meter_nginx_service_http_status                                                                                                                   | Service | The increment rate of the status of HTTP requests    | nginx-lua-prometheus |
+| HTTP Status 4xx Percent | %    | aggregate_labels(meter_nginx_service_http_4xx_requests_increment, sum) / aggregate_labels(meter_nginx_service_http_requests_increment, sum) * 100 | Service | The percentage of 4xx status of HTTP requests        | nginx-lua-prometheus |
+| HTTP Status 5xx Percent | %    | aggregate_labels(meter_nginx_service_http_5xx_requests_increment, sum) / aggregate_labels(meter_nginx_service_http_requests_increment, sum) * 100 | Service | The percentage of 5xx status of HTTP requests        | nginx-lua-prometheus |
 
 #### Nginx Instance Supported Metrics
-| Monitoring Panel          | Unit | Metric Name                                                                                     | Catalog  | Description                                          | Data Source                    |
-|---------------------------|------|-------------------------------------------------------------------------------------------------|----------|------------------------------------------------------|--------------------------------|
-| HTTP Request Trend        |      | meter_nginx_instance_http_requests                                                              | Instance | The increment rate of HTTP requests                  | nginx-lua-prometheus           |
-| HTTP Latency              | ms   | meter_nginx_instance_http_latency                                                               | Instance | The increment rate of the latency of HTTP requests   | nginx-lua-prometheus           |
-| HTTP Bandwidth            | KB   | meter_nginx_instance_bandwidth                                                                  | Instance | The increment rate of the bandwidth of HTTP requests | nginx-lua-prometheus           |
-| HTTP Connections          |      | meter_nginx_instance_http_connections                                                           | Instance | The avg number of the connections                    | nginx-lua-prometheus           |
-| HTTP Status Trend         |      | meter_nginx_instance_http_status                                                                | Instance | The increment rate of the status of HTTP requests    | nginx-lua-prometheus           |
-| HTTP Status 4xx Percent   | %    | meter_nginx_instance_http_4xx_requests_increment / meter_nginx_instance_http_requests_increment | Instance | The percentage of 4xx status of HTTP requests        | nginx-lua-prometheus           |
-| HTTP Status 5xx Percent   | %    | meter_nginx_instance_http_5xx_requests_increment / meter_nginx_instance_http_requests_increment | Instance | The percentage of 4xx status of HTTP requests        | nginx-lua-prometheus           |
+| Monitoring Panel        | Unit | Metric Name                                                                                           | Catalog  | Description                                          | Data Source          |
+|-------------------------|------|-------------------------------------------------------------------------------------------------------|----------|------------------------------------------------------|----------------------|
+| HTTP Request Trend      |      | meter_nginx_instance_http_requests                                                                    | Instance | The increment rate of HTTP requests                  | nginx-lua-prometheus |
+| HTTP Latency            | ms   | meter_nginx_instance_http_latency                                                                     | Instance | The increment rate of the latency of HTTP requests   | nginx-lua-prometheus |
+| HTTP Bandwidth          | KB   | meter_nginx_instance_http_bandwidth                                                                   | Instance | The increment rate of the bandwidth of HTTP requests | nginx-lua-prometheus |
+| HTTP Connections        |      | meter_nginx_instance_http_connections                                                                 | Instance | The avg number of the connections                    | nginx-lua-prometheus |
+| HTTP Status Trend       |      | meter_nginx_instance_http_status                                                                      | Instance | The increment rate of the status of HTTP requests    | nginx-lua-prometheus |
+| HTTP Status 4xx Percent | %    | meter_nginx_instance_http_4xx_requests_increment / meter_nginx_instance_http_requests_increment * 100 | Instance | The percentage of 4xx status of HTTP requests        | nginx-lua-prometheus |
+| HTTP Status 5xx Percent | %    | meter_nginx_instance_http_5xx_requests_increment / meter_nginx_instance_http_requests_increment * 100 | Instance | The percentage of 5xx status of HTTP requests        | nginx-lua-prometheus |
 
 #### Nginx Endpoint Supported Metrics
-| Monitoring Panel        | Unit | Metric Name                                                                                     | Catalog  | Description                                          | Data Source          |
-|-------------------------|------|-------------------------------------------------------------------------------------------------|----------|------------------------------------------------------|----------------------|
-| HTTP Request Trend      |      | meter_nginx_endpoint_http_requests                                                              | Endpoint | The increment rate of HTTP requests                  | nginx-lua-prometheus |
-| HTTP Latency            | ms   | meter_nginx_endpoint_http_latency                                                               | Endpoint | The increment rate of the latency of HTTP requests   | nginx-lua-prometheus |
-| HTTP Bandwidth          | KB   | meter_nginx_endpoint_bandwidth                                                                  | Endpoint | The increment rate of the bandwidth of HTTP requests | nginx-lua-prometheus |
-| HTTP Status Trend       |      | meter_nginx_endpoint_http_status                                                                | Endpoint | The increment rate of the status of HTTP requests    | nginx-lua-prometheus |
-| HTTP Status 4xx Percent | %    | meter_nginx_endpoint_http_4xx_requests_increment / meter_nginx_endpoint_http_requests_increment | Endpoint | The percentage of 4xx status of HTTP requests        | nginx-lua-prometheus |
-| HTTP Status 5xx Percent | %    | meter_nginx_endpoint_http_5xx_requests_increment / meter_nginx_endpoint_http_requests_increment | Endpoint | The percentage of 4xx status of HTTP requests        | nginx-lua-prometheus |
+| Monitoring Panel        | Unit | Metric Name                                                                                                                                                                 | Catalog  | Description                                          | Data Source          |
+|-------------------------|------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------------------------------------------------------|----------------------|
+| HTTP Request Trend      |      | meter_nginx_endpoint_http_requests_by_instance                                                                                                                              | Endpoint | The increment rate of HTTP requests                  | nginx-lua-prometheus |
+| HTTP Latency            | ms   | meter_nginx_endpoint_http_latency                                                                                                                                           | Endpoint | The increment rate of the latency of HTTP requests   | nginx-lua-prometheus |
+| HTTP Bandwidth          | KB   | meter_nginx_endpoint_http_bandwidth                                                                                                                                         | Endpoint | The increment rate of the bandwidth of HTTP requests | nginx-lua-prometheus |
+| HTTP Status Trend       |      | meter_nginx_endpoint_http_status                                                                                                                                            | Endpoint | The increment rate of the status of HTTP requests    | nginx-lua-prometheus |
+| HTTP Status 4xx Percent | %    | aggregate_labels(meter_nginx_endpoint_http_4xx_requests_increment_by_instance, sum) / aggregate_labels(meter_nginx_endpoint_http_requests_increment_by_instance, sum) * 100 | Endpoint | The percentage of 4xx status of HTTP requests        | nginx-lua-prometheus |
+| HTTP Status 5xx Percent | %    | aggregate_labels(meter_nginx_endpoint_http_5xx_requests_increment_by_instance, sum) / aggregate_labels(meter_nginx_endpoint_http_requests_increment_by_instance, sum) * 100 | Endpoint | The percentage of 5xx status of HTTP requests        | nginx-lua-prometheus |
+
+All of them except the latency keep one series per NGINX (label `service_instance_id`). Add them up in the query, such as
+`aggregate_labels(meter_nginx_endpoint_http_requests_by_instance, sum)` or
+`aggregate_labels(meter_nginx_endpoint_http_status, sum(status))`. Until 11.1.0 the names had no suffix
+`_by_instance`, there was no label `service_instance_id`, and the values were wrong with more than one NGINX. Change the
+alarm rules and dashboards that name an old metric. Data stored under the old names is not carried over.
 
 ### Customizations
 You can customize your own metrics/expression/dashboard panel.

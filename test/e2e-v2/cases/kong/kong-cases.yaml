@@ -68,9 +68,9 @@ cases:
     expected: expected/metrics-has-value-label-percentile.yml
 
   # Endpoint metrics
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_kong_endpoint_http_bandwidth --service-name=kong::kong-cluster --instance-name=kong-1:8001 --endpoint-name=sw_route
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_kong_endpoint_http_bandwidth,sum(direction))' --service-name=kong::kong-cluster --instance-name=kong-1:8001 --endpoint-name=sw_route
     expected: expected/metrics-has-value-label-bandwidth-endpoint.yml
-  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_kong_endpoint_http_status --service-name=kong::kong-cluster --instance-name=kong-1:8001 --endpoint-name=sw_route
+  - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_kong_endpoint_http_status,sum(code))' --service-name=kong::kong-cluster --instance-name=kong-1:8001 --endpoint-name=sw_route
     expected: expected/metrics-has-value-label-status.yml
   - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=meter_kong_endpoint_kong_latency --service-name=kong::kong-cluster --instance-name=kong-1:8001 --endpoint-name=sw_route
     expected: expected/metrics-has-value-label-percentile.yml

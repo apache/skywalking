@@ -1,0 +1,82 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The harness primes cumulative counters with half their value. The samples without gen_ai_backend are those of a gateway
+# before Agent Router 1.2: they count in the metrics of the pod, but give no backend.
+script: oap-server/server-starter/src/main/resources/otel-rules/envoy-ai-gateway/gateway-instance.yaml
+input:
+  gen_ai_server_request_duration: &buckets
+    - labels: {service_name: gateway, service_instance_id: pod-a, le: '0.025'}
+      value: 4
+    - labels: {service_name: gateway, service_instance_id: pod-a, le: '0.75'}
+      value: 2
+  gen_ai_server_time_to_first_token: *buckets
+  gen_ai_server_time_per_output_token: *buckets
+  gen_ai_server_request_duration_count: &count
+    - labels: &model {service_name: gateway, service_instance_id: pod-a, gen_ai_provider_name: provider, gen_ai_response_model: model}
+      value: 6
+    - labels: &backend {service_name: gateway, service_instance_id: pod-a, gen_ai_provider_name: provider, gen_ai_response_model: model, gen_ai_backend: default/openai}
+      value: 8
+    - labels: &failed {service_name: gateway, service_instance_id: pod-a, gen_ai_provider_name: provider, gen_ai_response_model: model, gen_ai_backend: default/openai, error_type: _OTHER}
+      value: 4
+  gen_ai_server_time_to_first_token_count: *count
+  gen_ai_server_time_per_output_token_count: *count
+  gen_ai_server_request_duration_sum: &sum
+    - labels: *model
+      value: 1.5
+    - labels: *backend
+      value: 2
+    - labels: *failed
+      value: 1
+  gen_ai_server_time_to_first_token_sum: *sum
+  gen_ai_server_time_per_output_token_sum: *sum
+  gen_ai_client_token_usage_sum:
+    - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_provider_name: provider, gen_ai_response_model: model, gen_ai_token_type: input}
+      value: 12
+    - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_provider_name: provider, gen_ai_response_model: model, gen_ai_token_type: output}
+      value: 8
+    - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai, gen_ai_token_type: input}
+      value: 20
+    - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai, gen_ai_token_type: cached_input}
+      value: 16
+expected:
+  meter_envoy_ai_gw_instance_request_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a}
+        value: 9
+  meter_envoy_ai_gw_instance_error_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a}
+        value: 2
+  meter_envoy_ai_gw_instance_backend_request_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai}
+        value: 6
+  meter_envoy_ai_gw_instance_backend_error_cpm:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai}
+        value: 2
+  meter_envoy_ai_gw_instance_backend_token_rate:
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai, gen_ai_token_type: input}
+        value: 10
+      - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai, gen_ai_token_type: cached_input}
+        value: 8
+  meter_envoy_ai_gw_instance_backend_latency_avg: &backendAvg
+    samples:
+      - labels: {service_name: gateway, service_instance_id: pod-a, gen_ai_backend: default/openai}
+        value: 250
+  meter_envoy_ai_gw_instance_backend_ttft_avg: *backendAvg
+  meter_envoy_ai_gw_instance_backend_tpot_avg: *backendAvg

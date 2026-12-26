@@ -29,6 +29,9 @@
 #    "-P-6H+3M"  -- parses as "+6 hours and -3 minutes"
 # </pre>
 
+# Every broker is scraped on its own, and the rules run on one scrape at a time, so a sum never adds up several brokers.
+# The *_by_instance rates therefore keep one series per broker. A query adds them up, e.g.
+# aggregate_labels(meter_activemq_cluster_enqueue_rate_by_instance, sum).
 filter: "{ tags -> tags.job_name == 'activemq-monitoring' }" # The OpenTelemetry job name
 expSuffix: tag({tags -> tags.cluster = 'activemq::' + tags.cluster}).service(['cluster'], Layer.ACTIVEMQ)
 metricPrefix: meter_activemq_cluster
@@ -76,17 +79,17 @@ metricsRules:
   - name: gc_parallel_young_collection_time
     exp: java_lang_GarbageCollector_CollectionTime.tagEqual('name','PS Scavenge').sum(['cluster','service_instance_id']).increase("PT1M")
   # Number of messages that have been sent to the broker per second.
-  - name: enqueue_rate
-    exp: org_apache_activemq_Broker_TotalEnqueueCount.sum((['cluster'])).rate("PT1M")
+  - name: enqueue_rate_by_instance
+    exp: org_apache_activemq_Broker_TotalEnqueueCount.sum(['cluster','service_instance_id']).rate("PT1M")
   # Number of messages that have been acknowledged or discarded on the broker per second.
-  - name: dequeue_rate
-    exp: org_apache_activemq_Broker_TotalDequeueCount.sum(['cluster']).rate("PT1M")
+  - name: dequeue_rate_by_instance
+    exp: org_apache_activemq_Broker_TotalDequeueCount.sum(['cluster','service_instance_id']).rate("PT1M")
   # Number of messages that has been delivered to consumers per second.
-  - name: dispatch_rate
-    exp: org_apache_activemq_Broker_DispatchCount.sum(['cluster']).rate("PT1M")
+  - name: dispatch_rate_by_instance
+    exp: org_apache_activemq_Broker_DispatchCount.sum(['cluster','service_instance_id']).rate("PT1M")
   # Number of messages that have been expired per second.
-  - name: expired_rate
-    exp: org_apache_activemq_Broker_ExpiredCount.sum(['cluster']).rate("PT1M")
+  - name: expired_rate_by_instance
+    exp: org_apache_activemq_Broker_ExpiredCount.sum(['cluster','service_instance_id']).rate("PT1M")
   # The average time a message was held on this cluster.
   - name: average_enqueue_time
     exp: org_apache_activemq_Broker_AverageEnqueueTime.avg(['cluster'])
