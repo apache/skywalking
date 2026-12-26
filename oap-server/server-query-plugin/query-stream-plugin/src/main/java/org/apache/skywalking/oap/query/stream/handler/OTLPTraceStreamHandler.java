@@ -39,7 +39,10 @@ import org.apache.skywalking.oap.server.library.util.StringUtil;
 /**
  * {@code POST /query/stream/otlp-traces}: the traces the TraceQL search {@code GET /otlp/api/search} returns for the same
  * condition, on the storages that can stream them.
+ *
+ * <p>Blocking, because parsing a long TraceQL expression would hold up the other requests of the event loop.
  */
+@Blocking
 @RequiredArgsConstructor
 public class OTLPTraceStreamHandler {
     private final StreamResponder responder;
@@ -47,10 +50,6 @@ public class OTLPTraceStreamHandler {
     private final NamingControl namingControl;
     private final ConfigService configService;
 
-    /**
-     * Blocking, because parsing a long TraceQL expression would hold up the other requests of the event loop.
-     */
-    @Blocking
     @Post("/query/stream/otlp-traces")
     public HttpResponse traces(final ServiceRequestContext ctx, final AggregatedHttpRequest request) {
         final int spansPerSpanSet;

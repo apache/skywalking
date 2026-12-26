@@ -70,6 +70,17 @@ public class StringUtilTest {
     }
 
     @Test
+    public void testCutAtSurrogatePair() {
+        String face = "\uD83D\uDE00";
+        String statement = "SELECT '" + face + "'";
+        assertEquals("SELECT '", StringUtil.cut(statement, 8));
+        assertEquals("SELECT '", StringUtil.cut(statement, 9));
+        assertEquals("SELECT '" + face, StringUtil.cut(statement, 10));
+        assertEquals("", StringUtil.cut(face, 1));
+        assertEquals("", StringUtil.cut(face, 0));
+    }
+
+    @Test
     public void testTrim() {
         assertEquals(StringUtil.trim("aaabcdefaaa", 'a'), "bcdef");
         assertEquals(StringUtil.trim("bcdef", 'a'), "bcdef");

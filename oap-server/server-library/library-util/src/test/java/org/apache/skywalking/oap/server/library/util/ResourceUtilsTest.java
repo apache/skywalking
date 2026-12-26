@@ -21,12 +21,23 @@ import org.junit.jupiter.api.Test;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class ResourceUtilsTest {
+
+    @Test
+    public void shouldResolveEncodedResourcePaths() throws FileNotFoundException {
+        String directory = "rules + example";
+        File file = ResourceUtils.getPath(directory + "/sample.txt").toFile();
+        assertEquals(directory, file.getParentFile().getName());
+        assertArrayEquals(new File[] {file}, ResourceUtils.getPathFiles(directory));
+        assertEquals(List.of(file), ResourceUtils.getDirectoryFilesRecursive(directory, 0));
+    }
 
     @Test
     public void shouldThrowWhenResourceNotFound() {

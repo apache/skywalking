@@ -23,6 +23,7 @@ import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -50,7 +51,7 @@ public class ResourceUtils {
         if (url == null) {
             throw new FileNotFoundException("path not found: " + path);
         }
-        return Arrays.stream(Objects.requireNonNull(new File(url.getPath()).listFiles(), "No files in " + path))
+        return Arrays.stream(Objects.requireNonNull(resourceFile(url).listFiles(), "No files in " + path))
                      .filter(File::isFile).toArray(File[]::new);
     }
 
@@ -68,7 +69,7 @@ public class ResourceUtils {
             throw new FileNotFoundException("path not found: " + directoryPath);
         }
         List<File> fileList = new ArrayList<>();
-        return getDirectoryFilesRecursive(url.getPath(), fileList, maxDepth);
+        return getDirectoryFilesRecursive(resourceFile(url).getPath(), fileList, maxDepth);
     }
 
     private static List<File> getDirectoryFilesRecursive(String directoryPath, List<File> fileList, int maxDepth) {
@@ -93,6 +94,18 @@ public class ResourceUtils {
     }
 
     public static Path getPath(String path) {
-        return new File(Objects.requireNonNull(ResourceUtils.class.getClassLoader().getResource(path)).getPath()).toPath();
+        URL url = Objects.requireNonNull(ResourceUtils.class.getClassLoader().getResource(path));
+        return resourceFile(url).toPath();
+    }
+
+    private static File resourceFile(URL url) {
+        if (!"file".equals(url.getProtocol())) {
+            return new File(url.getPath());
+        }
+        try {
+            return new File(url.toURI());
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid resource URL: " + url, e);
+        }
     }
 }
