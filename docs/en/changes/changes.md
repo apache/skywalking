@@ -187,6 +187,7 @@
 * Fix inflated observation counts in Agent Router latency percentiles for LLM requests and MCP calls.
 * Honor custom GenAI evaluation levels when the true and false keys in `level.boolean` are unquoted.
 * Add separate Agent Router MCP tool failure CPM metrics for services, instances and their backends without changing protocol error rates.
+* Run the HTTP query handlers off the event loop. The PromQL, LogQL and TraceQL handlers, the debugging queries (`/debugging/query/*`), the UI template management (`/ui-management/templates*`), the inspect queries (`/inspect/entities`, `/inspect/values`) and the alarm status queries (`/status/alarm/*`) read storage or call other OAP nodes synchronously, so a slow one stalled every other HTTP request on the same event loop. They now run on the server's blocking executor, and the alarm status gRPC calls to the other OAP nodes carry a deadline, so one stuck node is reported as that node's error instead of holding a thread. A query, which the event loop kept from timing out, now gets the server's request timeout, 10 seconds unless set with `-Dcom.linecorp.armeria.defaultRequestTimeoutMillis`, and returns HTTP 503 past it. Queries are no longer limited to the event-loop count in how many run at once: up to Armeria's blocking pool (200 threads) before JDK 25, virtual threads from JDK 25, so concurrent storage load can rise. The virtual threads that run TraceQL queries are now named `traceql-http`.
 
 #### UI
 
