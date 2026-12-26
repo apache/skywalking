@@ -206,6 +206,7 @@
 * Fix the pprof parser throwing `IndexOutOfBoundsException` on a valid profile whose location or function IDs are not 1-based contiguous, or on malformed profiles with negative or out-of-range IDs, by resolving locations and functions by their declared IDs and falling back to `unknown` placeholders, and switch `FrameTreeBuilder` from recursive to iterative tree conversion.
 * Run the request parsing and content-filter compilation of the trace and Pod log stream handlers on the blocking task executor, so large request bodies or regular expressions do not stall the shared HTTP event loop.
 * Fix the LogQL range query merging log streams whose concatenated service, instance, endpoint and trace ID fields collide. Each distinct stream is now kept separate, with its own labels and values.
+* Fix the error logs of the Docker images printing `[%swversion]` instead of the OAP version since 10.4.0, and the two Log4j errors about `swversion` at every start. The `server-core` jar had lost its Log4j plugin descriptor (`Log4j2Plugins.dat`).
 
 #### UI
 
