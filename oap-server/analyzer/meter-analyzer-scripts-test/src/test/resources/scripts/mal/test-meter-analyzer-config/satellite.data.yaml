@@ -17,24 +17,28 @@ script: oap-server/server-starter/src/main/resources/meter-analyzer-config/satel
 input:
   sw_stl_gatherer_receive_count:
     - labels:
+        instance: test-instance
         pipe: test-pipe
         status: active
         service: test-service
       value: 100.0
   sw_stl_gatherer_fetch_count:
     - labels:
+        instance: test-instance
         pipe: test-pipe
         status: active
         service: test-service
       value: 100.0
   sw_stl_queue_output_count:
     - labels:
+        instance: test-instance
         pipe: test-pipe
         status: active
         service: test-service
       value: 100.0
   sw_stl_sender_output_count:
     - labels:
+        instance: test-instance
         pipe: test-pipe
         status: active
         service: test-service
@@ -63,6 +67,7 @@ expected:
         layer: SO11Y_SATELLITE
     samples:
       - labels:
+          instance: test-instance
           pipe: test-pipe
           status: active
           service: test-service
@@ -74,6 +79,7 @@ expected:
         layer: SO11Y_SATELLITE
     samples:
       - labels:
+          instance: test-instance
           pipe: test-pipe
           status: active
           service: test-service
@@ -85,6 +91,7 @@ expected:
         layer: SO11Y_SATELLITE
     samples:
       - labels:
+          instance: test-instance
           pipe: test-pipe
           status: active
           service: test-service
@@ -96,6 +103,7 @@ expected:
         layer: SO11Y_SATELLITE
     samples:
       - labels:
+          instance: test-instance
           pipe: test-pipe
           status: active
           service: test-service

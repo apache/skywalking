@@ -30,12 +30,14 @@ input:
   apisix_bandwidth:
     # matched: non-empty route and node
     - labels:
+        service_instance_id: test-instance
         route: test-route
         node: test-node
         type: ingress
       value: 100.0
     # unmatched: empty route and node (for tagEqual('route','','node',''))
     - labels:
+        service_instance_id: test-instance
         route: ''
         node: ''
         type: ingress
@@ -43,12 +45,14 @@ input:
   apisix_http_status:
     # matched
     - labels:
+        service_instance_id: test-instance
         route: test-route
         node: test-node
         code: '200'
       value: 100.0
     # unmatched
     - labels:
+        service_instance_id: test-instance
         route: ''
         node: ''
         code: '200'
@@ -126,6 +130,7 @@ expected:
         layer: APISIX
     samples:
       - labels:
+          service_instance_id: test-instance
           type: ingress
           service_name: 'APISIX::APISIX'
           node: 
@@ -137,6 +142,7 @@ expected:
         layer: APISIX
     samples:
       - labels:
+          service_instance_id: test-instance
           code: '200'
           service_name: 'APISIX::APISIX'
           node: 
@@ -184,6 +190,7 @@ expected:
         layer: APISIX
     samples:
       - labels:
+          service_instance_id: test-instance
           type: ingress
           service_name: 'APISIX::APISIX'
           node: test-node
@@ -195,6 +202,7 @@ expected:
         layer: APISIX
     samples:
       - labels:
+          service_instance_id: test-instance
           code: '200'
           service_name: 'APISIX::APISIX'
           node: test-node
@@ -307,23 +315,25 @@ expected:
     entities:
       - scope: SERVICE_INSTANCE
         service: 'APISIX::APISIX'
+        instance: test-instance
         layer: APISIX
     samples:
       - labels:
           type: ingress
           service_name: 'APISIX::APISIX'
-          service_instance_id: 
+          service_instance_id: test-instance
         value: 25.0
   meter_apisix_instance_http_status_matched:
     entities:
       - scope: SERVICE_INSTANCE
         service: 'APISIX::APISIX'
+        instance: test-instance
         layer: APISIX
     samples:
       - labels:
           code: '200'
           service_name: 'APISIX::APISIX'
-          service_instance_id: 
+          service_instance_id: test-instance
         value: 25.0
   meter_apisix_instance_http_latency_matched:
     entities:
@@ -365,23 +375,25 @@ expected:
     entities:
       - scope: SERVICE_INSTANCE
         service: 'APISIX::APISIX'
+        instance: test-instance
         layer: APISIX
     samples:
       - labels:
           type: ingress
           service_name: 'APISIX::APISIX'
-          service_instance_id: 
+          service_instance_id: test-instance
         value: 12.5
   meter_apisix_instance_http_status_unmatched:
     entities:
       - scope: SERVICE_INSTANCE
         service: 'APISIX::APISIX'
+        instance: test-instance
         layer: APISIX
     samples:
       - labels:
           code: '200'
           service_name: 'APISIX::APISIX'
-          service_instance_id: 
+          service_instance_id: test-instance
         value: 12.5
   meter_apisix_instance_http_latency_unmatched:
     entities:
@@ -427,6 +439,7 @@ expected:
         layer: APISIX
     samples:
       - labels:
+          service_instance_id: test-instance
           code: '200'
           service_name: 'APISIX::APISIX'
           route: route/test-route
@@ -440,6 +453,7 @@ expected:
         layer: APISIX
     samples:
       - labels:
+          service_instance_id: test-instance
           type: ingress
           service_name: 'APISIX::APISIX'
           route: route/test-route
@@ -495,6 +509,7 @@ expected:
         layer: APISIX
     samples:
       - labels:
+          service_instance_id: test-instance
           code: '200'
           service_name: 'APISIX::APISIX'
           node: upstream/test-node
@@ -507,6 +522,7 @@ expected:
         layer: APISIX
     samples:
       - labels:
+          service_instance_id: test-instance
           type: ingress
           service_name: 'APISIX::APISIX'
           node: upstream/test-node

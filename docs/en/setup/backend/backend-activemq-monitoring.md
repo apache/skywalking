@@ -46,12 +46,17 @@ the OAP. In each cluster, the broker is represented as `Instance` and the destin
 | GC Parallel Young Collection Count         | Count      | meter_activemq_cluster_gc_parallel_young_collection_count               | The gc count of Parallel Young Generation(JDK[6,8]).                                  | JMX Prometheus Exporter |
 | GC Parallel Old Collection Time            | ms         | meter_activemq_cluster_gc_parallel_old_collection_time                  | The gc time spent in Parallel Old Generation in milliseconds(JDK[6,8]).               | JMX Prometheus Exporter |
 | GC Parallel Young Collection Time          | ms         | meter_activemq_cluster_gc_parallel_young_collection_time                | The gc time spent in Parallel Young Generation in milliseconds(JDK[6,8]).             | JMX Prometheus Exporter |
-| Enqueue Rate                               | Count/s    | meter_activemq_cluster_enqueue_rate                                     | Number of messages that have been sent to the cluster per second(JDK[6,8]).           | JMX Prometheus Exporter |
-| Dequeue Rate                               | Count/s    | meter_activemq_cluster_dequeue_rate                                     | Number of messages that have been acknowledged or discarded on the cluster per second.| JMX Prometheus Exporter |
-| Dispatch Rate                              | Count/s    | meter_activemq_cluster_dispatch_rate                                    | Number of messages that has been delivered to consumers per second.                   | JMX Prometheus Exporter |
-| Expired Rate                               | Count/s    | meter_activemq_cluster_expired_rate                                     | Number of messages that have been expired per second.                                 | JMX Prometheus Exporter |
+| Enqueue Rate                               | Count/s    | meter_activemq_cluster_enqueue_rate_by_instance                         | Number of messages that have been sent to the cluster per second(JDK[6,8]).           | JMX Prometheus Exporter |
+| Dequeue Rate                               | Count/s    | meter_activemq_cluster_dequeue_rate_by_instance                         | Number of messages that have been acknowledged or discarded on the cluster per second.| JMX Prometheus Exporter |
+| Dispatch Rate                              | Count/s    | meter_activemq_cluster_dispatch_rate_by_instance                        | Number of messages that has been delivered to consumers per second.                   | JMX Prometheus Exporter |
+| Expired Rate                               | Count/s    | meter_activemq_cluster_expired_rate_by_instance                         | Number of messages that have been expired per second.                                 | JMX Prometheus Exporter |
 | Average Enqueue Time                       | ms         | meter_activemq_cluster_average_enqueue_time                             | The average time a message was held on this cluster.                                  | JMX Prometheus Exporter |
 | Max Enqueue Time                           | ms         | meter_activemq_cluster_max_enqueue_time                                 | The max time a message was held on this cluster.                                      | JMX Prometheus Exporter |
+
+The enqueue, dequeue, dispatch and expired rates keep one series per broker (label `service_instance_id`). Add them up in
+the query, such as `aggregate_labels(meter_activemq_cluster_enqueue_rate_by_instance, sum)`. Until 11.1.0 their names had
+no suffix `_by_instance`, and their values were wrong with more than one broker. Change the alarm rules and dashboards that
+name an old metric. Data stored under the old names is not carried over.
 
 ### ActiveMQ Broker Supported Metrics
 
