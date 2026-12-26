@@ -15,8 +15,8 @@
 
 script: oap-server/server-starter/src/main/resources/otel-rules/envoy-ai-gateway/gateway-mcp-service.yaml
 # Agent Router's ordinary tools/call application failures use failed, while RPC failures use error.
-# The harness primes cumulative counters with half the declared value. The two backends and pods
-# make both aggregate and backend-scoped counts observable.
+# The harness primes cumulative counters with half the declared value. Each pod keeps its own series,
+# also where both pods count the same method.
 input:
   mcp_method_count:
     - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs, mcp_method_name: tools/call, status: success}
@@ -45,25 +45,29 @@ input:
     - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs, capability_type: tools}
       value: 2
 expected:
-  meter_envoy_ai_gw_mcp_error_cpm:
+  meter_envoy_ai_gw_mcp_error_cpm_by_instance:
     samples:
-      - labels: {service_name: gateway}
+      - labels: {service_name: gateway, service_instance_id: pod-a}
         value: 2
-  meter_envoy_ai_gw_mcp_failed_cpm:
+  meter_envoy_ai_gw_mcp_failed_cpm_by_instance:
     samples:
-      - labels: {service_name: gateway}
-        value: 7
+      - labels: {service_name: gateway, service_instance_id: pod-a}
+        value: 4
+      - labels: {service_name: gateway, service_instance_id: pod-b}
+        value: 3
   meter_envoy_ai_gw_mcp_backend_error_cpm:
     samples:
-      - labels: {service_name: gateway, mcp_backend: docs}
+      - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs}
         value: 2
   meter_envoy_ai_gw_mcp_backend_failed_cpm:
     samples:
-      - labels: {service_name: gateway, mcp_backend: docs}
+      - labels: {service_name: gateway, service_instance_id: pod-a, mcp_backend: docs}
         value: 4
-      - labels: {service_name: gateway, mcp_backend: status}
+      - labels: {service_name: gateway, service_instance_id: pod-b, mcp_backend: status}
         value: 3
   meter_envoy_ai_gw_mcp_method_cpm:
     samples:
-      - labels: {service_name: gateway, mcp_method_name: tools/call}
-        value: 27
+      - labels: {service_name: gateway, service_instance_id: pod-a, mcp_method_name: tools/call}
+        value: 16
+      - labels: {service_name: gateway, service_instance_id: pod-b, mcp_method_name: tools/call}
+        value: 11

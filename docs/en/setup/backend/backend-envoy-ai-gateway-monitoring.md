@@ -15,13 +15,34 @@ Collector is needed between Agent Router and SkyWalking OAP.
 
 This integration was built while the project was named Envoy AI Gateway. The rename changed only the product name:
 Agent Router kept the names you deploy (the `aigateway.envoyproxy.io` API group, the `aigw` CLI) and emits the same
-telemetry. SkyWalking keeps its names unchanged in the same way, so existing gateway deployments, stored data,
-dashboards and alarm rules keep working:
+telemetry. SkyWalking keeps its names in the same way, so the rename needs no change to existing gateway deployments,
+stored data, dashboards or alarm rules:
 
 - the layer `ENVOY_AI_GATEWAY`
 - the routing tag `job_name=envoy-ai-gateway`
 - the rule files `otel-rules/envoy-ai-gateway/*` and `lal/envoy-ai-gateway.yaml`
 - the metric names prefixed with `meter_envoy_ai_gw_`
+
+### Upgrade to 11.2.0
+
+Up to 11.1.0, these service metrics were wrong for a gateway with more than one pod. They are now stored per pod, under a
+new name:
+
+| Until 11.1.0                          | Since 11.2.0                                      |
+|---------------------------------------|---------------------------------------------------|
+| `meter_envoy_ai_gw_request_cpm`       | `meter_envoy_ai_gw_request_cpm_by_instance`       |
+| `meter_envoy_ai_gw_input_token_rate`  | `meter_envoy_ai_gw_input_token_rate_by_instance`  |
+| `meter_envoy_ai_gw_output_token_rate` | `meter_envoy_ai_gw_output_token_rate_by_instance` |
+| `meter_envoy_ai_gw_mcp_request_cpm`   | `meter_envoy_ai_gw_mcp_request_cpm_by_instance`   |
+| `meter_envoy_ai_gw_mcp_error_cpm`     | `meter_envoy_ai_gw_mcp_error_cpm_by_instance`     |
+
+- **Alarm rules.** Change the rules that name an old metric before the upgrade. The OAP can fail to start with an alarm
+  rule that names a metric that does not exist.
+- **Dashboards.** Use Horizon UI 1.2.0 or later, whose bundled dashboard reads the new names. An installation that already
+  stores its dashboards in OAP keeps the old one until you adopt the bundled one; the changelog of Horizon UI 1.2.0 has the
+  steps. Change your own dashboards too, and add the pods up in the query, as described in
+  [Supported Metrics](#supported-metrics).
+- **Stored data.** Data stored under the old names is not carried over.
 
 ### Prerequisites
 - [Agent Router](https://theagentrouter.ai/) deployed. See the
@@ -67,21 +88,58 @@ OTEL_RESOURCE_ATTRIBUTES=job_name=envoy-ai-gateway,service.instance.id=pod-abc12
 ### Supported Metrics
 
 SkyWalking observes Agent Router as a `LAYER: ENVOY_AI_GATEWAY` service. Each gateway deployment
-is a service, each pod is an instance. Metrics include per-provider and per-model breakdowns.
+is a service, each pod is an instance. Metrics include per-provider, per-model and per-backend breakdowns.
+
+Each pod pushes its own metrics, so the service metrics that count something (CPM and token rates) keep one series per
+pod, with the label `service_instance_id`. So do all metrics by provider, model, backend, MCP method, capability or MCP backend.
+Add the pods up in the query, with
+[AggregateLabels Operation in MQE](../../api/metrics-query-expression.md#aggregatelabels-operation), such as:
+
+```
+# Requests per minute of the whole gateway
+aggregate_labels(meter_envoy_ai_gw_request_cpm_by_instance, sum)
+
+# Requests per minute by provider
+aggregate_labels(meter_envoy_ai_gw_provider_request_cpm, sum(gen_ai_provider_name))
+
+# Average latency by model
+aggregate_labels(meter_envoy_ai_gw_model_latency_avg, avg(gen_ai_response_model))
+```
+
+Without the aggregation, a query returns, and an alarm rule checks, each pod on its own. The other averages and the
+percentiles already cover all pods.
+
+The averages are not weighted by the number of requests. A query over the pods gives each pod the same weight, and the
+averages of the whole gateway give each push the same weight. A pod does not count while it has no requests.
+
+A pod's requests before its first push are not shown, and neither are the first ones of a new provider, model or backend:
+the first value of a counter is only the baseline of the next one.
+
+In an hour or a day, the value of a pod is its average over the time it reported. The sum over the pods is too high for an
+hour or a day in which pods were replaced.
+
+The token rates by provider, model and backend have one series for each token type, with the label `gen_ai_token_type`.
+The types overlap: `input` includes `cached_input` and `cache_creation_input`, and `output` includes `reasoning`. To get
+the total, add up `input` and `output` only:
+
+```
+aggregate_labels(meter_envoy_ai_gw_provider_token_rate{gen_ai_token_type='input,output'}, sum(gen_ai_provider_name))
+```
 
 #### Service Metrics
 
-| Monitoring Panel           | Unit       | Metric Name                                  | Description                            |
-|----------------------------|------------|----------------------------------------------|----------------------------------------|
-| Request CPM                | calls/min  | meter_envoy_ai_gw_request_cpm                | Requests per minute                    |
-| Request Latency Avg        | ms         | meter_envoy_ai_gw_request_latency_avg        | Average request duration               |
-| Request Latency Percentile | ms         | meter_envoy_ai_gw_request_latency_percentile | P50/P75/P90/P95/P99                    |
-| Input Token Rate           | tokens/min | meter_envoy_ai_gw_input_token_rate           | Input (prompt) tokens per minute       |
-| Output Token Rate          | tokens/min | meter_envoy_ai_gw_output_token_rate          | Output (completion) tokens per minute  |
-| TTFT Avg                   | ms         | meter_envoy_ai_gw_ttft_avg                   | Time to First Token (streaming only)   |
-| TTFT Percentile            | ms         | meter_envoy_ai_gw_ttft_percentile            | P50/P75/P90/P95/P99 TTFT               |
-| TPOT Avg                   | ms         | meter_envoy_ai_gw_tpot_avg                   | Time Per Output Token (streaming only) |
-| TPOT Percentile            | ms         | meter_envoy_ai_gw_tpot_percentile            | P50/P75/P90/P95/P99 TPOT               |
+| Monitoring Panel           | Unit       | Metric Name                                     | Description                            |
+|----------------------------|------------|-------------------------------------------------|----------------------------------------|
+| Request CPM                | calls/min  | meter_envoy_ai_gw_request_cpm_by_instance       | Requests per minute, failed ones too   |
+| Error CPM                  | calls/min  | meter_envoy_ai_gw_error_cpm_by_instance         | Failed requests per minute             |
+| Request Latency Avg        | ms         | meter_envoy_ai_gw_request_latency_avg           | Average request duration               |
+| Request Latency Percentile | ms         | meter_envoy_ai_gw_request_latency_percentile    | P50/P75/P90/P95/P99                    |
+| Input Token Rate           | tokens/min | meter_envoy_ai_gw_input_token_rate_by_instance  | Input (prompt) tokens per minute       |
+| Output Token Rate          | tokens/min | meter_envoy_ai_gw_output_token_rate_by_instance | Output (completion) tokens per minute  |
+| TTFT Avg                   | ms         | meter_envoy_ai_gw_ttft_avg                      | Time to First Token (streaming only)   |
+| TTFT Percentile            | ms         | meter_envoy_ai_gw_ttft_percentile               | P50/P75/P90/P95/P99 TTFT               |
+| TPOT Avg                   | ms         | meter_envoy_ai_gw_tpot_avg                      | Time Per Output Token (streaming only) |
+| TPOT Percentile            | ms         | meter_envoy_ai_gw_tpot_percentile               | P50/P75/P90/P95/P99 TPOT               |
 
 #### Provider Breakdown Metrics
 
@@ -101,10 +159,26 @@ is a service, each pod is an instance. Metrics include per-provider and per-mode
 | Model TTFT Avg    | ms         | meter_envoy_ai_gw_model_ttft_avg    | TTFT by model       |
 | Model TPOT Avg    | ms         | meter_envoy_ai_gw_model_tpot_avg    | TPOT by model       |
 
+#### Backend Breakdown Metrics
+
+The backend is the `AIServiceBackend` that Agent Router sent the request to, as `<namespace>/<name>`. It tells apart two
+backends of the same provider, such as OpenAI and a self-hosted model server with an OpenAI-compatible API. Agent Router
+sends it since 1.2; the metrics below have no data from an older one. Agent Router 1.2 sends the namespace of the route
+instead of the backend's, so the name of a backend in another namespace changes with the upgrade to 1.3.
+
+| Monitoring Panel    | Unit       | Metric Name                           | Description                |
+|---------------------|------------|---------------------------------------|----------------------------|
+| Backend Request CPM | calls/min  | meter_envoy_ai_gw_backend_request_cpm | Requests by backend        |
+| Backend Error CPM   | calls/min  | meter_envoy_ai_gw_backend_error_cpm   | Failed requests by backend |
+| Backend Token Rate  | tokens/min | meter_envoy_ai_gw_backend_token_rate  | Token rate by backend      |
+| Backend Latency Avg | ms         | meter_envoy_ai_gw_backend_latency_avg | Latency by backend         |
+| Backend TTFT Avg    | ms         | meter_envoy_ai_gw_backend_ttft_avg    | TTFT by backend            |
+| Backend TPOT Avg    | ms         | meter_envoy_ai_gw_backend_tpot_avg    | TPOT by backend            |
+
 #### Instance Metrics
 
 All service-level metrics are also available per instance (pod) with `meter_envoy_ai_gw_instance_` prefix,
-including per-provider and per-model breakdowns.
+including per-provider, per-model and per-backend breakdowns. Their names have no `_by_instance` suffix.
 
 ### MCP Metrics
 
@@ -118,33 +192,31 @@ tool application failures (`status=failed` when the tool returns `isError: true`
 
 | Monitoring Panel                      | Unit      | Metric Name                                             | Description                                                       |
 |---------------------------------------|-----------|---------------------------------------------------------|-------------------------------------------------------------------|
-| MCP Request CPM                       | calls/min | meter_envoy_ai_gw_mcp_request_cpm                       | MCP requests per minute                                           |
+| MCP Request CPM                       | calls/min | meter_envoy_ai_gw_mcp_request_cpm_by_instance           | MCP requests per minute                                           |
 | MCP Request Latency Avg               | ms        | meter_envoy_ai_gw_mcp_request_latency_avg               | Average MCP request duration                                      |
 | MCP Request Latency Percentile        | ms        | meter_envoy_ai_gw_mcp_request_latency_percentile        | P50/P75/P90/P95/P99                                               |
 | MCP Method CPM                        | calls/min | meter_envoy_ai_gw_mcp_method_cpm                        | Requests by MCP method (initialize, tools/list, tools/call, etc.) |
-| MCP Error CPM                         | calls/min | meter_envoy_ai_gw_mcp_error_cpm                         | Protocol or system errors per minute           |
-| MCP Tool Failure CPM                  | calls/min | meter_envoy_ai_gw_mcp_failed_cpm                        | Tool application failures per minute                              |
+| MCP Error CPM                         | calls/min | meter_envoy_ai_gw_mcp_error_cpm_by_instance             | Protocol or system errors per minute                              |
+| MCP Tool Failure CPM                  | calls/min | meter_envoy_ai_gw_mcp_failed_cpm_by_instance            | Tool application failures per minute                              |
 | MCP Initialization Latency Avg        | ms        | meter_envoy_ai_gw_mcp_initialization_latency_avg        | Average MCP session initialization time                           |
 | MCP Initialization Latency Percentile | ms        | meter_envoy_ai_gw_mcp_initialization_latency_percentile | P50/P75/P90/P95/P99                                               |
 | MCP Capabilities CPM                  | calls/min | meter_envoy_ai_gw_mcp_capabilities_cpm                  | Capabilities negotiated by type                                   |
 
 #### MCP Backend Breakdown Metrics
 
-| Monitoring Panel         | Unit      | Metric Name                                              | Description                    |
-|--------------------------|-----------|----------------------------------------------------------|--------------------------------|
-| Backend Request CPM      | calls/min | meter_envoy_ai_gw_mcp_backend_request_cpm                | Requests by MCP backend        |
-| Backend Latency Avg      | ms        | meter_envoy_ai_gw_mcp_backend_request_latency_avg        | Latency by MCP backend         |
-| Backend Method CPM       | calls/min | meter_envoy_ai_gw_mcp_backend_method_cpm                 | Requests by backend and method |
-| Backend Error CPM        | calls/min | meter_envoy_ai_gw_mcp_backend_error_cpm                  | Protocol errors by backend        |
-| Backend Tool Failure CPM | calls/min | meter_envoy_ai_gw_mcp_backend_failed_cpm                 | Tool failures by MCP backend   |
-| Backend Init Latency Avg | ms        | meter_envoy_ai_gw_mcp_backend_initialization_latency_avg | Init latency by backend        |
+| Monitoring Panel         | Unit      | Metric Name                                              | Description                          |
+|--------------------------|-----------|----------------------------------------------------------|--------------------------------------|
+| Backend Request CPM      | calls/min | meter_envoy_ai_gw_mcp_backend_request_cpm                | Requests by MCP backend              |
+| Backend Latency Avg      | ms        | meter_envoy_ai_gw_mcp_backend_request_latency_avg        | Latency by MCP backend               |
+| Backend Method CPM       | calls/min | meter_envoy_ai_gw_mcp_backend_method_cpm                 | Requests by backend and method       |
+| Backend Error CPM        | calls/min | meter_envoy_ai_gw_mcp_backend_error_cpm                  | Protocol or system errors by backend |
+| Backend Tool Failure CPM | calls/min | meter_envoy_ai_gw_mcp_backend_failed_cpm                 | Tool failures by MCP backend         |
+| Backend Init Latency Avg | ms        | meter_envoy_ai_gw_mcp_backend_initialization_latency_avg | Init latency by backend              |
 
 #### MCP Instance Metrics
 
-The corresponding metrics are `meter_envoy_ai_gw_mcp_instance_failed_cpm` per gateway instance and
-`meter_envoy_ai_gw_mcp_instance_backend_failed_cpm` per backend within that instance.
-
-All MCP service-level metrics are also available per instance with `meter_envoy_ai_gw_mcp_instance_` prefix.
+All MCP service-level metrics are also available per instance with `meter_envoy_ai_gw_mcp_instance_` prefix. Their names
+have no `_by_instance` suffix.
 
 ### Access Log Sampling
 
