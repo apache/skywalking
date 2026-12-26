@@ -199,6 +199,11 @@
 * Stop setting `FieldSpec.encoding_method` (`ENCODING_METHOD_GORILLA`) on the integer fields of the BanyanDB schemas OAP creates. BanyanDB selects the field encoding by itself and ignores the setting; compression (`ZSTD`) is unchanged. A measure created by an earlier OAP, which still stores `ENCODING_METHOD_GORILLA`, is not reported as changed at boot, and when such a measure is updated for another change its existing fields keep the stored encoding method: the schema comparison ignores the deprecated field and updates send the live value.
 * Harden the Zabbix protocol decoder against oversized and overflowing frame lengths: compute the frame length with `long` arithmetic, reject declared lengths above the configurable `receiver-zabbix.maxFrameLength` (default 4 MiB) before buffering the frame, and add the `SW_RECEIVER_ZABBIX_MAX_FRAME_LENGTH` setting.
 * Skip GenAI evaluation results with a non-string value for a `STRING` task instead of converting the value to text.
+* Reject non-positive periods and fixed delays in the virtual thread scheduler so invalid intervals cannot run a periodic task in a tight loop.
+* Keep slow SQL statements and TAL `cut` results valid UTF-16 when the length limit falls between the two halves of a supplementary character. Drop that character to stay within the limit.
+* Retry reading a watched file after an I/O failure even if its modification time stays the same. Restoring read access to a rotated certificate or credentials file now lets OAP reload it without another edit.
+* Resolve classpath files and directories from file URIs so TAL and LAL can list rules and OpenAPI can discover definitions when the installation path contains spaces or non-ASCII characters.
+* Fix the pprof parser throwing `IndexOutOfBoundsException` on a valid profile whose location or function IDs are not 1-based contiguous, or on malformed profiles with negative or out-of-range IDs, by resolving locations and functions by their declared IDs and falling back to `unknown` placeholders, and switch `FrameTreeBuilder` from recursive to iterative tree conversion.
 * Run the request parsing and content-filter compilation of the trace and Pod log stream handlers on the blocking task executor, so large request bodies or regular expressions do not stall the shared HTTP event loop.
 
 #### UI

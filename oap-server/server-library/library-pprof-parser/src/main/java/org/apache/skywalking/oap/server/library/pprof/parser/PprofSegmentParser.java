@@ -108,6 +108,13 @@ public class PprofSegmentParser {
             }
         }
 
+        if (segmentSamples.isEmpty()) {
+            return new ArrayList<>();
+        }
+
+        Map<Long, ProfileProto.Location> locations = PprofParser.buildLocationMap(profile);
+        Map<Long, ProfileProto.Function> functions = PprofParser.buildFunctionMap(profile);
+
         // Create SegmentInfo for each segment
         List<SegmentInfo> result = new ArrayList<>(segmentSamples.size());
         for (Map.Entry<String, List<ProfileProto.Sample>> entry : segmentSamples.entrySet()) {
@@ -124,7 +131,8 @@ public class PprofSegmentParser {
             segmentInfo.setServiceInstanceId(extractServiceInstanceIdFromLabels(firstSample.getLabelList(), stringTable));
 
             // Merge call stacks from all samples
-            List<String> combinedStack = extractCombinedStackFromSamples(samples, profile);
+            List<String> combinedStack = extractCombinedStackFromSamples(
+                samples, profile, locations, functions);
             segmentInfo.setStack(combinedStack);
 
             // Calculate total sample count
@@ -197,11 +205,14 @@ public class PprofSegmentParser {
     /**
      * Extract merged call stack from samples
      */
-    private static List<String> extractCombinedStackFromSamples(List<ProfileProto.Sample> samples, ProfileProto.Profile profile) {
+    private static List<String> extractCombinedStackFromSamples(List<ProfileProto.Sample> samples,
+                                                                ProfileProto.Profile profile,
+                                                                Map<Long, ProfileProto.Location> locations,
+                                                                Map<Long, ProfileProto.Function> functions) {
         Set<String> uniqueStack = new LinkedHashSet<>();
 
         for (ProfileProto.Sample sample : samples) {
-            List<String> stack = extractStackFromSample(sample, profile);
+            List<String> stack = extractStackFromSample(sample, profile, locations, functions);
             uniqueStack.addAll(stack);
         }
 
@@ -212,6 +223,16 @@ public class PprofSegmentParser {
      * Extract call stack from a single sample
      */
     public static List<String> extractStackFromSample(ProfileProto.Sample sample, ProfileProto.Profile profile) {
+        return extractStackFromSample(sample, profile, null, null);
+    }
+
+    /**
+     * Extract call stack from a single sample using prebuilt location and function ID maps.
+     */
+    public static List<String> extractStackFromSample(ProfileProto.Sample sample,
+                                                      ProfileProto.Profile profile,
+                                                      Map<Long, ProfileProto.Location> locations,
+                                                      Map<Long, ProfileProto.Function> functions) {
         List<String> stack = new ArrayList<>();
 
         // Traverse location_id from leaf to root
@@ -219,7 +240,7 @@ public class PprofSegmentParser {
             long locationId = sample.getLocationId(i);
 
             // Delegate signature resolution to PprofParser to avoid duplication
-            String signature = PprofParser.resolveSignature(locationId, profile);
+            String signature = PprofParser.resolveSignature(locationId, profile, locations, functions);
             if (signature != null && !signature.isEmpty()) {
                 stack.add(signature);
             }

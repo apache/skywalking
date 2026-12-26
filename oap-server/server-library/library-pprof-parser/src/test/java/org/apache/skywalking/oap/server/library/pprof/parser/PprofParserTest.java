@@ -23,8 +23,12 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.GZIPOutputStream;
+import org.apache.skywalking.oap.server.library.pprof.type.FrameTree;
+import org.apache.skywalking.oap.server.library.pprof.type.FrameTreeBuilder;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -126,6 +130,159 @@ public class PprofParserTest {
 
         assertThrows(IOException.class, () -> limited.skip(1_000_000));
         assertEquals(11, requested.get());
+    }
+
+    @Test
+    public void resolveSignatureUsesStandardOrderFastPath() {
+        ProfileProto.Profile profile = ProfileProto.Profile.newBuilder()
+            .addStringTable("")
+            .addStringTable("main")
+            .addFunction(ProfileProto.Function.newBuilder().setId(1).setName(1))
+            .addLocation(ProfileProto.Location.newBuilder()
+                                              .setId(1)
+                                              .addLine(ProfileProto.Line.newBuilder()
+                                                                       .setFunctionId(1)
+                                                                       .setLine(7)))
+            .build();
+
+        assertEquals("main:7", PprofParser.resolveSignature(1, profile));
+        assertEquals("root", PprofParser.resolveSignature(0, profile));
+    }
+
+    @Test
+    public void resolveSignatureUsesNonContiguousLocationAndFunctionIds() {
+        ProfileProto.Profile profile = ProfileProto.Profile.newBuilder()
+            .addStringTable("")
+            .addStringTable("main")
+            .addFunction(ProfileProto.Function.newBuilder().setId(10).setName(1))
+            .addLocation(ProfileProto.Location.newBuilder()
+                                              .setId(5)
+                                              .addLine(ProfileProto.Line.newBuilder()
+                                                                       .setFunctionId(10)
+                                                                       .setLine(7)))
+            .build();
+
+        assertEquals("main:7", PprofParser.resolveSignature(5, profile));
+        assertEquals(PprofParser.UNKNOWN_SIGNATURE, PprofParser.resolveSignature(6, profile));
+    }
+
+    @Test
+    public void resolveSignatureHandlesInvalidFunctionAndStringIndexes() {
+        ProfileProto.Profile profile = ProfileProto.Profile.newBuilder()
+            .addStringTable("")
+            .addFunction(ProfileProto.Function.newBuilder().setId(10).setName(99))
+            .addFunction(ProfileProto.Function.newBuilder().setId(12).setName(Long.MAX_VALUE))
+            .addLocation(ProfileProto.Location.newBuilder()
+                                              .setId(5)
+                                              .addLine(ProfileProto.Line.newBuilder().setFunctionId(10).setLine(3))
+                                              .addLine(ProfileProto.Line.newBuilder().setFunctionId(11).setLine(4))
+                                              .addLine(ProfileProto.Line.newBuilder().setFunctionId(-1).setLine(5))
+                                              .addLine(ProfileProto.Line.newBuilder()
+                                                                       .setFunctionId(Long.MAX_VALUE)
+                                                                       .setLine(6))
+                                              .addLine(ProfileProto.Line.newBuilder().setFunctionId(12).setLine(8)))
+            .build();
+
+        assertEquals(
+            "unknown:3;unknown:4;unknown:5;unknown:6;unknown:8",
+            PprofParser.resolveSignature(5, profile)
+        );
+    }
+
+    @Test
+    public void resolveSignatureHandlesInvalidLocationIds() {
+        ProfileProto.Profile profile = ProfileProto.Profile.newBuilder()
+            .addStringTable("")
+            .addStringTable("main")
+            .addFunction(ProfileProto.Function.newBuilder().setId(10).setName(1))
+            .addLocation(ProfileProto.Location.newBuilder()
+                                              .setId(5)
+                                              .addLine(ProfileProto.Line.newBuilder()
+                                                                       .setFunctionId(10)
+                                                                       .setLine(7)))
+            .build();
+
+        assertEquals(PprofParser.UNKNOWN_SIGNATURE, PprofParser.resolveSignature(-1, profile));
+        assertEquals(
+            PprofParser.UNKNOWN_SIGNATURE,
+            PprofParser.resolveSignature(Long.MAX_VALUE, profile)
+        );
+    }
+
+    @Test
+    public void buildConvertsDeepTreeIteratively() {
+        int depth = 20_000;
+        ProfileProto.Profile.Builder profile = ProfileProto.Profile.newBuilder()
+            .addStringTable("")
+            .addStringTable("leaf")
+            .addFunction(ProfileProto.Function.newBuilder().setId(1).setName(1))
+            .addLocation(ProfileProto.Location.newBuilder()
+                                              .setId(1)
+                                              .addLine(ProfileProto.Line.newBuilder().setFunctionId(1).setLine(1)));
+        ProfileProto.Sample.Builder sample = ProfileProto.Sample.newBuilder();
+        for (int i = 0; i < depth; i++) {
+            sample.addLocationId(1);
+        }
+        profile.addSample(sample);
+
+        FrameTree tree = new FrameTreeBuilder(profile.build()).build();
+        FrameTree current = tree;
+        int actualDepth = 0;
+        while (!current.getChildren().isEmpty()) {
+            current = current.getChildren().get(0);
+            actualDepth++;
+        }
+        assertEquals(depth, actualDepth);
+        assertEquals(1, tree.getTotal());
+    }
+
+    @Test
+    public void parseSegmentsHandlesNonContiguousAndOutOfRangeIds() {
+        ProfileProto.Profile profile = ProfileProto.Profile.newBuilder()
+            .addStringTable("")
+            .addStringTable("main")
+            .addStringTable("worker")
+            .addStringTable("segment_id")
+            .addStringTable("seg-1")
+            .addFunction(ProfileProto.Function.newBuilder().setId(100).setName(1))
+            .addFunction(ProfileProto.Function.newBuilder().setId(200).setName(2))
+            .addLocation(ProfileProto.Location.newBuilder()
+                                              .setId(100)
+                                              .addLine(ProfileProto.Line.newBuilder()
+                                                                       .setFunctionId(100)
+                                                                       .setLine(10)))
+            .addLocation(ProfileProto.Location.newBuilder()
+                                              .setId(200)
+                                              .addLine(ProfileProto.Line.newBuilder()
+                                                                       .setFunctionId(200)
+                                                                       .setLine(20)))
+            .addSample(ProfileProto.Sample.newBuilder()
+                                          .addLocationId(999)
+                                          .addLocationId(200)
+                                          .addLocationId(100)
+                                          .addLabel(ProfileProto.Label.newBuilder().setKey(3).setStr(4)))
+            .build();
+
+        List<PprofSegmentParser.SegmentInfo> segments = PprofSegmentParser.parseSegments(profile);
+        assertEquals(1, segments.size());
+        assertEquals("seg-1", segments.get(0).getSegmentId());
+        assertEquals(
+            Arrays.asList("main:10", "worker:20", PprofParser.UNKNOWN_SIGNATURE),
+            segments.get(0).getStack()
+        );
+        assertEquals(
+            Arrays.asList("main:10", "worker:20", PprofParser.UNKNOWN_SIGNATURE),
+            PprofSegmentParser.extractStackFromSample(profile.getSample(0), profile)
+        );
+        assertEquals(
+            Arrays.asList("main:10", "worker:20", PprofParser.UNKNOWN_SIGNATURE),
+            PprofSegmentParser.extractStackFromSample(
+                profile.getSample(0),
+                profile,
+                PprofParser.buildLocationMap(profile),
+                PprofParser.buildFunctionMap(profile)
+            )
+        );
     }
 
     private static byte[] gzip(byte[] data) throws IOException {
