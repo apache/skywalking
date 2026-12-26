@@ -105,6 +105,40 @@ class EvaluationResultParserTest {
     }
 
     @Test
+    void shouldSkipNonStringValuesForStringTasks() {
+        final EvaluationTask label = task("label", ValueType.STRING);
+        label.setAllowedValues(List.of("true"));
+        final EvaluationPlan plan = plan(label, task("summary", ValueType.STRING), task("quality", ValueType.SCORE));
+        final String content = "{"
+            + "\"label\":{\"value\":true,\"reason\":\"match\"},"
+            + "\"summary\":{\"value\":{\"text\":\"ok\"},\"reason\":\"details\"},"
+            + "\"quality\":{\"value\":0.9,\"reason\":\"good\"}"
+            + "}";
+
+        final List<EvaluationResult> results = parser.parse(plan, content);
+
+        assertEquals(1, results.size());
+        assertEquals("quality", results.get(0).getName());
+    }
+
+    @Test
+    void shouldOnlyMatchStringValuesAgainstAllowedValues() {
+        final EvaluationTask label = task("label", ValueType.STRING);
+        label.setAllowedValues(List.of("true", "42"));
+        final EvaluationPlan plan = plan(label);
+
+        for (final String value : List.of("true", "42", "\"other\"")) {
+            final String content = "{\"label\":{\"value\":" + value + ",\"reason\":\"details\"}}";
+            assertEquals(0, parser.parse(plan, content).size(), value);
+        }
+
+        final String content = "{\"label\":{\"value\":\"true\",\"reason\":\"match\"}}";
+        final List<EvaluationResult> results = parser.parse(plan, content);
+        assertEquals(1, results.size());
+        assertEquals("true", results.get(0).getValue());
+    }
+
+    @Test
     void shouldParseJsonObjectValue() {
         final EvaluationPlan plan = plan(task("metadata", ValueType.JSON));
         final String content = "{"
