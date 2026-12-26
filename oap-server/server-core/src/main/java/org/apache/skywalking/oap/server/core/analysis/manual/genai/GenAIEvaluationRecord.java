@@ -44,6 +44,7 @@ import org.apache.skywalking.oap.server.core.storage.annotation.SuperDataset;
 import org.apache.skywalking.oap.server.core.storage.type.Convert2Entity;
 import org.apache.skywalking.oap.server.core.storage.type.Convert2Storage;
 import org.apache.skywalking.oap.server.core.storage.type.StorageBuilder;
+import org.apache.skywalking.oap.server.library.util.StringUtil;
 
 @Getter
 @Setter
@@ -170,11 +171,11 @@ public class GenAIEvaluationRecord extends Record {
     }
 
     public void setReason(final String reason) {
-        this.reason = truncate(reason, REASON_MAX_LENGTH);
+        this.reason = StringUtil.cut(reason, REASON_MAX_LENGTH);
     }
 
     public void setTaskName(final String taskName) {
-        this.taskName = truncate(taskName, TASK_NAME_MAX_LENGTH);
+        this.taskName = StringUtil.cut(taskName, TASK_NAME_MAX_LENGTH);
     }
 
     public GenAITraceRef getTraceRef() {
@@ -261,10 +262,6 @@ public class GenAIEvaluationRecord extends Record {
 
     public String getModelName() {
         return modelId == null ? null : IDManager.ServiceInstanceID.analysisId(modelId).getName();
-    }
-
-    private static String truncate(final String value, final int maxLength) {
-        return value == null || value.length() <= maxLength ? value : value.substring(0, maxLength);
     }
 
     private static String decodeName(final String id) {
