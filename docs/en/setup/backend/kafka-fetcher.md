@@ -2,6 +2,8 @@
 
 The Kafka Fetcher pulls messages from the Kafka Broker to learn about what agents have delivered. Check the agent documentation for details on how to enable the Kafka reporter. Typically, tracing segments,  service/instance properties, JVM metrics, and meter system data are supported (depending on the agent implementation). Kafka Fetcher can work with gRPC/HTTP Receivers simultaneously for adopting different transport protocols.
 
+Kafka Fetcher requires Kafka brokers of version 2.1 or newer.
+
 Kafka Fetcher is disabled by default. To enable it, configure it as follows.
 
 Namespace aims to isolate multi OAP clusters when using the same Kafka cluster.

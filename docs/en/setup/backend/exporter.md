@@ -51,6 +51,9 @@ Stream service. All subscribed metrics will be sent here based on the OAP core s
 this method will be called concurrently.
 
 ## Kafka Exporter
+The trace and log Kafka exporters require Kafka brokers of version 2.1 or newer.
+If `kafkaProducerConfig` sets `delivery.timeout.ms`, it must be at least `linger.ms` + `request.timeout.ms`, which is 30005 with their defaults; otherwise, the OAP does not start.
+
 The trace and log Kafka exporters share `kafkaProducerConfig`. If it carries credentials, such as `sasl.jaas.config`, add `kafkaProducerConfig` to the configuration dump's masking keywords, as described in [Configuration dump and secrets](../../security/README.md#configuration-dump-and-secrets).
 
 ### Trace Kafka Exporter
