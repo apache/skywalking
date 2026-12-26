@@ -192,6 +192,7 @@
 * Add Agent Router metrics for failed LLM requests (`meter_envoy_ai_gw_error_cpm_by_instance`) and for each backend (`meter_envoy_ai_gw_backend_*`: requests, errors, tokens, latency, TTFT and TPOT), for services and instances. The backend metrics need Agent Router 1.2 or later.
 
 * Harden the Zabbix protocol decoder against oversized and overflowing frame lengths: compute the frame length with `long` arithmetic, reject declared lengths above the configurable `receiver-zabbix.maxFrameLength` (default 4 MiB) before buffering the frame, and add the `SW_RECEIVER_ZABBIX_MAX_FRAME_LENGTH` setting.
+
 #### UI
 
 #### Documentation  
