@@ -31,6 +31,7 @@ import com.linecorp.armeria.server.annotation.Param;
 import com.linecorp.armeria.server.annotation.Path;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -190,7 +191,8 @@ public class LogQLApiHandler {
         logs.getLogs().stream()
             .collect(
                 Collectors.groupingBy(
-                    log -> log.getServiceId() + log.getServiceInstanceId() + log.getEndpointName() + log.getTraceId()))
+                    log -> Arrays.asList(
+                        log.getServiceId(), log.getServiceInstanceId(), log.getEndpointName(), log.getTraceId())))
             .forEach((streamKey, logList) -> {
                 StreamLog.Result result = new StreamLog.Result();
 

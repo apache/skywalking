@@ -102,7 +102,7 @@ public class MultipleFilesChangeMonitor {
     /**
      * Check file changed status, if so, send the notification.
      */
-    private void checkAndNotify() {
+    void checkAndNotify() {
         final long now = System.nanoTime();
         if (lastCheckNanos != NEVER_CHECKED && now - lastCheckNanos < TimeUnit.SECONDS.toNanos(watchingPeriodInSec)) {
             // Don't reach the period threshold, ignore this check.
@@ -246,6 +246,8 @@ public class MultipleFilesChangeMonitor {
                         while ((c = fileInputStream.read(b)) != -1) {
                             os.write(b, 0, c);
                         }
+                        // A failed read must be retried even if the file's modification time stays the same.
+                        lastModifiedTimestamp = lastModified;
                         byte[] newContent = os.toByteArray();
                         if (!Arrays.equals(newContent, fileContent)) {
                             fileContent = newContent;
@@ -257,8 +259,6 @@ public class MultipleFilesChangeMonitor {
                         log.error("The existed file turns to missing, watch file=" + filePath, e);
                     } catch (IOException e) {
                         log.error("Read file failure, watch file=" + filePath, e);
-                    } finally {
-                        lastModifiedTimestamp = lastModified;
                     }
                 }
                 return false;
