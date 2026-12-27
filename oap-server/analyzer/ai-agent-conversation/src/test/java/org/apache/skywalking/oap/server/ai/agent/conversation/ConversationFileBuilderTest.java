@@ -153,6 +153,18 @@ public class ConversationFileBuilderTest {
     }
 
     @Test
+    public void aLongTitleIsNotCutInTheMiddleOfACharacter() throws Exception {
+        final String title = "t".repeat(AIAgentSessionFlowRecord.TITLE_MAX_LENGTH - 1);
+        final byte[] body = Fixtures.bytes(Fixtures.ROUND_FILE);
+        final Capturing b = round(body);
+        b.setTitle(title + "\uD83D\uDE00");
+        b.init(metadata(), input(body, "_conversations/x/rounds/r000001-3ad0dcd4cd53.sf"), null);
+        b.complete(null);
+
+        assertEquals(title, ((AIAgentSessionFlowRecord) b.dispatched.get(0)).getTitle());
+    }
+
+    @Test
     public void aRoundsHeaderCountsLandOnTheRow() throws Exception {
         final byte[] body = Fixtures.bytes(Fixtures.ROUND_FILE);
         final Capturing b = round(body);

@@ -46,4 +46,17 @@ class GenAIEvaluationRecordTest {
         assertEquals(GenAITraceRefType.ZIPKIN, ref.getType());
         assertEquals("0123456789abcdef", ref.getSpanId());
     }
+
+    @Test
+    void doesNotCutACharacterInHalf() {
+        final GenAIEvaluationRecord record = GenAIEvaluationRecord.create("openai", "gpt-4.1-mini");
+        final String reason = "r".repeat(GenAIEvaluationRecord.REASON_MAX_LENGTH - 1);
+        final String taskName = "t".repeat(GenAIEvaluationRecord.TASK_NAME_MAX_LENGTH - 1);
+
+        record.setReason(reason + "\uD83D\uDE00");
+        record.setTaskName(taskName + "\uD83D\uDE00");
+
+        assertEquals(reason, record.getReason());
+        assertEquals(taskName, record.getTaskName());
+    }
 }

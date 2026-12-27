@@ -98,11 +98,12 @@ services:
       - 17912
 
   sender:
-    image: "eclipse-temurin:8-jre"
+    image: "eclipse-temurin:11-jre"
     volumes:
       - ./../../../java-test-service/e2e-mock-sender/target/e2e-mock-sender-2.0.0.jar:/e2e-mock-sender-2.0.0.jar
     command: [ "java", "-jar", "/e2e-mock-sender-2.0.0.jar" ]
     environment:
+      kafka_enable: "true"
       ZIPKIN_KAFKA_BOOTSTRAP_SERVERS: broker-a:9092,broker-b:9092
     networks:
       - e2e

@@ -46,7 +46,7 @@ public class NamingControl implements Service {
      */
     public String formatServiceName(String serviceName) {
         if (serviceName != null && serviceName.length() > serviceNameMaxLength) {
-            final String rename = serviceName.substring(0, serviceNameMaxLength);
+            final String rename = StringUtil.cut(serviceName, serviceNameMaxLength);
             if (log.isDebugEnabled()) {
                 log.debug(
                     "Service {} has been renamed to {} due to length limitation {}",
@@ -71,7 +71,7 @@ public class NamingControl implements Service {
      */
     public String formatInstanceName(String instanceName) {
         if (instanceName != null && instanceName.length() > instanceNameMaxLength) {
-            final String rename = instanceName.substring(0, instanceNameMaxLength);
+            final String rename = StringUtil.cut(instanceName, instanceNameMaxLength);
             if (log.isDebugEnabled()) {
                 log.debug(
                     "Service instance {} has been renamed to {} due to length limitation {}",
@@ -102,7 +102,7 @@ public class NamingControl implements Service {
 
         String lengthControlledName = endpointName;
         if (endpointName.length() > endpointNameMaxLength) {
-            lengthControlledName = endpointName.substring(0, endpointNameMaxLength);
+            lengthControlledName = StringUtil.cut(endpointName, endpointNameMaxLength);
             if (log.isDebugEnabled()) {
                 log.debug(
                     "Endpoint {} has been renamed to {} due to length limitation {}",
