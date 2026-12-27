@@ -889,7 +889,12 @@ public class PromQLApiHandler {
         parser.addErrorListener(new ParseErrorListener());
         ParseTree tree = parser.expression();
         PromQLMatchVisitor visitor = new PromQLMatchVisitor();
-        return visitor.visit(tree);
+        MatcherSetResult result = visitor.visit(tree);
+        if (result == null) {
+            throw new IllegalArgumentException(
+                "Invalid match[] expression: expected a metric selector, got " + matchString);
+        }
+        return result;
     }
 
     private List<MetricsValues> getMatcherMetricsValues(MatcherSetResult parseResult,  Duration duration) throws IOException {
