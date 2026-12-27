@@ -7,7 +7,7 @@ The purpose of carrying out end-to-end tests is to identify system dependencies 
 E2E in SkyWalking is always setting the OAP, monitored services and relative remote server dependencies in a real environment,
 and verify the dataflow and ultimate query results.
 
-The E2E test involves some/all of the OAP server, storage, coordinator, webapp, and the instrumented services, all of which are orchestrated by `docker-compose` or `KinD`.
+The E2E test involves some/all of the OAP server, storage, coordinator, and the instrumented services, all of which are orchestrated by `docker-compose` or `KinD`.
 Since version 8.9.0, we immigrate to e2e-v2 which leverage [skywalking-infra-e2e](https://github.com/apache/skywalking-infra-e2e) and [skywalking-cli](https://github.com/apache/skywalking-cli) to do the whole e2e process.
 `skywalking-infra-e2e` is used to control the e2e process and `skywalking-cli` is used to interact with the OAP such as request and get response metrics from OAP.
 
@@ -19,7 +19,7 @@ Since version 8.9.0, we immigrate to e2e-v2 which leverage [skywalking-infra-e2e
 
 - Orchestrate the components
 
-The goal of the E2E tests is to test the SkyWalking project as a whole, including the OAP server, storage, coordinator, webapp, and even the frontend UI (not for now), on the single node mode as well as the cluster mode. Therefore, the first step is to determine what case we are going to verify, and orchestrate the
+The goal of the E2E tests is to test the SkyWalking project as a whole, including the OAP server, storage, and coordinator, on the single node mode as well as the cluster mode. Therefore, the first step is to determine what case we are going to verify, and orchestrate the
 components.
 
 To make the orchestration process easier, we're using a [docker-compose](https://docs.docker.com/compose/) that provides a simple file format (`docker-compose.yml`) for orchestrating the required containers, and offers an opportunity to define the dependencies of the components.

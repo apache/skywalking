@@ -29,7 +29,7 @@ agent-analyzer:
 
 SkyWalking provides the Spring Sleuth dashboard by default under the general service instance, which contains the metrics provided by Spring Sleuth by default.
 Once you have added customized metrics in the application and configuration the meter config file in the backend. Please following
-the [customized dashboard documentation](../../ui/README.md#metrics) to add the metrics in the dashboard.
+the [customized dashboard documentation](../../ui/README.md#editing-dashboards-from-the-ui) to add the metrics in the dashboard.
 
 ## Supported meter
 

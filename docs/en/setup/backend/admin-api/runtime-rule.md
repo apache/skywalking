@@ -13,7 +13,7 @@ every node in an OAP cluster within 30 s by default.
 ## Security notice
 
 The unified security notice for `admin-server` and every endpoint hosted on it
-(including this one) lives in [Admin API → Introduction](readme.md#-security-notice).
+(including this one) lives in [Admin API → Introduction](readme.md#security-notice).
 Read it before enabling this module — it covers gateway protection, private-interface
 binding, the public-internet posture, and access auditing.
 

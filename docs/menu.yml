@@ -343,7 +343,7 @@ catalog:
           - name: "Java App Profiling"
             path: "/en/setup/backend/backend-java-app-profiling"
           - name: "Go App Profiling"
-            path: "en/setup/backend/backend-go-app-profiling.md"
+            path: "/en/setup/backend/backend-go-app-profiling"
       - name: "Event"
         path: "/en/concepts-and-designs/event/"
       - name: "Extension"
