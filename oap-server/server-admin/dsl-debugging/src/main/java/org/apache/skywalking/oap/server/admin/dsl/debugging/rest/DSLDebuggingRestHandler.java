@@ -506,14 +506,23 @@ public class DSLDebuggingRestHandler {
                     + "with optional `recordCap`, `retentionMillis`, `granularity` "
                     + "fields.");
         }
-        final int recordCap = root.has("recordCap")
-            ? root.get("recordCap").getAsInt() : SessionLimits.DEFAULT.getRecordCap();
-        final long retention = root.has("retentionMillis")
-            ? root.get("retentionMillis").getAsLong()
-            : SessionLimits.DEFAULT.getRetentionMillis();
-        final Granularity granularity = root.has("granularity")
-            ? Granularity.ofWireName(root.get("granularity").getAsString())
-            : SessionLimits.DEFAULT.getGranularity();
+        final int recordCap;
+        final long retention;
+        final Granularity granularity;
+        try {
+            recordCap = root.has("recordCap")
+                ? root.get("recordCap").getAsInt() : SessionLimits.DEFAULT.getRecordCap();
+            retention = root.has("retentionMillis")
+                ? root.get("retentionMillis").getAsLong()
+                : SessionLimits.DEFAULT.getRetentionMillis();
+            granularity = root.has("granularity")
+                ? Granularity.ofWireName(root.get("granularity").getAsString())
+                : SessionLimits.DEFAULT.getGranularity();
+        } catch (final RuntimeException re) {
+            throw new IllegalArgumentException(
+                "Invalid limits fields: `recordCap` must be an integer, `retentionMillis` an integer "
+                    + "and `granularity` a string: " + re.getMessage(), re);
+        }
         // Let SessionLimits validate the bounds — caller surfaces 400 invalid_limits.
         return new SessionLimits(recordCap, retention, granularity);
     }
