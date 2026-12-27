@@ -212,7 +212,16 @@ public abstract class HttpAlarmCallback implements AlarmCallback {
                 // JdkHttpClientUtils requires it: only the request's own timeout aborts an exchange still waiting
                 // for the response headers.
                 .timeout(timeout);
-        headers.forEach(request::header);
+        if (headers != null) {
+            for (final Map.Entry<String, String> entry : headers.entrySet()) {
+                final String name = entry.getKey();
+                try {
+                    request.header(name, entry.getValue());
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException("Invalid alarm webhook header: " + name);
+                }
+            }
+        }
         return JdkHttpClientUtils.sendStringWithTimeout(httpClient, request.build(), timeout);
     }
 

@@ -116,8 +116,18 @@ public class HttpAlarmCallbackTest {
             return post(hookName, url, "{}", Map.of());
         }
 
+        String postWithHeaders(final String hookName, final String url, final Map<String, String> headers)
+                throws IOException, InterruptedException {
+            return post(hookName, url, "{}", headers);
+        }
+
         String sendUnrecorded(final String url) throws IOException, InterruptedException {
             return send(url, "{}", Map.of()).body();
+        }
+
+        String sendUnrecorded(final String url, final Map<String, String> headers)
+                throws IOException, InterruptedException {
+            return send(url, "{}", headers).body();
         }
 
         String sendUnrecorded(final int status) throws IOException, InterruptedException {
@@ -302,6 +312,26 @@ public class HttpAlarmCallbackTest {
         assertFalse(ex.getMessage().contains("hooks.example.com"));
         assertFalse(ex.getMessage().contains("SECRET-TOKEN"));
         assertFalse(ex.getMessage().contains("TOPSECRET"));
+    }
+
+    @Test
+    public void invalidHeaderValueThrowsWithHeaderNameOnly() {
+        final String url = "http://127.0.0.1:" + SERVER.getAddress().getPort() + "/status/200";
+        final IllegalArgumentException ex = assertThrows(
+            IllegalArgumentException.class,
+            () -> new Callback().postWithHeaders(
+                "webhook.default", url, Map.of("Authorization", "Bearer SECRET-HEADER-TOKEN\n")));
+        assertNull(ex.getCause());
+        assertTrue(ex.getMessage().contains("Authorization"));
+        assertFalse(ex.getMessage().contains("Bearer"));
+        assertFalse(ex.getMessage().contains("SECRET-HEADER-TOKEN"));
+
+        final IllegalArgumentException sendEx = assertThrows(
+            IllegalArgumentException.class,
+            () -> new Callback().sendUnrecorded(url, Map.of("X-Api-Key", "SECRET-API-KEY\r\n")));
+        assertNull(sendEx.getCause());
+        assertTrue(sendEx.getMessage().contains("X-Api-Key"));
+        assertFalse(sendEx.getMessage().contains("SECRET-API-KEY"));
     }
 
     @Test
