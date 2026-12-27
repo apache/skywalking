@@ -212,6 +212,7 @@
 * Bump the kafka-clients of the e2e test services to `4.2.2` for the critical Dependabot alerts GHSA-ppj6-m59w-vr92 and GHSA-7xcv-9qfj-9q57. The mock sender still carried `2.7.1`, because it declared the dependency again without a version. The client needs Java 11, so the e2e cases that use Kafka run these services on Java 11.
 * Do not cut a long service, instance or endpoint name, a GenAI evaluation reason or task name, or an AI agent conversation title in the middle of a character of two UTF-16 units, such as an emoji. Elasticsearch document IDs refuse half a character, so a Zipkin service with such a name was not stored, nor were the other Zipkin services after it in the same batch.
 * Elasticsearch: stop the top-N metrics query, the tag key autocomplete and the Zipkin trace search from fetching documents they never read. They read only an aggregation but set no `size`, so Elasticsearch added its default of up to 10 whole documents to every response. They now ask for none, as the topology and OTLP trace queries do.
+* Elasticsearch: fix the hierarchy of an instance losing relations when it has more than 10. The query set no `size`, so Elasticsearch returned only its default of 10 and the rest were dropped silently. It now reads up to the smaller of `metadataQueryMaxSize` and `scrollingBatchSize`, 5000 by default.
 
 #### UI
 
