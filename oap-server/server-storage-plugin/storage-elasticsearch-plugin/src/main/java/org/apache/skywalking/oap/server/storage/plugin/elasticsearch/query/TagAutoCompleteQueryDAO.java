@@ -60,7 +60,7 @@ public class TagAutoCompleteQueryDAO extends EsDAO implements ITagAutoCompleteQu
         if (IndexController.LogicIndicesRegister.isMergedTable(TagAutocompleteData.INDEX_NAME)) {
             query.must(Query.term(IndexController.LogicIndicesRegister.METRIC_TABLE_NAME, TagAutocompleteData.INDEX_NAME));
         }
-        final SearchBuilder search = Search.builder().query(query);
+        final SearchBuilder search = Search.builder().query(query).size(0);
         search.aggregation(Aggregation.terms(TagAutocompleteData.TAG_KEY)
                                       .field(TagAutocompleteData.TAG_KEY)
                                       .size(limit));

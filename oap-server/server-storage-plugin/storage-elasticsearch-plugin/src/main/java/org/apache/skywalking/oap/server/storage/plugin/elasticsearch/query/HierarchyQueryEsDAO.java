@@ -118,7 +118,8 @@ public class HierarchyQueryEsDAO extends EsDAO implements IHierarchyQueryDAO {
                 InstanceHierarchyRelationTraffic.INDEX_NAME
             ));
         }
-        final SearchBuilder search = Search.builder().query(query);
+        final int batchSize = Math.min(queryMaxSize, scrollingBatchSize);
+        final SearchBuilder search = Search.builder().query(query).size(batchSize);
         final SearchResponse response = getClient().search(index, search.build());
         return buildInstanceHierarchyRelations(response);
     }

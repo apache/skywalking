@@ -63,7 +63,7 @@ public class AggregationQueryEsDAO extends EsDAO implements IAggregationQueryDAO
                                                   .lte(duration.getEndTimeBucket())
                                                   .gte(duration.getStartTimeBucket());
         final BoolQueryBuilder boolQuery = Query.bool().must(basicQuery);
-        final SearchBuilder search = Search.builder();
+        final SearchBuilder search = Search.builder().size(0);
 
         final boolean asc = condition.getOrder().equals(Order.ASC);
         List<AttrCondition> attributes = condition.getAttributes();
