@@ -124,6 +124,8 @@ public abstract class ZipkinQueryEsDAOITBase {
     private static final String STARTED_FIRST = "08603e4bc22d2e110000000000000c01";
     private static final String STARTED_SECOND = "08603e4bc22d2e110000000000000c02";
     private static final String STARTED_LAST = "08603e4bc22d2e110000000000000c03";
+    /** Written by its own test, outside both search ranges. */
+    private static final String SHARED_SPAN_ID = "08603e4bc22d2e110000000000000d01";
     private static final String UNKNOWN = "08603e4bc22d2e110000000000000fff";
 
     private static final List<String> IN_MAIN_RANGE = Arrays.asList(
@@ -217,6 +219,21 @@ public abstract class ZipkinQueryEsDAOITBase {
         assertEquals(sortedById(TRACES.get(LAST_MATCH)),
                      sortedById(dao.getTrace(LAST_MATCH, AROUND_MIDNIGHT.duration)));
         assertEquals(Collections.emptyList(), dao.getTrace(UNKNOWN, null));
+    }
+
+    /** As B3 propagation allows, the server reports its side of the call under the client's span ID. */
+    @Test
+    public void readsBothSidesOfACallThatShareASpanId() throws Exception {
+        final Span client = span(SHARED_SPAN_ID, "000000000000d011", null, Span.Kind.CLIENT, GET_ORDERS, FRONTEND,
+                                 MIDNIGHT - 2 * 3_600_000L).duration(2_000L).build();
+        final Span server = client.toBuilder().kind(Span.Kind.SERVER).localEndpoint(endpoint(BACKEND)).shared(true)
+                                  .duration(1_000L).build();
+        support.writeRecords(spans, new ZipkinSpanRecord.Builder(),
+                             Arrays.asList(ZipkinSpanRecords.of(client), ZipkinSpanRecords.of(server)));
+
+        final List<Span> trace = dao.getTrace(SHARED_SPAN_ID, null);
+        assertEquals(2, trace.size());
+        assertEquals(Set.of(client, server), new HashSet<>(trace));
     }
 
     @Test

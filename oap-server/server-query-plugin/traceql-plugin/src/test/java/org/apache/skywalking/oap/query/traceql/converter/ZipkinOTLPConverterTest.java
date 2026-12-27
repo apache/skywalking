@@ -30,6 +30,7 @@ import org.apache.skywalking.oap.query.traceql.entity.SearchResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import zipkin2.Endpoint;
 import zipkin2.Span;
 import zipkin2.storage.QueryRequest;
@@ -135,6 +136,22 @@ class ZipkinOTLPConverterTest {
         assertEquals(2, spanSet.getMatched());
         assertEquals(2, spanSet.getSpans().size());
         assertEquals("frontend", response.getTraces().get(0).getRootServiceName());
+    }
+
+    /** The storages return the newest span first, or in any order. */
+    @ParameterizedTest(name = "server span first: {0}")
+    @ValueSource(booleans = {true, false})
+    void shouldTakeTheClientOfASharedSpanIdAsTheRoot(final boolean serverFirst) {
+        final Span client = span("0000000000000001", null, "frontend", "get /", 1_000L, 4_000L);
+        final Span server = span("0000000000000001", null, "checkout", "charge", 2_000L, 1_000L)
+            .toBuilder().shared(true).build();
+
+        final SearchResponse.Trace trace = ZipkinOTLPConverter.convertToSearchResponse(
+            List.of(serverFirst ? List.of(server, client) : List.of(client, server)), Set.of(), null, 0)
+            .getTraces().get(0);
+
+        assertEquals("frontend", trace.getRootServiceName());
+        assertEquals("get /", trace.getRootTraceName());
     }
 
     @Test

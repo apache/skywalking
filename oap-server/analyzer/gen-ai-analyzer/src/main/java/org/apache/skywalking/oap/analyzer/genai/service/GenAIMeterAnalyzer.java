@@ -130,6 +130,10 @@ public class GenAIMeterAnalyzer implements IGenAIMeterAnalyzerService {
     @Override
     public GenAIMetrics extractMetricsFromZipkinSpan(ZipkinSpan zipkinSpan) {
         final JsonObject tags = zipkinSpan.getTags();
+        // A Zipkin span with neither tags nor annotations has no tags object.
+        if (tags == null) {
+            return null;
+        }
         final Map<String, String> attributes = new HashMap<>();
         for (final String key : GEN_AI_KEYS) {
             final String value = getZipkinSpanTagValue(tags, key);
