@@ -25,7 +25,6 @@ import org.apache.skywalking.oap.server.core.alarm.AlarmMessage;
 import org.apache.skywalking.oap.server.core.alarm.AlarmLogRedactor;
 import org.apache.skywalking.oap.server.core.alarm.HttpAlarmCallback;
 
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
@@ -71,9 +70,12 @@ public class WebhookCallback extends HttpAlarmCallback {
             }
             for (final var url : urls) {
                 try {
-                    post(URI.create(url), gson.toJson(messages), setting.getHeaders());
+                    post(hookName, url, gson.toJson(messages), setting.getHeaders());
                 } catch (Exception e) {
-                    log.error("Failed to send alarm message to Webhook: {}", AlarmLogRedactor.redactUrl(url), e);
+                    log.error(
+                        "Failed to send alarm message for hook {} to Webhook ({})",
+                        hookName, AlarmLogRedactor.redactUrl(url), e
+                    );
                 }
             }
         }

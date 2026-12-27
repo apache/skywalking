@@ -32,7 +32,6 @@ import org.apache.skywalking.oap.server.library.util.StringUtil;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
@@ -97,9 +96,12 @@ public class FeishuHookCallback extends HttpAlarmCallback {
                 for (final var alarmMessage : messages) {
                     final var requestBody = getRequestBody(webHookUrl, alarmMessage, template);
                     try {
-                        post(URI.create(webHookUrl.getUrl()), requestBody, Map.of());
+                        post(hookName, webHookUrl.getUrl(), requestBody, Map.of());
                     } catch (Exception e) {
-                        log.error("Failed to send alarm message to Feishu: {}", AlarmLogRedactor.redactUrl(webHookUrl.getUrl()), e);
+                        log.error(
+                            "Failed to send alarm message for hook {} to Feishu ({})",
+                            hookName, AlarmLogRedactor.redactUrl(webHookUrl.getUrl()), e
+                        );
                     }
                 }
             }

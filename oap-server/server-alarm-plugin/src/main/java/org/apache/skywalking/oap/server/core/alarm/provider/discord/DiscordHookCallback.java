@@ -28,7 +28,6 @@ import org.apache.skywalking.oap.server.core.alarm.provider.AlarmHooksType;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmRulesWatcher;
 
 import java.io.IOException;
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
@@ -73,9 +72,12 @@ public class DiscordHookCallback extends HttpAlarmCallback {
                 for (final var alarmMessage : messages) {
                     final var content = String.format(template, alarmMessage.getAlarmMessage());
                     try {
-                        sendAlarmMessage(webHookUrl, content);
+                        sendAlarmMessage(hookName, webHookUrl, content);
                     } catch (Exception e) {
-                        log.error("Failed to send alarm message to Discord: {}", AlarmLogRedactor.redactUrl(webHookUrl.getUrl()), e);
+                        log.error(
+                            "Failed to send alarm message for hook {} to Discord ({})",
+                            hookName, AlarmLogRedactor.redactUrl(webHookUrl.getUrl()), e
+                        );
                     }
                 }
             }
@@ -89,12 +91,12 @@ public class DiscordHookCallback extends HttpAlarmCallback {
     /**
      * Send alarm message to remote endpoint
      */
-    private void sendAlarmMessage(DiscordSettings.WebHookUrl webHookUrl, String content) throws IOException, InterruptedException {
+    private void sendAlarmMessage(String hookName, DiscordSettings.WebHookUrl webHookUrl, String content) throws IOException, InterruptedException {
         final var body = new JsonObject();
         body.addProperty("username", webHookUrl.getUsername());
         body.addProperty("content", content);
         final var requestBody = body.toString();
-        post(URI.create(webHookUrl.getUrl()), requestBody, Map.of());
+        post(hookName, webHookUrl.getUrl(), requestBody, Map.of());
     }
 
 }
