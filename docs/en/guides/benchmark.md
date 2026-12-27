@@ -30,10 +30,10 @@ benchmarks/
 - [Helm](https://helm.sh/) >= 3.12.0
 - [istioctl](https://istio.io/latest/docs/setup/getting-started/#download) (for Istio-based environments)
 - [swctl](https://github.com/apache/skywalking-cli) (SkyWalking CLI)
-- Pre-built OAP and UI Docker images
+- Pre-built OAP Docker image
 
 ```bash
-# Build OAP/UI images (from repo root)
+# Build the OAP image (from repo root)
 ./mvnw clean package -Pall -Dmaven.test.skip
 make docker
 ```
