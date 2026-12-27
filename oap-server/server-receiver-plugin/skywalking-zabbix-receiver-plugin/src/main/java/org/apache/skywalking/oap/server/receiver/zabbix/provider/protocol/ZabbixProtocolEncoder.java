@@ -36,9 +36,10 @@ public class ZabbixProtocolEncoder extends MessageToMessageEncoder<ZabbixRespons
     @Override
     protected void encode(ChannelHandlerContext channelHandlerContext, ZabbixResponse zabbixResponse, List<Object> list) throws Exception {
         String responsePayload = gson.toJson(zabbixResponse);
+        byte[] payloadBytes = responsePayload.getBytes(Charsets.UTF_8);
 
         // Build header
-        int payloadLength = responsePayload.length();
+        int payloadLength = payloadBytes.length;
         byte[] header = new byte[] {
             'Z', 'B', 'X', 'D', '\1',
             (byte) (payloadLength & 0xFF),
@@ -47,13 +48,15 @@ public class ZabbixProtocolEncoder extends MessageToMessageEncoder<ZabbixRespons
             (byte) (payloadLength >> 24 & 0xFF),
             '\0', '\0', '\0', '\0'};
 
-        // Build and write ByteBuf
         ByteBuf buffer = channelHandlerContext.alloc().buffer(header.length + payloadLength);
         buffer.writeBytes(header);
-        buffer.writeBytes(responsePayload.getBytes(Charsets.UTF_8));
-        buffer.retain();
+        buffer.writeBytes(payloadBytes);
 
-        channelHandlerContext.writeAndFlush(buffer);
+        if (list == null) {
+            channelHandlerContext.writeAndFlush(buffer);
+        } else {
+            list.add(buffer);
+        }
     }
 
 }
