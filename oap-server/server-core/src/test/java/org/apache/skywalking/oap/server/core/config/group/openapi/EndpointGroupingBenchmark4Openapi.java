@@ -54,7 +54,7 @@ public class EndpointGroupingBenchmark4Openapi {
         for (int i = 0; i <= size; i++) {
             stringBuilder.append(String.format(APT_TEST_DATA, i, i, i));
         }
-        return Collections.singletonMap("whatever", stringBuilder.toString());
+        return Collections.singletonMap("serviceA", stringBuilder.toString());
     }
 
     @State(Scope.Benchmark)
