@@ -435,6 +435,3 @@ The text of each license is also included in licenses/LICENSE-[project].txt.
 
     https://mvnrepository.com/artifact/com.github.luben/zstd-jni/1.5.6-10 https://opensource.org/licenses/BSD-2-Clause;description=BSD 2-Clause License
 
-=======================================================================
-The zipkin-lens.jar dependency has more front-end dependencies in it and the front-end dependencies' licenses
-are listed in zipkin-LICENSE.
