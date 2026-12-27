@@ -35,6 +35,7 @@ public class WechatSettings extends AlarmHookSettings {
 
     private String recoveryTextTemplate;
 
+    @ToString.Exclude
     private List<String> webhooks = new ArrayList<>();
 
     public WechatSettings(final String name,

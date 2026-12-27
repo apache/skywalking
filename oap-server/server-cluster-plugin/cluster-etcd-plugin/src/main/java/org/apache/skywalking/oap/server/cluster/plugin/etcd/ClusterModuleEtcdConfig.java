@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.server.cluster.plugin.etcd;
 
 import com.google.common.base.Strings;
 import lombok.Data;
+import lombok.ToString;
 import org.apache.skywalking.oap.server.library.module.ModuleConfig;
 
 @Data
@@ -32,6 +33,7 @@ public class ClusterModuleEtcdConfig extends ModuleConfig {
 
     private boolean authentication;
     private String user;
+    @ToString.Exclude
     private String password;
 
     private String internalComHost;

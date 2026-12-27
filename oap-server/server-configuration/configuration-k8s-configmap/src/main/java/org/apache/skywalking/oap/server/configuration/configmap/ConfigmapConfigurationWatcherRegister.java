@@ -43,9 +43,8 @@ public class ConfigmapConfigurationWatcherRegister extends FetchingConfigWatcher
         Map<String, String> configMapData = informer.configMapData();
         for (final String name : keys) {
             final String value = configMapData.get(name);
-            if (log.isDebugEnabled()) {
-                log.debug("read config: name:{} ,value:{}", name, value);
-            }
+            // Without the value, as it can hold secrets, such as the webhook tokens of the alarm settings.
+            log.debug("read config: name:{}, has value:{}", name, value != null);
             configTable.add(new ConfigTable.ConfigItem(name, value));
         }
         return Optional.of(configTable);

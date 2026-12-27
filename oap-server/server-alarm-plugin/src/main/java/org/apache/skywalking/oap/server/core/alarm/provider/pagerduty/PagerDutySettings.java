@@ -44,6 +44,7 @@ public class PagerDutySettings extends AlarmHookSettings {
 
     private String eventsApiUrl = DEFAULT_EVENTS_API_URL;
 
+    @ToString.Exclude
     private List<String> integrationKeys = new ArrayList<>();
 
     public PagerDutySettings(final String name,

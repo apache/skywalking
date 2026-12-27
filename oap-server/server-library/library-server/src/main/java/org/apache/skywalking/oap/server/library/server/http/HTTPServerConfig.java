@@ -18,6 +18,8 @@
 
 package org.apache.skywalking.oap.server.library.server.http;
 
+import java.util.Collections;
+import java.util.List;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.Setter;
@@ -45,4 +47,11 @@ public class HTTPServerConfig {
     private String tlsCertChainPath;
 
     private boolean acceptProxyRequest;
+
+    /**
+     * The request headers, besides {@code authorization} and the like, whose values the server masks when it logs a
+     * failed request.
+     */
+    @Builder.Default
+    private List<String> sensitiveHeaders = Collections.emptyList();
 }

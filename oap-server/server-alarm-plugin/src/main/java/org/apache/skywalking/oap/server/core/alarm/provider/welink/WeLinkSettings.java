@@ -51,6 +51,7 @@ public class WeLinkSettings extends AlarmHookSettings {
         // The unique identity of the application, used for interface authentication to obtain access_token
         private final String clientId;
         // The application key is used for interface authentication to obtain access_token
+        @ToString.Exclude
         private final String clientSecret;
         // The url get access token
         private final String accessTokenUrl;
