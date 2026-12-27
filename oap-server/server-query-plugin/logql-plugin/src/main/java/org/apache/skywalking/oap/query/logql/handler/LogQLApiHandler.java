@@ -92,6 +92,9 @@ public class LogQLApiHandler {
         @Param("end") Long end) throws IOException {
         LabelsQueryRsp labelsQueryRsp = new LabelsQueryRsp();
         labelsQueryRsp.setStatus(ResultStatus.SUCCESS);
+        if (start == null || end == null) {
+            return badResponse("start and end are required");
+        }
 
         Duration duration = DurationUtils.timestamp2Duration(nano2Millis(start), nano2Millis(end));
         tagAutoCompleteQueryService.queryTagAutocompleteKeys(TagAutoCompleteQueryService.logTagTypes(null), duration)
@@ -108,6 +111,9 @@ public class LogQLApiHandler {
         @Param("end") Long end) throws IOException {
         LabelValuesQueryRsp response = new LabelValuesQueryRsp();
         response.setStatus(ResultStatus.SUCCESS);
+        if (start == null || end == null) {
+            return badResponse("start and end are required");
+        }
 
         Duration duration = DurationUtils.timestamp2Duration(nano2Millis(start), nano2Millis(end));
         tagAutoCompleteQueryService.queryTagAutocompleteValues(TagAutoCompleteQueryService.logTagTypes(null), labelName, duration)
@@ -126,6 +132,9 @@ public class LogQLApiHandler {
         @Param("direction") LogDirection direction) throws IOException {
         LogRangeQueryRsp logRangeQueryRsp = new LogRangeQueryRsp();
         logRangeQueryRsp.setStatus(ResultStatus.SUCCESS);
+        if (start == null || end == null || limit == null || direction == null) {
+            return badResponse("start, end, limit and direction are required");
+        }
 
         LogQLLexer lexer = new LogQLLexer(CharStreams.fromString(query));
         lexer.addErrorListener(new ParseErrorListener());
