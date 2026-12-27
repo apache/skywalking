@@ -49,7 +49,6 @@ import io.opentelemetry.proto.metrics.v1.Sum;
 import io.opentelemetry.proto.metrics.v1.Summary;
 import io.opentelemetry.proto.metrics.v1.SummaryDataPoint;
 import io.opentelemetry.proto.resource.v1.Resource;
-import java.util.Optional;
 
 public class OtelMetricsConvertor {
 
@@ -87,21 +86,21 @@ public class OtelMetricsConvertor {
         builder.setNameBytes(metric.getNameBytes());
         builder.setUnit(metric.getUnit());
         builder.setUnitBytes(metric.getUnitBytes());
-        Optional.of(metric.getDoubleGauge())
-                .map(OtelMetricsConvertor::convertDoubleGauge)
-                .ifPresent(builder::setGauge);
-        Optional.of(metric.getIntGauge()).map(OtelMetricsConvertor::convertIntGauge).ifPresent(builder::setGauge);
-        Optional.of(metric.getDoubleHistogram())
-                .map(OtelMetricsConvertor::convertDoubleHistogram)
-                .ifPresent(builder::setHistogram);
-        Optional.of(metric.getIntHistogram())
-                .map(OtelMetricsConvertor::convertIntHistogram)
-                .ifPresent(builder::setHistogram);
-        Optional.of(metric.getDoubleSum()).map(OtelMetricsConvertor::convertDoubleSum).ifPresent(builder::setSum);
-        Optional.of(metric.getIntSum()).map(OtelMetricsConvertor::convertIntSum).ifPresent(builder::setSum);
-        Optional.of(metric.getDoubleSummary())
-                .map(OtelMetricsConvertor::convertDoubleSummary)
-                .ifPresent(builder::setSummary);
+        if (metric.hasDoubleGauge()) {
+            builder.setGauge(convertDoubleGauge(metric.getDoubleGauge()));
+        } else if (metric.hasIntGauge()) {
+            builder.setGauge(convertIntGauge(metric.getIntGauge()));
+        } else if (metric.hasDoubleHistogram()) {
+            builder.setHistogram(convertDoubleHistogram(metric.getDoubleHistogram()));
+        } else if (metric.hasIntHistogram()) {
+            builder.setHistogram(convertIntHistogram(metric.getIntHistogram()));
+        } else if (metric.hasDoubleSum()) {
+            builder.setSum(convertDoubleSum(metric.getDoubleSum()));
+        } else if (metric.hasIntSum()) {
+            builder.setSum(convertIntSum(metric.getIntSum()));
+        } else if (metric.hasDoubleSummary()) {
+            builder.setSummary(convertDoubleSummary(metric.getDoubleSummary()));
+        }
         return builder.build();
     }
 
@@ -220,7 +219,7 @@ public class OtelMetricsConvertor {
         builder.setSum(intHistogramDataPoint.getSum());
         builder.setStartTimeUnixNano(intHistogramDataPoint.getStartTimeUnixNano());
         builder.setTimeUnixNano(intHistogramDataPoint.getTimeUnixNano());
-        builder.addBucketCounts(intHistogramDataPoint.getBucketCountsCount());
+        builder.addAllBucketCounts(intHistogramDataPoint.getBucketCountsList());
         builder.setFlags(DataPointFlags.FLAG_NONE_VALUE);
         builder.addAllExplicitBounds(intHistogramDataPoint.getExplicitBoundsList());
         return builder.build();
@@ -240,7 +239,7 @@ public class OtelMetricsConvertor {
         builder.setSum(intHistogramDataPoint.getSum());
         builder.setStartTimeUnixNano(intHistogramDataPoint.getStartTimeUnixNano());
         builder.setTimeUnixNano(intHistogramDataPoint.getTimeUnixNano());
-        builder.addBucketCounts(intHistogramDataPoint.getBucketCountsCount());
+        builder.addAllBucketCounts(intHistogramDataPoint.getBucketCountsList());
         builder.setFlags(DataPointFlags.FLAG_NONE_VALUE);
         builder.addAllExplicitBounds(intHistogramDataPoint.getExplicitBoundsList());
         return builder.build();
