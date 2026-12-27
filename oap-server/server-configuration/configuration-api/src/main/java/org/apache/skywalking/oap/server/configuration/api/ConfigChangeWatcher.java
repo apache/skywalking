@@ -28,6 +28,8 @@ import org.apache.skywalking.oap.server.library.module.ModuleProvider;
  */
 @Getter
 public abstract class ConfigChangeWatcher {
+    protected static final String VALUE_NOT_SHOWN = "(not shown, as it can hold secrets)";
+
     private final String module;
     private final ModuleProvider provider;
     private final String itemName;
@@ -51,6 +53,14 @@ public abstract class ConfigChangeWatcher {
      * @return current value of current config.
      */
     public abstract String value();
+
+    /**
+     * @return the current value as the logs show it. A watcher whose value can hold secrets has to override this, and
+     * return {@link #VALUE_NOT_SHOWN}.
+     */
+    public String valueToLog() {
+        return value();
+    }
 
     @Override
     public String toString() {

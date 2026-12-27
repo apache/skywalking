@@ -206,7 +206,7 @@ public class ZipkinQueryEsDAO extends EsDAO implements IZipkinQueryDAO {
                                                                         .field(ZipkinSpanRecord.TIMESTAMP_MILLIS))
                        .order(BucketOrder.aggregation(ZipkinSpanRecord.TIMESTAMP_MILLIS, false));
 
-        SearchBuilder search = Search.builder().query(query).aggregation(traceIdAggregation);
+        SearchBuilder search = Search.builder().query(query).size(0).aggregation(traceIdAggregation);
         // Day indices are listed only for the range the time filter above uses. A lookback that reaches back
         // to 1970 would otherwise list one index per day since then.
         final String[] indices = startTimeMillis > 0 && endTimeMillis > 0

@@ -46,9 +46,11 @@ import org.apache.skywalking.oap.server.core.alarm.provider.slack.SlackSettings;
 import org.apache.skywalking.oap.server.core.alarm.provider.wechat.WechatSettings;
 import org.apache.skywalking.oap.server.core.alarm.provider.welink.WeLinkSettings;
 import org.apache.skywalking.oap.server.library.util.CollectionUtils;
+import org.apache.skywalking.oap.server.library.util.ConfigYamlLoader;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.reader.UnicodeReader;
 
 /**
  * Rule Reader parses the given `alarm-settings.yml` config file, to the target {@link Rules}.
@@ -61,15 +63,13 @@ public class RulesReader {
     private final ModuleManager moduleManager;
 
     public RulesReader(InputStream inputStream, ModuleManager moduleManager) {
-        this.moduleManager = moduleManager;
-        Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
-        yamlData = yaml.load(inputStream);
+        this(new UnicodeReader(inputStream), moduleManager);
     }
 
     public RulesReader(Reader io, ModuleManager moduleManager) {
         this.moduleManager = moduleManager;
         Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
-        yamlData = yaml.load(io);
+        yamlData = ConfigYamlLoader.load(yaml, io, Object.class, "alarm-settings");
     }
 
     /**

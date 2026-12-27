@@ -146,9 +146,8 @@ public class ConsulConfigurationWatcherRegister extends FetchingConfigWatcherReg
     }
 
     private void onKeyValueChanged(String key, String value) {
-        if (log.isInfoEnabled()) {
-            log.info("Consul config changed: {}: {}", key, value);
-        }
+        // Without the value, as it can hold secrets, such as the webhook tokens of the alarm settings.
+        log.info("Consul config changed: {}, has value: {}", key, value != null);
 
         configItemKeyedByName.put(key, Optional.ofNullable(value));
     }

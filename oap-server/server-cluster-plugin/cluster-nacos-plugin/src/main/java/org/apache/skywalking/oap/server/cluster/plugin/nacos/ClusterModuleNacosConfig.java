@@ -34,7 +34,10 @@ public class ClusterModuleNacosConfig extends ModuleConfig {
     private int internalComPort = -1;
     private String contextPath;
     private String username;
+    @ToString.Exclude
     private String password;
+    @ToString.Exclude
     private String accessKey;
+    @ToString.Exclude
     private String secretKey;
 }

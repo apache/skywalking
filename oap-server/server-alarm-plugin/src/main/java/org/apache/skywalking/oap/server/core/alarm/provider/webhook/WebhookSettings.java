@@ -33,8 +33,11 @@ import org.apache.skywalking.oap.server.core.alarm.provider.AlarmHooksType;
 @Getter
 @ToString
 public class WebhookSettings extends AlarmHookSettings {
+    @ToString.Exclude
     private List<String> urls = new ArrayList<>();
+    @ToString.Exclude
     private List<String> recoveryUrls = new ArrayList<>();
+    @ToString.Exclude
     private Map<String, String> headers = new HashMap<>();
 
     public WebhookSettings(final String name,

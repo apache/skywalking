@@ -46,11 +46,11 @@ public class StringFormatGroupBenchmark {
     public void testMatch() {
         StringFormatGroup group = new StringFormatGroup();
         group.addRule("/name/*/add", "/name/.+/add");
-        Assertions.assertEquals("/name/*/add", group.format("/name/test/add").getName());
+        Assertions.assertEquals("/name/*/add", group.format("/name/test/add").getReplacedName());
 
         group = new StringFormatGroup();
         group.addRule("/name/*/add/{orderId}", "/name/.+/add/.*");
-        Assertions.assertEquals("/name/*/add/{orderId}", group.format("/name/test/add/12323").getName());
+        Assertions.assertEquals("/name/*/add/{orderId}", group.format("/name/test/add/12323").getReplacedName());
     }
 
     @Benchmark
@@ -61,7 +61,7 @@ public class StringFormatGroupBenchmark {
         for (int i = 0; i < 100; i++) {
             group.addRule("/name/*/add/{orderId}" + "/" + 1, "/name/.+/add/.*" + "/abc");
         }
-        Assertions.assertEquals("/name/*/add/{orderId}", group.format("/name/test/add/12323").getName());
+        Assertions.assertEquals("/name/*/add/{orderId}", group.format("/name/test/add/12323").getReplacedName());
     }
 
     @Test

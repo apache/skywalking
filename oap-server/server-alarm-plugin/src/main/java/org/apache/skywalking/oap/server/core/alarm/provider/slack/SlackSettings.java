@@ -34,6 +34,7 @@ public class SlackSettings extends AlarmHookSettings {
     private String textTemplate;
     private String recoveryTextTemplate;
 
+    @ToString.Exclude
     private List<String> webhooks = new ArrayList<>();
 
     public SlackSettings(final String name,

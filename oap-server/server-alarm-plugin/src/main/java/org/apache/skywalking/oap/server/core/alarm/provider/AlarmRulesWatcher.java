@@ -143,6 +143,14 @@ public class AlarmRulesWatcher extends ConfigChangeWatcher implements AlarmRules
         return settingsString;
     }
 
+    /**
+     * The settings hold the webhook URLs, tokens and keys of the hooks.
+     */
+    @Override
+    public String valueToLog() {
+        return settingsString == null ? null : VALUE_NOT_SHOWN;
+    }
+
     public List<AlarmRule> getRules() {
         return this.rules.getRules();
     }

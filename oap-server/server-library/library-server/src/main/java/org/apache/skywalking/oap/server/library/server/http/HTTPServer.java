@@ -19,11 +19,15 @@
 package org.apache.skywalking.oap.server.library.server.http;
 
 import com.google.common.collect.Sets;
+import com.linecorp.armeria.common.HttpHeaderNames;
 import com.linecorp.armeria.common.HttpMethod;
 import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.TlsKeyPair;
 import com.linecorp.armeria.common.TlsProvider;
+import com.linecorp.armeria.common.logging.HeadersSanitizer;
+import com.linecorp.armeria.common.logging.LogFormatter;
+import com.linecorp.armeria.common.logging.LogWriter;
 import com.linecorp.armeria.common.util.EventLoopGroups;
 import com.linecorp.armeria.server.Route;
 import com.linecorp.armeria.server.ServerBuilder;
@@ -123,6 +127,18 @@ public class HTTPServer implements Server {
      */
     private static final Duration TLS_RELOAD_INTERVAL = Duration.ofSeconds(10);
 
+    /**
+     * The headers Armeria masks by default. It forgets them once any other one is set, so they are set again.
+     */
+    private static final List<CharSequence> DEFAULT_SENSITIVE_HEADERS = List.of(
+        HttpHeaderNames.AUTHORIZATION,
+        HttpHeaderNames.PROXY_AUTHORIZATION,
+        HttpHeaderNames.COOKIE,
+        HttpHeaderNames.SET_COOKIE,
+        HttpHeaderNames.ATHENZ_ROLE_AUTH,
+        HttpHeaderNames.YAHOO_ROLE_AUTH
+    );
+
     static {
         final int cores = Runtime.getRuntime().availableProcessors();
         SHARED_WORKER_GROUP = EventLoopGroups.newEventLoopGroup(Math.min(5, cores));
@@ -168,7 +184,7 @@ public class HTTPServer implements Server {
                 return delegate.serve(ctx, req);
             })
             .decorator(DecodingService.newDecorator())
-            .decorator(LoggingService.newDecorator());
+            .decorator(LoggingService.builder().logWriter(createRequestLogWriter()).newDecorator());
         // http1MaxHeaderSize above only caps HTTP/1 headers; HTTP/2 negotiates its own
         // SETTINGS_MAX_HEADER_LIST_SIZE, which Armeria requires to be positive (0 is
         // the "unlimited" opt-out on the HTTP/1 side).
@@ -210,6 +226,23 @@ public class HTTPServer implements Server {
         }
 
         log.info("Server root context path: {}", config.getContextPath());
+    }
+
+    /**
+     * The same log as {@link LoggingService#newDecorator()}, with {@link HTTPServerConfig#getSensitiveHeaders()} masked
+     * as well.
+     */
+    private LogWriter createRequestLogWriter() {
+        final HeadersSanitizer<String> headersSanitizer = HeadersSanitizer.builderForText()
+                                                                          .sensitiveHeaders(DEFAULT_SENSITIVE_HEADERS)
+                                                                          .sensitiveHeaders(config.getSensitiveHeaders())
+                                                                          .build();
+        return LogWriter.builder()
+                        .logger(LoggingService.class.getName())
+                        .logFormatter(LogFormatter.builderForText()
+                                                  .requestHeadersSanitizer(headersSanitizer)
+                                                  .build())
+                        .build();
     }
 
     /**

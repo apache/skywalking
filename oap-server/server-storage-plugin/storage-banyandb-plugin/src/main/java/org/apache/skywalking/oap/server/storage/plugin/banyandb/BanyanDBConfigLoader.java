@@ -30,6 +30,7 @@ import org.apache.skywalking.oap.server.core.query.type.KeyValue;
 import org.apache.skywalking.oap.server.core.storage.annotation.BanyanDB;
 import org.apache.skywalking.oap.server.library.module.ModuleProvider;
 import org.apache.skywalking.oap.server.library.module.ModuleStartException;
+import org.apache.skywalking.oap.server.library.util.ConfigYamlLoader;
 import org.apache.skywalking.oap.server.library.util.PropertyPlaceholderHelper;
 import org.apache.skywalking.oap.server.library.util.ResourceUtils;
 import org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.TopN;
@@ -64,7 +65,7 @@ public class BanyanDBConfigLoader {
         } catch (FileNotFoundException e) {
             throw new ModuleStartException("Cannot find the BanyanDB configuration file [bydb.yml].", e);
         }
-        Map<String, Map<String, ?>> configMap = yaml.loadAs(applicationReader, Map.class);
+        Map<String, Map<String, ?>> configMap = ConfigYamlLoader.load(yaml, applicationReader, Map.class, "bydb.yml");
         if (configMap == null) {
             return;
         }
