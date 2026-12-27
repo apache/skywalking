@@ -18,12 +18,14 @@
 
 package org.apache.skywalking.oap.server.storage.plugin.elasticsearch.query;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.apache.skywalking.oap.server.core.analysis.IDManager;
 import org.apache.skywalking.oap.server.core.analysis.Layer;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
@@ -76,6 +78,11 @@ abstract class HierarchyQueryITBase {
     private static final String CHECKOUT_1 = instance(CHECKOUT, "pod-1");
     private static final String CHECKOUT_POD_0 = instance(CHECKOUT_POD, "pod-0");
     private static final String CHECKOUT_POD_1 = instance(CHECKOUT_POD, "pod-1");
+    private static final String JOBS_POD_0 = instance(service("jobs.default"), "pod-0");
+    /** The processes of one pod, each reporting as a service of its own: more than Elasticsearch's default of 10 hits. */
+    private static final List<String> JOBS = IntStream.range(0, 12)
+                                                      .mapToObj(i -> instance(service("job-" + i), "pod-0"))
+                                                      .collect(Collectors.toList());
 
     private static final List<String> SERVICE_RELATIONS = sorted(
         "checkout GENERAL -> checkout.default K8S_SERVICE",
@@ -115,14 +122,14 @@ abstract class HierarchyQueryITBase {
                 services(MYSQL, Layer.MYSQL, MYSQL_POD, Layer.K8S_SERVICE, today),
                 services(ORDERS_DB, Layer.VIRTUAL_DATABASE, MYSQL, Layer.MYSQL, yesterday)));
 
-        support.writeMetrics(
-            instanceModel,
-            new InstanceHierarchyRelationTraffic.Builder(),
-            Arrays.asList(
-                instances(CHECKOUT_0, Layer.GENERAL, CHECKOUT_POD_0, Layer.K8S_SERVICE, yesterday),
-                instances(CHECKOUT_0, Layer.MESH, CHECKOUT_POD_0, Layer.K8S_SERVICE, today),
-                instances(CHECKOUT_0, Layer.MESH, CHECKOUT_0, Layer.MESH_DP, today),
-                instances(CHECKOUT_1, Layer.GENERAL, CHECKOUT_POD_1, Layer.K8S_SERVICE, today)));
+        final List<InstanceHierarchyRelationTraffic> instanceRelations = new ArrayList<>(Arrays.asList(
+            instances(CHECKOUT_0, Layer.GENERAL, CHECKOUT_POD_0, Layer.K8S_SERVICE, yesterday),
+            instances(CHECKOUT_0, Layer.MESH, CHECKOUT_POD_0, Layer.K8S_SERVICE, today),
+            instances(CHECKOUT_0, Layer.MESH, CHECKOUT_0, Layer.MESH_DP, today),
+            instances(CHECKOUT_1, Layer.GENERAL, CHECKOUT_POD_1, Layer.K8S_SERVICE, today)));
+        JOBS.forEach(job -> instanceRelations.add(
+            instances(job, Layer.GENERAL, JOBS_POD_0, Layer.K8S_SERVICE, today)));
+        support.writeMetrics(instanceModel, new InstanceHierarchyRelationTraffic.Builder(), instanceRelations);
 
         dao = new HierarchyQueryEsDAO(support.getClient(), support.getConfig());
     }
@@ -191,6 +198,23 @@ abstract class HierarchyQueryITBase {
     public void readsNoRelationOfAnInstanceInTheLayerOfItsOtherSide() {
         assertEquals(Collections.emptyList(), instanceRelations(CHECKOUT_0, Layer.K8S_SERVICE));
         assertEquals(Collections.emptyList(), instanceRelations(CHECKOUT_POD_0, Layer.GENERAL));
+    }
+
+    /**
+     * This read doesn't scroll, so it is limited by the scrolling batch size: it is read with the default one, as the
+     * one of the other tests is smaller than the relations here.
+     */
+    @Test
+    public void readsMoreThanTenRelationsOfAnInstance() {
+        final HierarchyQueryEsDAO defaultSizeDAO =
+            new HierarchyQueryEsDAO(support.getClient(), new StorageModuleElasticsearchConfig());
+
+        assertEquals(
+            JOBS.stream()
+                .map(job -> name(job) + " GENERAL -> jobs.default/pod-0 K8S_SERVICE")
+                .sorted()
+                .collect(Collectors.toList()),
+            instanceRelations(defaultSizeDAO, JOBS_POD_0, Layer.K8S_SERVICE));
     }
 
     private List<String> instanceRelations(final String instanceId, final Layer layer) {
