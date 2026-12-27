@@ -166,9 +166,8 @@ public class NacosConfigWatcherRegister extends FetchingConfigWatcherRegister {
     }
 
     void onDataIdValueChanged(String dataId, String configInfo) {
-        if (log.isInfoEnabled()) {
-            log.info("Nacos config changed: {}: {}", dataId, configInfo);
-        }
+        // Without the value, as it can hold secrets, such as the webhook tokens of the alarm settings.
+        log.info("Nacos config changed: {}, has value: {}", dataId, configInfo != null);
 
         configItemKeyedByName.put(dataId, Optional.ofNullable(configInfo));
     }

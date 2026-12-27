@@ -48,7 +48,9 @@ public class DingtalkSettings extends AlarmHookSettings {
     @Getter
     @ToString
     public static class WebHookUrl {
+        @ToString.Exclude
         private final String secret;
+        @ToString.Exclude
         private final String url;
     }
 }

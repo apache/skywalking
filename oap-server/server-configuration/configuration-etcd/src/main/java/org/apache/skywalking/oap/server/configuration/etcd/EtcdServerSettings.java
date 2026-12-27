@@ -32,6 +32,7 @@ public class EtcdServerSettings extends ModuleConfig {
     private String namespace;
     private String authority;
     private String user;
+    @ToString.Exclude
     private String password;
 
     private boolean authentication;

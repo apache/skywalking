@@ -24,6 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.library.module.ApplicationConfiguration;
 import org.apache.skywalking.oap.server.library.module.ProviderNotFoundException;
 import org.apache.skywalking.oap.server.library.util.CollectionUtils;
+import org.apache.skywalking.oap.server.library.util.ConfigYamlLoader;
 import org.apache.skywalking.oap.server.library.util.PropertyPlaceholderHelper;
 import org.apache.skywalking.oap.server.library.util.ResourceUtils;
 import org.apache.skywalking.oap.server.library.module.TerminalFriendlyTable;
@@ -72,7 +73,8 @@ public class ApplicationConfigLoader implements ConfigLoader<ApplicationConfigur
     private void loadConfig(ApplicationConfiguration configuration) throws ConfigFileNotFoundException {
         try {
             Reader applicationReader = ResourceUtils.read("application.yml");
-            Map<String, Map<String, Object>> moduleConfig = yaml.loadAs(applicationReader, Map.class);
+            Map<String, Map<String, Object>> moduleConfig = ConfigYamlLoader.load(
+                yaml, applicationReader, Map.class, "application.yml");
             if (CollectionUtils.isNotEmpty(moduleConfig)) {
                 selectConfig(moduleConfig);
                 moduleConfig.forEach((moduleName, providerConfig) -> {
@@ -197,9 +199,10 @@ public class ApplicationConfigLoader implements ConfigLoader<ApplicationConfigur
             return;
         }
 
+        // Without the value, as the setting can be a password or a token.
         log.info(
-            "The setting has been override by key: {}, value: {}, in {} provider of {} module through {}", settingKey,
-            value, providerName, moduleName, "System.properties"
+            "The setting has been override by key: {}, in {} provider of {} module through {}", settingKey,
+            providerName, moduleName, "System.properties"
         );
     }
 }

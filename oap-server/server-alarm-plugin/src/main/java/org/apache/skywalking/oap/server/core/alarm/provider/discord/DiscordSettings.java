@@ -50,6 +50,7 @@ public class DiscordSettings extends AlarmHookSettings {
     @ToString
     public static class WebHookUrl {
         // The url to send message
+        @ToString.Exclude
         private final String url;
         // Name display in channel
         private final String username;

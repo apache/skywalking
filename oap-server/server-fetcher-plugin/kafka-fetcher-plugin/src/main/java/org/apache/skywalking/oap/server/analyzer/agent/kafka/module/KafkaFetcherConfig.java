@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.analyzer.agent.kafka.module;
 
 import lombok.Data;
+import lombok.ToString;
 import org.apache.skywalking.oap.server.library.module.ModuleConfig;
 
 import java.util.Properties;
@@ -27,8 +28,9 @@ import java.util.Properties;
 public class KafkaFetcherConfig extends ModuleConfig {
 
     /**
-     * Kafka consumer config.
+     * Kafka consumer config. It can hold passwords, such as the one in {@code sasl.jaas.config}.
      */
+    @ToString.Exclude
     private Properties kafkaConsumerConfig = new Properties();
 
     /**

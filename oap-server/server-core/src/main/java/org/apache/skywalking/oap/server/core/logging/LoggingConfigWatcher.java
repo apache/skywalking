@@ -72,6 +72,14 @@ public class LoggingConfigWatcher extends ConfigChangeWatcher {
         return this.content;
     }
 
+    /**
+     * An appender in the document can hold a credential, such as the Authorization header of an HTTP appender.
+     */
+    @Override
+    public String valueToLog() {
+        return content == null ? null : VALUE_NOT_SHOWN;
+    }
+
     private boolean reconfigure(final String newValue) {
         if (Strings.isNullOrEmpty(newValue)) {
             if (ctx.getConfiguration().equals(originConfiguration)) {
@@ -84,7 +92,7 @@ public class LoggingConfigWatcher extends ConfigChangeWatcher {
         try {
             oc = new OapConfiguration(ctx, new ConfigurationSource(new ByteArrayInputStream(newValue.getBytes())));
         } catch (IOException e) {
-            throw new RuntimeException(String.format("failed to parse %s from configuration center", newValue), e);
+            throw new RuntimeException("failed to parse the log4j configuration from configuration center", e);
         }
         oc.initialize();
         ctx.onChange(oc);
