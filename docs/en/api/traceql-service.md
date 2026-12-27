@@ -960,7 +960,7 @@ each trace) are always included regardless of this setting.
 | `restHost`             | `SW_TRACEQL_REST_HOST`          | `0.0.0.0`  | Bind host                                                                                          |
 | `restPort`             | `SW_TRACEQL_REST_PORT`          | `3200`     | Bind port                                                                                          |
 | `restIdleTimeOut`      | `SW_TRACEQL_REST_IDLE_TIMEOUT`  | `30000`    | HTTP idle timeout in milliseconds                                                                  |
-| `restAcceptQueueSize`  | `SW_TRACEQL_REST_QUEUE_SIZE`    | `0`        | HTTP accept queue size (0 = unlimited)                                                             |
+| `restAcceptQueueSize`  | `SW_TRACEQL_REST_QUEUE_SIZE`    | `0`        | Maximum number of open connections (0 = unlimited)                                                 |
 | `lookback`             | `SW_TRACEQL_LOOKBACK`           | `86400000` | Default look-back window in milliseconds when no `start` is given, the default end time is current |
 
 Full example in `application.yml`:

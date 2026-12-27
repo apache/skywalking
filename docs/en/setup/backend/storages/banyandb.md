@@ -24,7 +24,7 @@ storage:
   selector: ${SW_STORAGE:banyandb}
 ```
 
-Since 10.2.0, the banyandb configuration is separated to an independent configuration file: `bydb.yaml`:
+Since 10.2.0, the banyandb configuration is separated to an independent configuration file: `bydb.yml`:
 
 ```yaml
 global:
@@ -145,6 +145,7 @@ groups:
             durationThresholdMs: ${SW_STORAGE_BANYANDB_TRACE_SAMPLER_DURATION_THRESHOLD_MS:500}
             keepErrors: ${SW_STORAGE_BANYANDB_TRACE_SAMPLER_KEEP_ERRORS:true}
             healthySampleRate: ${SW_STORAGE_BANYANDB_TRACE_SAMPLER_HEALTHY_SAMPLE_RATE:0.1}
+            keepTagRules: ${SW_STORAGE_BANYANDB_TRACE_SAMPLER_KEEP_TAG_RULES:[]}
   zipkinTrace:
     shardNum: ${SW_STORAGE_BANYANDB_ZIPKIN_TRACE_SHARD_NUM:2}
     segmentInterval: ${SW_STORAGE_BANYANDB_ZIPKIN_TRACE_SI_DAYS:1}
@@ -179,6 +180,7 @@ groups:
             durationThresholdMs: ${SW_STORAGE_BANYANDB_ZIPKIN_TRACE_SAMPLER_DURATION_THRESHOLD_MS:1000}
             keepErrors: ${SW_STORAGE_BANYANDB_ZIPKIN_TRACE_SAMPLER_KEEP_ERRORS:true}
             healthySampleRate: ${SW_STORAGE_BANYANDB_ZIPKIN_TRACE_SAMPLER_HEALTHY_SAMPLE_RATE:0.05}
+            keepTagRules: ${SW_STORAGE_BANYANDB_ZIPKIN_TRACE_SAMPLER_KEEP_TAG_RULES:[]}
   otlpTrace:
     shardNum: ${SW_STORAGE_BANYANDB_OTLP_TRACE_SHARD_NUM:2}
     segmentInterval: ${SW_STORAGE_BANYANDB_OTLP_TRACE_SI_DAYS:1}
