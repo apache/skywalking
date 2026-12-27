@@ -463,7 +463,7 @@ public class InspectRestHandler {
         final int scopeId = req.getEntity().getScope().getScopeId();
         final List<ForeignMetricMeta> foreign = new ArrayList<>();
         for (final InspectValuesRequest.ForeignMetricInput fm : req.getForeignMetrics()) {
-            if (fm.getName() == null || fm.getName().isBlank()) {
+            if (fm == null || fm.getName() == null || fm.getName().isBlank()) {
                 return error(HttpStatus.BAD_REQUEST, "each foreignMetrics entry needs a name");
             }
             if (fm.getValueColumn() == null || !VALUE_COLUMN_PATTERN.matcher(fm.getValueColumn()).matches()) {
@@ -482,6 +482,10 @@ public class InspectRestHandler {
             foreign.add(new ForeignMetricMeta(fm.getName(), fm.getValueColumn(), type, scopeId, 0));
         }
 
+        if (req.getStart() == null || req.getStart().isBlank()
+            || req.getEnd() == null || req.getEnd().isBlank()) {
+            return error(HttpStatus.BAD_REQUEST, "start and end are required");
+        }
         final Duration duration = new Duration();
         duration.setStart(req.getStart());
         duration.setEnd(req.getEnd());
