@@ -194,7 +194,7 @@ public abstract class FetchingConfigWatcherRegister extends ConfigWatcherRegiste
                                             .append(groupWatcher.groupItems());
                 } else {
                     registerTableDescription.append("    value(current):")
-                                            .append(watcher.value());
+                                            .append(watcher.valueToLog());
                 }
                 registerTableDescription.append(LINE_SEPARATOR);
             });

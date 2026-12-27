@@ -31,6 +31,7 @@ import org.apache.skywalking.oap.server.ai.evaluation.level.ScoreLevelRule;
 import org.apache.skywalking.oap.server.ai.evaluation.task.EvaluationTask;
 import org.apache.skywalking.oap.server.ai.evaluation.value.ValueType;
 import org.apache.skywalking.oap.server.library.module.ModuleStartException;
+import org.apache.skywalking.oap.server.library.util.ConfigYamlLoader;
 import org.apache.skywalking.oap.server.library.util.ResourceUtils;
 import org.apache.skywalking.oap.server.library.util.YamlConfigLoaderUtils;
 import org.yaml.snakeyaml.Yaml;
@@ -40,7 +41,7 @@ public class AIEvaluationConfigLoader {
 
     public void load(final AIEvaluationConfig config) throws ModuleStartException {
         try (Reader reader = ResourceUtils.read(CONFIG_FILE)) {
-            final Map<String, ?> loaded = new Yaml().loadAs(reader, Map.class);
+            final Map<String, ?> loaded = ConfigYamlLoader.load(new Yaml(), reader, Map.class, CONFIG_FILE);
             load(config, loaded);
         } catch (FileNotFoundException e) {
             throw new ModuleStartException("Cannot find the AI evaluation configuration file ["

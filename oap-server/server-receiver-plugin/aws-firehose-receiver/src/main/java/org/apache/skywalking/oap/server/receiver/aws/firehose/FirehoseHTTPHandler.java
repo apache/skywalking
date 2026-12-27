@@ -19,11 +19,10 @@ package org.apache.skywalking.oap.server.receiver.aws.firehose;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.linecorp.armeria.common.HttpResponse;
+import com.linecorp.armeria.server.ServiceRequestContext;
 import com.linecorp.armeria.server.annotation.Blocking;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.server.annotation.ConsumesJson;
-import com.linecorp.armeria.server.annotation.Default;
-import com.linecorp.armeria.server.annotation.Header;
 import com.linecorp.armeria.server.annotation.Post;
 import com.linecorp.armeria.server.annotation.ProducesJson;
 import io.opentelemetry.proto.collector.metrics.firehose.v0_7.ExportMetricsServiceRequest;
@@ -38,14 +37,17 @@ import org.apache.skywalking.oap.server.receiver.otel.otlp.OpenTelemetryMetricRe
 @AllArgsConstructor
 @Blocking
 public class FirehoseHTTPHandler {
+    static final String ACCESS_KEY_HEADER = "X-Amz-Firehose-Access-Key";
+
     private final OpenTelemetryMetricRequestProcessor openTelemetryMetricRequestProcessor;
     private final String firehoseAccessKey;
 
     @Post("/aws/firehose/metrics")
     @ConsumesJson
     @ProducesJson
-    public HttpResponse collectMetrics(final FirehoseReq firehoseReq,
-                                       @Default @Header(value = "X-Amz-Firehose-Access-Key") String accessKey) {
+    public HttpResponse collectMetrics(final ServiceRequestContext context, final FirehoseReq firehoseReq) {
+        // Not a parameter of this method, as Armeria logs the parameters of a failed request.
+        final String accessKey = context.request().headers().get(ACCESS_KEY_HEADER);
 
         if (StringUtil.isNotBlank(firehoseAccessKey) && !firehoseAccessKey.equals(accessKey)) {
             return HttpResponse.ofJson(

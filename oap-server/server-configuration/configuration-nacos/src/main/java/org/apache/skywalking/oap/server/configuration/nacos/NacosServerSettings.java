@@ -33,8 +33,11 @@ public class NacosServerSettings extends ModuleConfig {
     private String group;
     private int period = 60;
     private String username;
+    @ToString.Exclude
     private String password;
     private String contextPath;
+    @ToString.Exclude
     private String accessKey;
+    @ToString.Exclude
     private String secretKey;
 }

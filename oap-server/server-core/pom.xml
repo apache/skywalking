@@ -163,6 +163,22 @@
                             </compilerArgs>
                         </configuration>
                     </execution>
+                    <execution>
+                        <!--
+                          As above, for the benchmarks: JMH's processor writes META-INF/BenchmarkList, without which
+                          none of them starts.
+                        -->
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <annotationProcessorPaths combine.children="append">
+                                <path>
+                                    <groupId>org.openjdk.jmh</groupId>
+                                    <artifactId>jmh-generator-annprocess</artifactId>
+                                    <version>${jmh.version}</version>
+                                </path>
+                            </annotationProcessorPaths>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>

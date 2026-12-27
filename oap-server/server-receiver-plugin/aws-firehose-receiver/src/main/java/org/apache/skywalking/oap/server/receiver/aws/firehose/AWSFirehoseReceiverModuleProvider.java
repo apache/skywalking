@@ -79,6 +79,8 @@ public class AWSFirehoseReceiverModuleProvider extends ModuleProvider {
                                                                   .enableTLS(moduleConfig.isEnableTLS())
                                                                   .tlsKeyPath(moduleConfig.getTlsKeyPath())
                                                                   .tlsCertChainPath(moduleConfig.getTlsCertChainPath())
+                                                                  .sensitiveHeaders(Collections.singletonList(
+                                                                      FirehoseHTTPHandler.ACCESS_KEY_HEADER))
                                                                   .build();
         httpServer = new HTTPServer(httpServerConfig);
         httpServer.setBlockingTaskName("firehose-http");
