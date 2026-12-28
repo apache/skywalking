@@ -339,7 +339,8 @@ kubectl -n default wait --for=condition=ready pod -l app=reviews,version=v2 --ti
 
 log "Deploying traffic generator..."
 kubectl apply -f "$SCRIPT_DIR/traffic-gen.yaml"
-kubectl -n default wait --for=condition=ready pod -l app=traffic-gen --timeout=60s
+# `kubectl wait` fails at once when the pod doesn't exist yet, which is possible right after the apply.
+kubectl -n default rollout status deployment/traffic-gen --timeout=60s
 
 #############################################################################
 # Cluster health check — verify OAP inter-node communication
