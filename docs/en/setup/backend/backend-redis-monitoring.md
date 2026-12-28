@@ -10,7 +10,7 @@ SkyWalking leverages redis-exporter for collecting metrics data from Redis. It l
 
 ### Set up
 1. Set up [redis-exporter](https://github.com/oliver006/redis_exporter#building-and-running-the-exporter).
-2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/getting-started/#docker). For details on Redis Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/redis/redis-exporter/otel-collector-config.yaml).
+2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/install/docker/). For details on Redis Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/redis/redis-exporter/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 
 ### Redis Monitoring

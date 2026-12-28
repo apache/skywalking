@@ -22,7 +22,7 @@ Collector to transfer the metrics to
 ## Setup
 
 1. Setup [rabbitmq_prometheus](https://www.rabbitmq.com/prometheus.html#installation).
-2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/getting-started/#kubernetes). The example
+2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/install/kubernetes/). The example
    for OpenTelemetry Collector configuration, refer
    to [here](../../../../test/e2e-v2/cases/rabbitmq/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).

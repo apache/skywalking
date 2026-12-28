@@ -18,7 +18,7 @@ SkyWalking leverages OpenTelemetry Collector to transfer the metrics to [OpenTel
 - counter: nginx_http_size_bytes
 - counter: nginx_http_requests_total
 
-2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/getting-started/#docker). For details on Prometheus Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/nginx/otel-collector-config.yaml).
+2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/install/docker/). For details on Prometheus Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/nginx/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 
 ### Nginx Monitoring
