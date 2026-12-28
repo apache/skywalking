@@ -30,7 +30,7 @@ service_cpm{service='$service', layer='$layer'}[5m]
 ```
 
 #### Time Durations
-[Prometheus Docs Reference](https://prometheus.io/docs/prometheus/latest/querying/basics/#time-durations)
+[Prometheus Docs Reference](https://prometheus.io/docs/prometheus/latest/querying/basics/#float-literals-and-time-durations)
 
 | Unit | Definition   | Support |
 |------|--------------|---------|

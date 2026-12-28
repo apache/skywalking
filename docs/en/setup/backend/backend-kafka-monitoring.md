@@ -14,7 +14,7 @@ Kafka entity as a `Service` in OAP and on the `Layer: KAFKA`.
 ## Setup
 
 1. Setup [prometheus_JMX_Exporter](https://github.com/prometheus/jmx_exporter). This is an example for JMX Exporter configuration [kafka-2_0_0.yml](https://raw.githubusercontent.com/prometheus/jmx_exporter/91622ad478015364444e5d63475d1673c09e6268/examples/kafka-2_0_0.yml). That config exports Kafka `*TimeMs` histograms as Count plus percentile gauges with a `quantile` label (it does not export `*_sum`). The broker latency panels below (`request_queue_time_ms`, `remote_time_ms`, `response_queue_time_ms`, `response_send_time_ms`) read the `quantile="0.50"` series from that export.
-2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/getting-started/#kubernetes). The example
+2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/install/kubernetes/). The example
    for OpenTelemetry Collector configuration, refer
    to [here](../../../../test/e2e-v2/cases/kafka/kafka-monitoring/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).

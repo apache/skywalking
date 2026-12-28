@@ -14,7 +14,7 @@ Kafka entity as a `Service` in OAP and on the `Layer: BOOKKEEPER.
 ## Setup
 
 1. Set up [BookKeeper Cluster](https://bookkeeper.apache.org/docs/deployment/manual). 
-2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/getting-started/#kubernetes). The example
+2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/install/kubernetes/). The example
    for OpenTelemetry Collector configuration, refer
    to [here](../../../../test/e2e-v2/cases/pulsar/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
