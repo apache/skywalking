@@ -105,7 +105,16 @@ public class WeLinkHookCallback extends HttpAlarmCallback {
                 continue;
             }
             for (final var webHookUrl : setting.getWebhooks()) {
-                final var accessToken = getAccessToken(hookName, webHookUrl);
+                final Optional<String> accessToken;
+                try {
+                    accessToken = getAccessToken(hookName, webHookUrl);
+                } catch (Exception e) {
+                    log.error(
+                        "Failed to get WeLink access token for hook {} ({})",
+                        hookName, AlarmLogRedactor.redactUrl(webHookUrl.getAccessTokenUrl()), e
+                    );
+                    throw e;
+                }
                 if (accessToken.isEmpty()) {
                     continue;
                 }
