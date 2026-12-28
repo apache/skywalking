@@ -20,17 +20,17 @@ Each DynamoDB table is cataloged as an `Endpoint` in OAP.
 #### Supported Metrics
 | Monitoring Panel | Unit | Metric Name | Description | Data Source |
 |-----|-----|-----|-----|--|
-| Read Usage |   unit/s  | consumed_read_capacity_units <br /> provisioned_read_capacity_units| The situation of read capacity units consumed and provisioned over the specified time period | Amazon CloudWatch |
-| Write Usage |   unit/s  | consumed_write_capacity_units <br /> provisioned_write_capacity_units| The situation of write capacity units consumed and provisioned over the specified time period | Amazon CloudWatch |
-| Successful Request Latency |  ms   | get_successful_request_latency <br /> put_successful_request_latency <br /> query_successful_request_latency <br /> scan_successful_request_latency | The latency of successful request | Amazon CloudWatch |
-| TTL Deleted Item count |     | time_to_live_deleted_item_count | The count of items deleted by TTL | Amazon CloudWatch |
-| Throttle Events|     | read_throttle_events <br /> write_throttle_events | Requests to DynamoDB that exceed the provisioned read/write capacity units for a table or a global secondary index. | Amazon CloudWatch |
-| Throttled Requests |     | read_throttled_requests <br /> write_throttled_requests | Requests to DynamoDB that exceed the provisioned throughput limits on a resource (such as a table or an index). | Amazon CloudWatch |
-| Scan/Query Operation Returned Item Ccount |     | scan_returned_item_count <br/>query_returned_item_count<br /> | The number of items returned by Query, Scan or ExecuteStatement (select) operations during the specified time period. | Amazon CloudWatch |
-| System Errors |    | read_system_errors<br />write_system_errors | The requests to DynamoDB or Amazon DynamoDB Streams that generate an HTTP 500 status code during the specified time period. | Amazon CloudWatch |
-| User Errors |    | user_errors | Requests to DynamoDB or Amazon DynamoDB Streams that generate an HTTP 400 status code during the specified time period.| Amazon CloudWatch |
-| Condition Checked Fail Requests |     | conditional_check_failed_requests  | The number of failed attempts to perform conditional writes.  | Amazon CloudWatch |
-| Transaction Conflict |    | transaction_conflict | Rejected item-level requests due to transactional conflicts between concurrent requests on the same items.  | Amazon CloudWatch |
+| Read Usage |   unit/s  | aws_dynamodb_consumed_read_capacity_units <br /> aws_dynamodb_provisioned_read_capacity_units| The situation of read capacity units consumed and provisioned over the specified time period | Amazon CloudWatch |
+| Write Usage |   unit/s  | aws_dynamodb_consumed_write_capacity_units <br /> aws_dynamodb_provisioned_write_capacity_units| The situation of write capacity units consumed and provisioned over the specified time period | Amazon CloudWatch |
+| Successful Request Latency |  ms   | aws_dynamodb_get_successful_request_latency <br /> aws_dynamodb_put_successful_request_latency <br /> aws_dynamodb_query_successful_request_latency <br /> aws_dynamodb_scan_successful_request_latency | The latency of successful request | Amazon CloudWatch |
+| TTL Deleted Item count |     | aws_dynamodb_time_to_live_deleted_item_count | The count of items deleted by TTL | Amazon CloudWatch |
+| Throttle Events|     | aws_dynamodb_read_throttle_events <br /> aws_dynamodb_write_throttle_events | Requests to DynamoDB that exceed the provisioned read/write capacity units for a table or a global secondary index. | Amazon CloudWatch |
+| Throttled Requests |     | aws_dynamodb_read_throttled_requests <br /> aws_dynamodb_write_throttled_requests | Requests to DynamoDB that exceed the provisioned throughput limits on a resource (such as a table or an index). | Amazon CloudWatch |
+| Scan/Query Operation Returned Item Ccount |     | aws_dynamodb_scan_returned_item_count <br/>aws_dynamodb_query_returned_item_count<br /> | The number of items returned by Query, Scan or ExecuteStatement (select) operations during the specified time period. | Amazon CloudWatch |
+| System Errors |    | aws_dynamodb_read_system_errors<br />aws_dynamodb_write_system_errors | The requests to DynamoDB or Amazon DynamoDB Streams that generate an HTTP 500 status code during the specified time period. | Amazon CloudWatch |
+| User Errors |    | aws_dynamodb_user_errors | Requests to DynamoDB or Amazon DynamoDB Streams that generate an HTTP 400 status code during the specified time period.| Amazon CloudWatch |
+| Condition Checked Fail Requests |     | aws_dynamodb_conditional_check_failed_requests  | The number of failed attempts to perform conditional writes.  | Amazon CloudWatch |
+| Transaction Conflict |    | aws_dynamodb_transaction_conflict | Rejected item-level requests due to transactional conflicts between concurrent requests on the same items.  | Amazon CloudWatch |
 
 ### Customizations
 You can customize your own metrics/expression/dashboard panel.
