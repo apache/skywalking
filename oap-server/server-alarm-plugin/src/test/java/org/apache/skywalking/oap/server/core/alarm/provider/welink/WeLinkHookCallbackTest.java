@@ -28,6 +28,12 @@ import com.linecorp.armeria.server.ServerBuilder;
 import com.linecorp.armeria.testing.junit5.server.ServerExtension;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.WriterAppender;
+import org.apache.logging.log4j.core.config.Configurator;
+import org.apache.logging.log4j.core.layout.PatternLayout;
 import org.apache.skywalking.oap.server.core.alarm.AlarmHttpDeliveryMetrics;
 import org.apache.skywalking.oap.server.core.alarm.AlarmMessage;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmHooksType;
@@ -44,6 +50,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.StringWriter;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.http.HttpClient;
@@ -149,6 +156,38 @@ public class WeLinkHookCallbackTest {
     }
 
     @Test
+    public void malformedAccessTokenUrlLogsHookNameWithoutLeakingUrl() {
+        final DeliveryRecorder recorder = new DeliveryRecorder();
+        final Logger logger = (Logger) LogManager.getLogger(WeLinkHookCallback.class);
+        final Level originalLevel = logger.getLevel();
+        final StringWriter logs = new StringWriter();
+        final WriterAppender appender = WriterAppender.createAppender(
+            PatternLayout.newBuilder().withPattern("%level %msg%n%throwable").build(),
+            null, logs, "welink-logs", false, true);
+        appender.start();
+        logger.addAppender(appender);
+        Configurator.setLevel(logger.getName(), Level.ERROR);
+        final IllegalArgumentException ex;
+        try {
+            ex = Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> doAlarmWithUrls("https://host/token?key=abc x", "http://127.0.0.1:1/message", recorder));
+        } finally {
+            logger.removeAppender(appender);
+            appender.stop();
+            Configurator.setLevel(logger.getName(), originalLevel);
+        }
+        final String output = logs.toString();
+        Assertions.assertNull(ex.getCause());
+        Assertions.assertFalse(ex.getMessage().contains("host"), ex.getMessage());
+        Assertions.assertFalse(ex.getMessage().contains("abc"), ex.getMessage());
+        Assertions.assertTrue(output.contains("welink.setting1"), output);
+        Assertions.assertFalse(output.contains("https://host"), output);
+        Assertions.assertFalse(output.contains("key=abc"), output);
+        Assertions.assertEquals(List.of(), recorder.deliveryKeys);
+    }
+
+    @Test
     public void tokenResponseWithoutTokenIsRecordedByReasonAndSkipsMessages() throws Exception {
         assertTokenFailure(200, "{\"code\":\"10007\",\"message\":\"clientId or clientSecret error\"}",
                            "welink,auth_failed", "welink,2xx");
@@ -195,9 +234,15 @@ public class WeLinkHookCallbackTest {
     }
 
     private static void doAlarmTo(final String baseUrl, final DeliveryRecorder recorder) throws Exception {
+        doAlarmWithUrls(baseUrl + "/token", baseUrl + "/message", recorder);
+    }
+
+    private static void doAlarmWithUrls(final String accessTokenUrl,
+                                        final String messageUrl,
+                                        final DeliveryRecorder recorder) throws Exception {
         final List<WeLinkSettings.WebHookUrl> webHooks = new ArrayList<>();
         webHooks.add(new WeLinkSettings.WebHookUrl(
-            "clientId", "clientSecret", baseUrl + "/token", baseUrl + "/message", "robotName", "1"
+            "clientId", "clientSecret", accessTokenUrl, messageUrl, "robotName", "1"
         ));
         final Rules rules = new Rules();
         final WeLinkSettings setting = new WeLinkSettings("setting1", AlarmHooksType.welink, true);
