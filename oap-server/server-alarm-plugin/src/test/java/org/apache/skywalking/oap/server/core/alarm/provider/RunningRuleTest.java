@@ -1284,6 +1284,42 @@ public class RunningRuleTest {
     }
 
     @Test
+    public void testAlarmStateMachine_SilencedMatchRestartsRecoveryObservation() throws IllegalExpressionException {
+        assertRecoveryAfterSilence(RunningRule.State.OBSERVING_RECOVERY, 70, 90, 90, 70, 90, 90, 90);
+    }
+
+    @Test
+    public void testAlarmStateMachine_ContinuousMatchesDuringSilence() throws IllegalExpressionException {
+        assertRecoveryAfterSilence(RunningRule.State.SILENCED_FIRING, 70, 70, 70, 70, 90, 90, 90);
+    }
+
+    private void assertRecoveryAfterSilence(final RunningRule.State stateAtMinutesOneAndTwo,
+                                            final int... values) throws IllegalExpressionException {
+        final AlarmRule alarmRule = new AlarmRule(null);
+        alarmRule.setAlarmRuleName("endpoint_percent_rule");
+        alarmRule.setExpression("sum(endpoint_percent < 75) >= 1");
+        alarmRule.setPeriod(1);
+        alarmRule.setSilencePeriod(3);
+        alarmRule.setRecoveryObservationPeriod(2);
+        alarmRule.setTags(Collections.emptyMap());
+        final RunningRule runningRule = new RunningRule(alarmRule, null);
+        final RunningRule.State[] expectedStates = {
+            RunningRule.State.FIRING, stateAtMinutesOneAndTwo, stateAtMinutesOneAndTwo, RunningRule.State.SILENCED_FIRING,
+            RunningRule.State.OBSERVING_RECOVERY, RunningRule.State.OBSERVING_RECOVERY, RunningRule.State.RECOVERED
+        };
+        for (int minute = 0; minute < expectedStates.length; minute++) {
+            runningRule.in(getMetaInAlarm(123), getMetrics(202601011000L + minute, values[minute]));
+            final List<AlarmMessage> messages = runningRule.check();
+            final RunningRule.State state = getWindow(runningRule, 123).getStateMachine().getCurrentState();
+            Assertions.assertEquals(expectedStates[minute], state, "State at minute " + minute);
+            Assertions.assertEquals(minute == 0 ? 1 : 0, getAlarmFiringMessageList(messages).size(),
+                                    "Firing at minute " + minute);
+            Assertions.assertEquals(minute == 6 ? 1 : 0, getAlarmRecoveryMessageList(messages).size(),
+                                    "Recovery at minute " + minute);
+        }
+    }
+
+    @Test
     public void testAlarmStateMachine_RecoveryGreaterThanSilence() throws IllegalExpressionException {
         AlarmRule alarmRule = new AlarmRule(null);
         alarmRule.setAlarmRuleName("test_recovery_gt_silence");
