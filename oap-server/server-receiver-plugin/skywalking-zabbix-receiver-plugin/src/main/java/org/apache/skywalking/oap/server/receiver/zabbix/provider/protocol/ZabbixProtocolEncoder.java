@@ -52,11 +52,7 @@ public class ZabbixProtocolEncoder extends MessageToMessageEncoder<ZabbixRespons
         buffer.writeBytes(header);
         buffer.writeBytes(payloadBytes);
 
-        if (list == null) {
-            channelHandlerContext.writeAndFlush(buffer);
-        } else {
-            list.add(buffer);
-        }
+        list.add(buffer);
     }
 
 }
