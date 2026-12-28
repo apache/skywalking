@@ -31,6 +31,7 @@ public class AIEvaluationContext {
     private final String traceId;
     private final GenAITraceRefType traceRefType;
     private final String spanId;
+    private final String zipkinReportingSide;
     private final Integer spanIndex;
     private final String segmentId;
     private final String serviceName;

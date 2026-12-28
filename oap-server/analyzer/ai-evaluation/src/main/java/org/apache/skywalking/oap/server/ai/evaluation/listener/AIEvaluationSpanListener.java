@@ -32,8 +32,11 @@ import org.apache.skywalking.oap.server.library.util.StringUtil;
 import org.apache.skywalking.oap.server.library.util.genai.GenAIContextResolver;
 import org.apache.skywalking.oap.server.library.util.genai.GenAISemanticAttributes;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Samples the GenAI spans of Zipkin traces for evaluation, OTLP spans the receiver stores as Zipkin spans included.
@@ -78,41 +81,32 @@ public class AIEvaluationSpanListener implements SpanListener {
         if (!shouldSample(span.getTraceId())) {
             return SpanListenerResult.CONTINUE;
         }
-        sample(GenAITraceRefType.ZIPKIN,
-                span.getTraceId(),
-                span.getSpanId(),
-                span.getLocalEndpointServiceName(),
-                span.getName(),
-                span.getTimestampMillis(),
-                span.getTimestampMillis() + span.getDuration() / MILLIS_PER_MICRO,
-                tags,
-                "true".equalsIgnoreCase(tags.get(ERROR_TAG)));
+        final GenAIContextResolver.Result genAIContext = GenAIContextResolver.resolve(tags);
+        evaluationService.sample(AIEvaluationContext.builder()
+                .traceId(span.getTraceId())
+                .traceRefType(GenAITraceRefType.ZIPKIN)
+                .spanId(span.getSpanId())
+                .zipkinReportingSide(reportingSide(span))
+                .serviceName(span.getLocalEndpointServiceName())
+                .operationName(span.getName())
+                .providerName(genAIContext.getProviderName())
+                .modelName(genAIContext.getModelName())
+                .startTimeMillis(span.getTimestampMillis())
+                .endTimeMillis(span.getTimestampMillis() + span.getDuration() / MILLIS_PER_MICRO)
+                .error("true".equalsIgnoreCase(tags.get(ERROR_TAG)))
+                .tags(tags)
+                .build());
         return SpanListenerResult.CONTINUE;
     }
 
-    private void sample(final GenAITraceRefType traceRefType,
-                        final String traceId,
-                        final String spanId,
-                        final String serviceName,
-                        final String operationName,
-                        final long startTimeMillis,
-                        final long endTimeMillis,
-                        final Map<String, String> tags,
-                        final boolean error) {
-        final GenAIContextResolver.Result genAIContext = GenAIContextResolver.resolve(tags);
-        evaluationService.sample(AIEvaluationContext.builder()
-                .traceId(traceId)
-                .traceRefType(traceRefType)
-                .spanId(spanId)
-                .serviceName(serviceName)
-                .operationName(operationName)
-                .providerName(genAIContext.getProviderName())
-                .modelName(genAIContext.getModelName())
-                .startTimeMillis(startTimeMillis)
-                .endTimeMillis(endTimeMillis)
-                .error(error)
-                .tags(tags)
-                .build());
+    private static String reportingSide(final ZipkinSpan span) {
+        // Match ZipkinSpanRecord.id() without putting the local endpoint in task IDs logged on judge failures.
+        final String ip = StringUtil.isEmpty(span.getLocalEndpointIPV4())
+            ? span.getLocalEndpointIPV6() : span.getLocalEndpointIPV4();
+        final String side = String.join("\u0000", Objects.toString(span.getKind(), ""),
+                                        Objects.toString(span.getLocalEndpointServiceName(), ""),
+                                        Objects.toString(ip, ""));
+        return UUID.nameUUIDFromBytes(side.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     private boolean shouldSample(final String traceId) {

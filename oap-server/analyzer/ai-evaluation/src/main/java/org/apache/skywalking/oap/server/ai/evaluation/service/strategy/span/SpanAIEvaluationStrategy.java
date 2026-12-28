@@ -97,7 +97,8 @@ public class SpanAIEvaluationStrategy implements AIEvaluationStrategy {
         if (context.getTraceRefType() == GenAITraceRefType.SKYWALKING_NATIVE) {
             return context.getTraceId() + "-" + context.getSegmentId() + "-" + context.getSpanIndex();
         }
-        return context.getTraceId() + "-" + context.getSpanId();
+        final String id = context.getTraceId() + "-" + context.getSpanId();
+        return context.getTraceRefType() == GenAITraceRefType.ZIPKIN ? id + "-" + context.getZipkinReportingSide() : id;
     }
 
     @Override
