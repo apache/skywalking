@@ -18,6 +18,8 @@
 
 package org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base;
 
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.ImmutableMap;
 import org.apache.skywalking.library.elasticsearch.response.Mappings;
 import org.apache.skywalking.oap.server.library.client.elasticsearch.ElasticSearchClient;
 import org.junit.jupiter.api.Assertions;
@@ -254,5 +256,25 @@ public class IndexStructuresTest {
             "test",
             settings3
         ));
+    }
+
+    @Test
+    public void leavesTheGivenMappingAsItIs() {
+        final Mappings installed = mappingOf(ImmutableMap.of("a", "b"));
+        final IndexStructures structures = new IndexStructures();
+        structures.putStructure("test", installed, new HashMap<>());
+
+        structures.putStructure("test", mappingOf(ImmutableMap.of("c", "d")), new HashMap<>());
+
+        Assertions.assertEquals(ImmutableMap.of("a", "b"), installed.getProperties());
+        Assertions.assertEquals(ImmutableSet.of("a", "c"), structures.getMapping("test").getProperties().keySet());
+    }
+
+    private static Mappings mappingOf(final ImmutableMap<String, Object> properties) {
+        return Mappings.builder()
+                       .type(ElasticSearchClient.TYPE)
+                       .properties(new HashMap<>(properties))
+                       .source(new Mappings.Source())
+                       .build();
     }
 }

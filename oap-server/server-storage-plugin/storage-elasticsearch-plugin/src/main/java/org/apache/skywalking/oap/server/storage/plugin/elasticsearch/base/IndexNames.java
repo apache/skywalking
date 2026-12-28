@@ -19,6 +19,8 @@ package org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.annotation.Nullable;
 import org.apache.skywalking.oap.server.core.Const;
 import org.apache.skywalking.oap.server.core.UnexpectedException;
@@ -45,6 +47,7 @@ public final class IndexNames {
      */
     private static final DateTime DAY_ONE = TIME_BUCKET_FORMATTER.parseDateTime("20000101");
     private static final int HOUR_SUFFIX_LENGTH = 10;
+    private static final Pattern DATED_INDEX = Pattern.compile("(.+)-\\d{8}(\\d{2})?");
     private static int DAY_STEP = 1;
     private static int SUPER_DATASET_DAY_STEP = 1;
 
@@ -126,6 +129,15 @@ public final class IndexNames {
         final String suffix = concreteIndexName.substring(concreteIndexName.lastIndexOf(Const.LINE) + 1);
         final long day = Long.parseLong(suffix);
         return suffix.length() == HOUR_SUFFIX_LENGTH ? day / 100 : day;
+    }
+
+    /**
+     * @param indexName an index name, dated or not
+     * @return the physical table the index belongs to
+     */
+    public static String tableOf(final String indexName) {
+        final Matcher dated = DATED_INDEX.matcher(indexName);
+        return dated.matches() ? dated.group(1) : indexName;
     }
 
     /**

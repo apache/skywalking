@@ -1,0 +1,81 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# OAP's boot against an empty Elasticsearch, against the tables of a former boot, and against the tables of a released
+# version. Every OAP but `oap-no-init` runs in the init mode, so it exits when the tables are installed.
+
+services:
+  es:
+    image: elastic/elasticsearch:${ES_VERSION:-8.18.8}
+    ports:
+      - 9200
+    networks:
+      - e2e
+    environment:
+      - discovery.type=single-node
+      - cluster.routing.allocation.disk.threshold_enabled=false
+      - xpack.security.enabled=false
+    healthcheck:
+      test: ["CMD", "bash", "-c", "cat < /dev/null > /dev/tcp/127.0.0.1/9200"]
+      interval: 5s
+      timeout: 60s
+      retries: 120
+
+  # Starts together with the init OAP, as the OAP pods of the Helm chart do, and waits for its tables.
+  oap-no-init: &oap
+    extends:
+      file: ../../../../script/docker-compose/base-compose.yml
+      service: oap
+    environment: &no-init
+      SW_STORAGE: elasticsearch
+      SW_STORAGE_ES_CLUSTER_NODES: es:9200
+      SW_STORAGE_ES_LOGIC_SHARDING: ${LOGIC_SHARDING:-false}
+      JAVA_OPTS: "-Xms512m -Xmx1g -Dmode=no-init"
+    depends_on:
+      es:
+        condition: service_healthy
+    networks:
+      - e2e
+
+  oap-clean:
+    <<: *oap
+    environment: &init
+      <<: *no-init
+      JAVA_OPTS: "-Xms512m -Xmx1g -Dmode=init"
+
+  oap-restart:
+    <<: *oap
+    environment: *init
+    depends_on:
+      oap-clean:
+        condition: service_completed_successfully
+
+  # The upgrade has its own namespace, one that also starts with `sw_`, so each check sees the names of the other.
+  oap-released:
+    <<: *oap
+    image: apache/skywalking-oap-server:11.1.0
+    environment: &upgrade
+      <<: *init
+      SW_NAMESPACE: sw_upgrade
+
+  oap-upgrade:
+    <<: *oap
+    environment: *upgrade
+    depends_on:
+      oap-released:
+        condition: service_completed_successfully
+
+networks:
+  e2e:

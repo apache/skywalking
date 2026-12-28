@@ -83,7 +83,7 @@ import org.apache.skywalking.oap.server.library.module.ModuleManager;
  * chain (BanyanDB define / ES mapping / JDBC table) into one call because the generated
  * Javassist classes register synchronously with the storage listeners. The SPI's {@code
  * fireSchemaChanges} is therefore a no-op for MAL — schema fires inside {@link #compile}.
- * {@link #verify} runs the post-DDL {@code isExists} probe and returns an error string the
+ * {@link #verify} runs the post-DDL {@code checkCompatible} probe and returns an error string the
  * orchestrator surfaces on the snapshot, or {@code null} on success.
  */
 @Slf4j
@@ -470,10 +470,10 @@ public final class MalRuleEngine implements RuleEngine<MalApplyContext> {
     }
 
     /**
-     * Post-DDL {@code isExists} probe. Returns {@code null} on success, an error string on
+     * Post-DDL {@code checkCompatible} probe. Returns {@code null} on success, an error string on
      * mismatch the orchestrator stamps on the snapshot's {@code applyError}. Only verifies
      * added + shape-break metrics — verifying unchanged metrics would duplicate the startup-
-     * time isExists check and burn gRPC round-trips for no benefit.
+     * time checkCompatible check and burn gRPC round-trips for no benefit.
      *
      * <p>Gracefully degrades when storage / model services aren't present (early boot, some
      * embedded test topologies): logs DEBUG and returns {@code null}.
@@ -507,7 +507,7 @@ public final class MalRuleEngine implements RuleEngine<MalApplyContext> {
                 continue;
             }
             try {
-                final ModelInstaller.InstallInfo info = installer.isExists(m, ctx.getStorageOpt());
+                final ModelInstaller.InstallInfo info = installer.checkCompatible(m, ctx.getStorageOpt());
                 if (!info.isAllExist()) {
                     failures.add(info.buildInstallInfoMsg());
                 }
@@ -522,7 +522,7 @@ public final class MalRuleEngine implements RuleEngine<MalApplyContext> {
             }
             return null;
         }
-        final String msg = "post-apply isExists verify FAILED: " + String.join("; ", failures);
+        final String msg = "post-apply checkCompatible verify FAILED: " + String.join("; ", failures);
         log.error("runtime-rule MAL engine CRITICAL: {}/{} {} — orchestrator will roll back to "
             + "prior bundle. Fix the DSL/storage mismatch and re-push.",
             c.getCatalog(), c.getName(), msg);

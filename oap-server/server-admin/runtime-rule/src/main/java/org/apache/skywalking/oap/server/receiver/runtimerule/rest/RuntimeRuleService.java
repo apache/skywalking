@@ -1095,7 +1095,7 @@ public class RuntimeRuleService {
         // STRUCTURAL / NEW path. Order:
         //  1. local self-suspend (park entry dispatch for the prior metrics; SELF origin)
         //  2. peer Suspend broadcast (bounded per-peer deadline; unreachable peers self-heal)
-        //  3. local apply — compile, register, DDL through CreatingListeners, isExists verify
+        //  3. local apply — compile, register, DDL through CreatingListeners, checkCompatible verify
         //  4. If apply fails → local Resume + broadcast Resume + return 500 without persist.
         //     Peers flip back to RUNNING within an RPC round-trip.
         //  5. If apply succeeds → persist. On persist success: finalize commit. On persist
@@ -1221,7 +1221,7 @@ public class RuntimeRuleService {
         }
 
         // Try the local apply with deferCommit=true. applyNowForRuleFile internally calls
-        // MalFileApplier.apply which runs the CreatingListener chain (DDL + isExists verify
+        // MalFileApplier.apply which runs the CreatingListener chain (DDL + checkCompatible verify
         // in the dslManager's verifyPostApply). Verify failure lands in
         // DSLRuntimeState.lastApplyError. On success the commit's destructive tail (drop
         // removedMetrics, swap appliedMal/appliedContent, retire old loader, alarm reset,
@@ -1293,7 +1293,7 @@ public class RuntimeRuleService {
             dslManager.getSuspendCoord().localResume(catalog, name);
             broadcastResume(catalog, name, "apply_failed");
             final String err = postApply.getLastApplyError();
-            if (err.contains("isExists verify FAILED")
+            if (err.contains("checkCompatible verify FAILED")
                     || err.contains("ddl")
                     || err.contains("install")) {
                 return serverError("ddl_verify_failed", catalog, name, err);

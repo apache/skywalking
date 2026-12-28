@@ -113,7 +113,7 @@ public class BanyanDBTraceBootReshapeIT {
 
     private static StorageManipulationOpt boot(final Model model) throws Exception {
         final StorageManipulationOpt boot = StorageManipulationOpt.bootInstall();
-        new BanyanDBIndexInstaller(SUPPORT.getClient(), MODULE_MANAGER, SUPPORT.getConfig()).isExists(model, boot);
+        new BanyanDBIndexInstaller(SUPPORT.getClient(), MODULE_MANAGER, SUPPORT.getConfig()).whenCreating(model, boot);
         return boot;
     }
 

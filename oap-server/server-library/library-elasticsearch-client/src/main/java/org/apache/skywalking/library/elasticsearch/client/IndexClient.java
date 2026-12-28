@@ -23,8 +23,10 @@ import com.linecorp.armeria.common.HttpData;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.util.Exceptions;
 import java.io.InputStream;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
@@ -94,6 +96,45 @@ public final class IndexClient {
             }
             if (log.isDebugEnabled()) {
                 log.debug("Succeeded to get index, {}: {}", name, result);
+            }
+        });
+        return future.get();
+    }
+
+    /**
+     * @param pattern a name with wildcards
+     * @return the names of the indices, open and closed, whose name or one of whose aliases matches the pattern
+     */
+    @SneakyThrows
+    public Set<String> list(String pattern) {
+        final TypeReference<Map<String, Index>> type =
+            new TypeReference<Map<String, Index>>() {
+            };
+        final CompletableFuture<Set<String>> future = version.thenCompose(
+            v -> client.execute(v.requestFactory().index().list(pattern))
+                       .aggregate().thenApply(response -> {
+                    final HttpStatus status = response.status();
+                    if (status == HttpStatus.NOT_FOUND) {
+                        return Collections.emptySet();
+                    }
+                    if (status != HttpStatus.OK) {
+                        throw new ResponseException(response.contentUtf8(), status.code());
+                    }
+
+                    try (final HttpData content = response.content();
+                         final InputStream is = content.toInputStream()) {
+                        return v.codec().decode(is, type).keySet();
+                    } catch (Exception e) {
+                        return Exceptions.throwUnsafely(e);
+                    }
+                }));
+        future.whenComplete((result, exception) -> {
+            if (exception != null) {
+                log.error("Failed to list indices {}", pattern, exception);
+                return;
+            }
+            if (log.isDebugEnabled()) {
+                log.debug("Succeeded to list indices {}: {}", pattern, result);
             }
         });
         return future.get();
