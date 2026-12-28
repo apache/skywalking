@@ -63,6 +63,7 @@ case $1 in
     finished oap-restart
     [ "$(check_log oap-restart | wc -l)" -eq 1 ] || fail "$(check_log oap-restart)"
     check_log oap-restart | grep -q 'namespace \[sw\]: existing environment' || fail "$(check_log oap-restart)"
+    check_log oap-restart | grep -q 'Not installed yet: \[.*\]' || fail "$(check_log oap-restart)"
     not_installed=$(check_log oap-restart | sed -n 's/.*Not installed yet: \[\(.*\)\].*/\1/p' | tr -d ' ' | tr ',' '\n' | sort -u)
     [ -n "$(installed)" ] || fail "no installed table"
     missing=$(comm -23 <(planned) <(installed))

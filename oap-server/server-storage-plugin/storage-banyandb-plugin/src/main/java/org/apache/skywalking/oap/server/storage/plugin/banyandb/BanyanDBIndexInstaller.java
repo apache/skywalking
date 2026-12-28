@@ -217,9 +217,8 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                                 return installInfo;
                             }
                             if (runShapeChecks) {
-                                final int from = changes.size();
                                 if (checkTrace(traceModel.getTrace(), c, opt, changes)) {
-                                    checkIndexRules(model.getName(), traceModel.getIndexRules(), changes.size() > from, c, opt, changes);
+                                    checkIndexRules(model.getName(), traceModel.getIndexRules(), c, opt, changes);
                                     checkIndexRuleBinding(
                                         traceModel.getIndexRules(), metadata.getGroup(), metadata.name(),
                                         BanyandbCommon.Catalog.CATALOG_TRACE, c, opt, changes
@@ -231,9 +230,8 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                             StreamModel streamModel = MetadataRegistry.INSTANCE.registerStreamModel(
                                 model, config);
                             if (runShapeChecks) {
-                                final int from = changes.size();
                                 if (checkStream(streamModel.getStream(), c, opt, changes)) {
-                                    checkIndexRules(model.getName(), streamModel.getIndexRules(), changes.size() > from, c, opt, changes);
+                                    checkIndexRules(model.getName(), streamModel.getIndexRules(), c, opt, changes);
                                     checkIndexRuleBinding(
                                         streamModel.getIndexRules(), metadata.getGroup(), metadata.name(),
                                         BanyandbCommon.Catalog.CATALOG_STREAM, c, opt, changes
@@ -245,9 +243,8 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                     } else { // measure
                         MeasureModel measureModel = MetadataRegistry.INSTANCE.registerMeasureModel(model, config, downSamplingConfigService);
                         if (runShapeChecks) {
-                            final int from = changes.size();
                             if (checkMeasure(measureModel.getMeasure(), c, opt, changes)) {
-                                checkIndexRules(model.getName(), measureModel.getIndexRules(), changes.size() > from, c, opt, changes);
+                                checkIndexRules(model.getName(), measureModel.getIndexRules(), c, opt, changes);
                                 checkIndexRuleBinding(
                                     measureModel.getIndexRules(), metadata.getGroup(), metadata.name(),
                                     BanyandbCommon.Catalog.CATALOG_MEASURE, c, opt, changes
@@ -1437,17 +1434,11 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
      * {@link StorageManipulationOpt.Outcome#RUNTIME_PEER_SCHEMA_DIFFERENT} is recorded instead —
      * {@link ModelInstaller#whenCreating} turns that into a failed startup.
      */
-    private void checkIndexRules(String modelName, List<IndexRule> indexRules, boolean primaryDiffers,
-                                 BanyanDBClient client, StorageManipulationOpt opt,
-                                 List<SchemaChange> changes) throws BanyanDBException {
+    private void checkIndexRules(String modelName, List<IndexRule> indexRules, BanyanDBClient client,
+                                 StorageManipulationOpt opt, List<SchemaChange> changes) throws BanyanDBException {
         for (IndexRule indexRule : indexRules) {
             if (isIndexRuleProcessed(modelName, indexRule)) {
-                // Another model of the group already checked this rule. An unchanged resource stops here, as it
-                // always has; one this check found different may declare new rules after the shared one.
-                if (primaryDiffers) {
-                    continue;
-                }
-                return;
+                continue;
             }
             IndexRule hisIndexRule = client.findIndexRule(
                 indexRule.getMetadata().getGroup(), indexRule.getMetadata().getName());
