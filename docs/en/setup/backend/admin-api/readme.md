@@ -5,9 +5,9 @@ write APIs** — the operations operators perform from a jumphost or CI rather
 than telemetry-time queries. This document is the entry point for every
 endpoint hosted there.
 
-## ⚠️ Security notice
+## Security notice
 
-> The admin port has **no built-in authentication** in this release.
+> ⚠️ The admin port has **no built-in authentication** in this release.
 > Anything that can reach the port can call every endpoint listed below.
 > Several endpoints (DSL debug capture, runtime-rule writes) expose or
 > modify operationally-sensitive state.

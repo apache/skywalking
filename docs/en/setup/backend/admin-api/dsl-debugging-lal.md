@@ -100,7 +100,7 @@ SW_DSL_DEBUGGING_INJECTION_ENABLED=false   # default is true; set false to disab
 > SECURITY: capture payloads include raw log bodies, parsed maps, and
 > output-builder field values. Treat the admin port as authenticated
 > infrastructure — see
-> [Admin API readme — Security Notice](readme.md#-security-notice).
+> [Admin API readme — Security Notice](readme.md#security-notice).
 
 ## Picking the rule key
 

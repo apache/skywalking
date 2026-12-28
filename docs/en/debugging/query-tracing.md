@@ -32,7 +32,7 @@ The query tracing routes live on the admin host (default port `17128`);
 they are reachable via HTTP GET
 `http://{admin-server host}:{admin-server port}/debugging/query/...`.
 Gateway-protect the admin port per the
-[admin-server security notice](../setup/backend/admin-api/readme.md#-security-notice).
+[admin-server security notice](../setup/backend/admin-api/readme.md#security-notice).
 
 **Note:** The `layer` of the service is optional, but if the service is virtual then required, such the `layer` is `UNDEFINED/VIRTUAL_DATABASE/VIRTUAL_MQ/VIRTUAL_GATEWAY`.
 

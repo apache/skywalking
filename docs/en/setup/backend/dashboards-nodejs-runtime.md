@@ -30,8 +30,8 @@ Runtime metric reporting is **on by default**. Relevant environment variables:
 
 Deprecated aliases `SW_AGENT_RUNTIME_METRICS_*` / `SW_AGENT_NVM_*` for reporter active and report period are still accepted.
 
-See the [Node.js agent README](https://github.com/apache/skywalking-nodejs/blob/master/README.md#nodejs-runtime-metrics)
-for startup examples and the full field mapping from Node.js APIs to meter names.
+See the Node.js agent's [runtime metrics document](https://skywalking.apache.org/docs/skywalking-nodejs/next/en/features/runtime-metrics/)
+for configuration examples and the full field mapping from Node.js APIs to meter names.
 
 ## OAP setup
 

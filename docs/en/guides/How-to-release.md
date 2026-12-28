@@ -47,7 +47,7 @@ are found in `https://dist.apache.org/repos/dist/dev/skywalking/x.y.z` with `.as
 1. `LICENSE` and `NOTICE` are in the source code and distribution package.
 1. Check `shasum -c apache-skywalking-apm-x.y.z-src.tgz.sha512`.
 1. Check `gpg --verify apache-skywalking-apm-x.y.z-src.tgz.asc apache-skywalking-apm-x.y.z-src.tgz`
-1. Build a distribution package from the source code package (`apache-skywalking-x.y.z-src.tar.gz`) by following this [doc](https://github.com/apache/skywalking/blob/master/docs/en/guides/How-to-build.md#build-from-apache-source-code-release).
+1. Build a distribution package from the source code package (`apache-skywalking-x.y.z-src.tar.gz`) by following this [doc](How-to-build.md#building-from-apache-source-code-release).
 1. Check the Apache License Header. Run `docker run --rm -v $(pwd):/github/workspace apache/skywalking-eyes header check`. (No binaries in source codes)
 
 The voting process is as follows:
@@ -182,7 +182,7 @@ Once the latest release has been published, you should clean up the old releases
 
 ## Update the Quick Start Versions
 
-We hosted the [SkyWalking Quick Start script](https://skywalking.apache.org/docs/main/latest/en/setup/backend/backend-docker/#start-the-storage-oap-and-booster-ui-with-docker-compose), 
+We hosted the [SkyWalking Quick Start script](../setup/backend/backend-docker.md#start-the-storage-oap-and-horizon-ui-with-docker-compose),
 which is a shell script that helps users to download and start SkyWalking quickly.
 The versions of OAP, Horizon UI and BanyanDB are hard-coded in the script, so you need to update the versions in the script.
 
