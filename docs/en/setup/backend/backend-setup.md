@@ -141,16 +141,13 @@ storage:
       dataSource.useServerPrepStmts: ${SW_DATA_SOURCE_USE_SERVER_PREP_STMTS:true}
     metadataQueryMaxSize: ${SW_STORAGE_MYSQL_QUERY_MAX_SIZE:5000}
   banyandb:
-    targets: ${SW_STORAGE_BANYANDB_TARGETS:127.0.0.1:17912}
-    maxBulkSize: ${SW_STORAGE_BANYANDB_MAX_BULK_SIZE:10000}
-    flushInterval: ${SW_STORAGE_BANYANDB_FLUSH_INTERVAL:15}
-    flushTimeout: ${SW_STORAGE_BANYANDB_FLUSH_TIMEOUT:10}
+    # Since 10.2.0, the banyandb configuration is separated to an independent configuration file: `bydb.yml`.
 ```
 
 1. **`storage`** is the module.
 1. **`selector`** selects one out of all providers listed below. The unselected ones take no effect as if they were deleted.
 1. **`default`** is the default implementor of the core module.
-1. `driver`, `url`, ... `metadataQueryMaxSize` are all setting items of the implementor.
+1. `properties`, ... `metadataQueryMaxSize` are all setting items of the implementor.
 
 At the same time, there are two types of modules: required and optional. The required modules provide the skeleton of the backend.
 Even though their modular design supports pluggability, removing those modules does not serve any purpose. For optional modules, some of them have

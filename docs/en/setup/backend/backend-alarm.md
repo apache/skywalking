@@ -344,7 +344,7 @@ slack:
           "text": ":alarm_clock: *Apache Skywalking Alarm* \n **%s**."
         }
       }
-     recovery-text-template: |-
+    recovery-text-template: |-
       {
         "type": "section",
         "text": {
