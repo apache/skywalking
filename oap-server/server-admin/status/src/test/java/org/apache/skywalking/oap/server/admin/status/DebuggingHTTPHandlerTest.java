@@ -129,7 +129,7 @@ class DebuggingHTTPHandlerTest {
             final String params = TRACE_PATH.equals(path) ? TRACE_PARAMS : LOG_PARAMS;
             for (final String tags : new String[] {
                 "tags=broken",
-                "tags=key=",
+                "tags=key=value,",
                 "tags==value",
                 "tags=key=value,,other=x"
             }) {
@@ -153,6 +153,20 @@ class DebuggingHTTPHandlerTest {
             LOG_PATH + "?" + LOG_PARAMS + "&service=svc&tags=key=value=extra");
         assertEquals(HttpStatus.OK, logResponse.status());
         assertEquals(Collections.singletonList(new Tag("key", "value=extra")), capturedTags.get());
+    }
+
+    @Test
+    void emptyTagValueAndWhitespaceArePreserved() throws Exception {
+        final AggregatedHttpResponse traceResponse = get(
+            TRACE_PATH + "?" + TRACE_PARAMS + "&service=svc&tags=empty=,spaced=%20value%20");
+        assertEquals(HttpStatus.OK, traceResponse.status());
+        assertEquals(Arrays.asList(new Tag("empty", ""), new Tag("spaced", " value ")), capturedTags.get());
+
+        capturedTags.set(null);
+        final AggregatedHttpResponse logResponse = get(
+            LOG_PATH + "?" + LOG_PARAMS + "&service=svc&tags=empty=");
+        assertEquals(HttpStatus.OK, logResponse.status());
+        assertEquals(Collections.singletonList(new Tag("empty", "")), capturedTags.get());
     }
 
     private AggregatedHttpResponse get(final String path) throws Exception {

@@ -611,14 +611,14 @@ public class DebuggingHTTPHandler {
         if (tags.trim().isEmpty()) {
             return tagList;
         }
-        for (final String t : tags.split(Const.COMMA)) {
+        for (final String t : tags.split(Const.COMMA, -1)) {
             final String[] tagArr = t.split(Const.EQUAL, 2);
-            if (tagArr.length != 2 || tagArr[0].trim().isEmpty() || tagArr[1].trim().isEmpty()) {
+            if (tagArr.length != 2 || tagArr[0].trim().isEmpty()) {
                 throw new IllegalArgumentException("Invalid tag format: " + t + ", expected key=value");
             }
             final Tag tag = new Tag();
             tag.setKey(tagArr[0].trim());
-            tag.setValue(tagArr[1].trim());
+            tag.setValue(tagArr[1]);
             tagList.add(tag);
         }
         return tagList;
