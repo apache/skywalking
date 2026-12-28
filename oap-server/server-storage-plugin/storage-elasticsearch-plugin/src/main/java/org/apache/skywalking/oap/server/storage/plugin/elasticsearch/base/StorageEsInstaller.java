@@ -30,6 +30,7 @@ import org.apache.skywalking.library.elasticsearch.response.IndexTemplate;
 import org.apache.skywalking.library.elasticsearch.response.Mappings;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.RunningMode;
+import org.apache.skywalking.oap.server.core.analysis.FunctionCategory;
 import org.apache.skywalking.oap.server.core.storage.StorageException;
 import org.apache.skywalking.oap.server.core.storage.annotation.ElasticSearch;
 import org.apache.skywalking.oap.server.core.storage.model.IModelManager;
@@ -71,9 +72,14 @@ public class StorageEsInstaller extends ModelInstaller {
     private int indexRefreshInterval = 30;
 
     /**
-     * The mappings of the template .
+     * The tables as this OAP puts them: every field it has seen installed or declared.
      */
     private final IndexStructures structures;
+    /**
+     * The tables as Elasticsearch has them, by the last read or write of the boot install, which compares a model with
+     * them instead of reading its table again. Null before {@link #preInstallCheck} and after the boot.
+     */
+    private volatile Map<String, InstalledTable> installedTables;
 
     public StorageEsInstaller(Client client,
                               ModuleManager moduleManager,
@@ -95,6 +101,12 @@ public class StorageEsInstaller extends ModelInstaller {
         return new IndexStructures();
     }
 
+    /**
+     * Reads what Elasticsearch has installed for this OAP in one go: all the templates of the namespace, and the names
+     * of all its indices. The boot then installs the models against what was read here, instead of reading the shared
+     * tables again for every model. Before anything is installed, logs whether this is a clean install, and which
+     * tables differ from what this version declares.
+     */
     @Override
     public void start() {
         final ElasticSearchVersion version = ((ElasticSearchClient) client).version();
@@ -184,73 +196,96 @@ public class StorageEsInstaller extends ModelInstaller {
         installInfo.setTableName(esClient.formatIndexName(tableName));
         installInfo.setResourceType(model.isTimeSeries() ? "template" : "index");
         installInfo.setResourceName(esClient.formatIndexName(tableName));
-        if (!model.isTimeSeries()) {
-            boolean exist = esClient.isExistsIndex(tableName);
-            installInfo.setTableExist(exist);
-            if (exist) {
-                Optional<Index> index = esClient.getIndex(tableName);
-                Mappings historyMapping = index.map(Index::getMappings).orElseGet(Mappings::new);
-                structures.putStructure(tableName, historyMapping, index.map(Index::getSettings).orElseGet(HashMap::new));
-                if (RunningMode.isNoInitMode()) {
-                    // Do not check index settings and field types in the "no-init mode",
-                    // because the no-init mode OAP server doesn't take responsibility for index settings
-                    // or updating field types, it just cares about whether the data can be ingested without
-                    // reporting errors.
-                    exist = structures.containsFieldNames(tableName, createMapping(model));
-                    installInfo.setAllFieldsExist(exist);
-                } else {
-                    boolean containsMapping = structures.containsMapping(tableName, createMapping(model));
-                    installInfo.setAllFieldsExist(containsMapping);
-                    boolean containsSetting = structures.compareIndexSetting(tableName, createSetting(model));
-                    installInfo.setAllIndexSettingsExist(containsSetting);
-                    exist = containsMapping && containsSetting;
-                }
-            }
-            installInfo.setAllExist(exist);
-            if (exist) {
-                opt.recordOutcome("index", esClient.formatIndexName(tableName), StorageManipulationOpt.Outcome.MATCHED,
-                    RunningMode.isNoInitMode() ? "every declared field name is present"
-                        : "mapping fields and shard / replica settings match");
-            }
-            return installInfo;
+
+        final Map<String, InstalledTable> knownTables = opt.isBootInstall() ? installedTables : null;
+        if (knownTables != null) {
+            compareWithInstalled(model, knownTables.get(tableName), installInfo);
         }
-
-        boolean templateExists = esClient.isExistsTemplate(tableName);
-        installInfo.setTableExist(templateExists);
-        final Optional<IndexTemplate> template = esClient.getTemplate(tableName);
-
-        if ((templateExists && template.isEmpty()) || (!templateExists && template.isPresent())) {
-            throw new Error("[Bug warning] ElasticSearch client query template result is not consistent. " +
-                                "Please file an issue to Apache SkyWalking.(https://github.com/apache/skywalking/issues)");
+        if (!installInfo.isAllExist()) {
+            // Unknown, or there is something to install: read the table now, as another OAP may have changed it.
+            compareWithInstalled(
+                model, model.isTimeSeries() ? readTemplate(tableName) : readIndex(tableName), installInfo);
         }
-
-        boolean exist = templateExists;
-
-        if (exist) {
-            structures.putStructure(
-                tableName, template.get().getMappings(), template.get().getSettings()
-            );
-            // Do not check index settings in the "no-init mode",
-            // because the no-init mode OAP server doesn't take responsibility for index settings.
-            if (RunningMode.isNoInitMode()) {
-                exist = structures.containsFieldNames(tableName, createMapping(model));
-                installInfo.setAllFieldsExist(exist);
-            } else {
-                boolean containsMapping = structures.containsMapping(tableName, createMapping(model));
-                installInfo.setAllFieldsExist(containsMapping);
-                boolean containsSetting = structures.compareIndexSetting(tableName, createSetting(model));
-                installInfo.setAllIndexSettingsExist(containsSetting);
-                exist = containsMapping && containsSetting
-                    && hasConfiguredOrder(template.get(), config.getIndexTemplateOrder());
-            }
-        }
-        installInfo.setAllExist(exist);
-        if (exist) {
-            opt.recordOutcome("template", esClient.formatIndexName(tableName), StorageManipulationOpt.Outcome.MATCHED,
+        if (installInfo.isAllExist()) {
+            keepInstalled(tableName, installInfo.getInstalledTable(), opt);
+            opt.recordOutcome(installInfo.getResourceType(), installInfo.getResourceName(),
+                StorageManipulationOpt.Outcome.MATCHED,
                 RunningMode.isNoInitMode() ? "every declared field name is present"
-                    : "mapping fields, shard / replica settings and order match");
+                    : model.isTimeSeries() ? "mapping fields, shard / replica settings and order match"
+                    : "mapping fields and shard / replica settings match");
         }
         return installInfo;
+    }
+
+    /**
+     * Reads the template with one request. Asking whether it exists first would leave a moment in which another OAP
+     * creates it.
+     *
+     * @return null if the template doesn't exist
+     */
+    private InstalledTable readTemplate(final String tableName) {
+        return ((ElasticSearchClient) client).getTemplate(tableName)
+                                             .map(template -> installedTemplate(tableName, template))
+                                             .orElse(null);
+    }
+
+    /**
+     * @return null if the index doesn't exist
+     */
+    private InstalledTable readIndex(final String tableName) {
+        final ElasticSearchClient esClient = (ElasticSearchClient) client;
+        if (!esClient.isExistsIndex(tableName)) {
+            return null;
+        }
+        return installedIndex(tableName, esClient.getIndex(tableName).orElseGet(Index::new));
+    }
+
+    private InstalledTable installedTemplate(final String tableName, final IndexTemplate template) {
+        structures.putStructure(tableName, template.getMappings(), template.getSettings());
+        return new InstalledTable(tableName, template.getMappings(), template.getSettings(),
+                                  hasConfiguredOrder(template, config.getIndexTemplateOrder()));
+    }
+
+    private InstalledTable installedIndex(final String tableName, final Index index) {
+        structures.putStructure(tableName, index.getMappings(), index.getSettings());
+        return new InstalledTable(tableName, index.getMappings(), index.getSettings(), true);
+    }
+
+    /**
+     * Compares the model with the installed table, null if there is none.
+     */
+    private void compareWithInstalled(final Model model, final InstalledTable table,
+                                      final InstallInfoES installInfo) throws StorageException {
+        installInfo.setInstalledTable(table);
+        installInfo.setTableExist(table != null);
+        if (table == null) {
+            installInfo.setAllFieldsExist(false);
+            installInfo.setAllIndexSettingsExist(false);
+            return;
+        }
+        if (RunningMode.isNoInitMode()) {
+            // Do not check index settings and field types in the "no-init mode",
+            // because the no-init mode OAP server doesn't take responsibility for index settings
+            // or updating field types, it just cares about whether the data can be ingested without
+            // reporting errors.
+            installInfo.setAllFieldsExist(table.containsFieldNames(createMapping(model)));
+            installInfo.setAllExist(installInfo.isAllFieldsExist());
+            return;
+        }
+        installInfo.setAllFieldsExist(table.containsMapping(createMapping(model)));
+        installInfo.setAllIndexSettingsExist(table.hasSettings(createSetting(model)));
+        installInfo.setAllExist(installInfo.isAllFieldsExist() && installInfo.isAllIndexSettingsExist()
+                                    && table.isConfiguredOrder());
+    }
+
+    /**
+     * Keeps the table for the next models of this boot, so that they don't read it again.
+     */
+    private void keepInstalled(final String tableName, final InstalledTable table, final StorageManipulationOpt opt) {
+        final Map<String, InstalledTable> knownTables = installedTables;
+        if (opt.isBootInstall() && knownTables != null) {
+            knownTables.put(tableName, table);
+        }
     }
 
     /**
@@ -265,7 +300,7 @@ public class StorageEsInstaller extends ModelInstaller {
     /**
      * Registers the model's physical table, the local state reads translate a model name with. A node that
      * applies a model without a schema change, such as a peer reinstalling a bundled rule, never calls
-     * {@link #isExists}, which registers it on every other path.
+     * {@link #checkCompatible}, which registers it on every other path.
      */
     @Override
     protected void populateLocalCacheOnly(final Model model, final StorageManipulationOpt opt) {
@@ -273,37 +308,32 @@ public class StorageEsInstaller extends ModelInstaller {
     }
 
     @Override
-    public void createTable(Model model) throws StorageException {
-        createTable(model, StorageManipulationOpt.runtimeApply());
+    public void install(Model model, InstallInfo info, StorageManipulationOpt opt) throws StorageException {
+        final InstallInfoES installInfo = (InstallInfoES) info;
+        final InstalledTable table = model.isTimeSeries()
+            ? installTemplate(model, installInfo, opt) : installIndex(model, installInfo, opt);
+        keepInstalled(IndexController.INSTANCE.getTableName(model), table, opt);
     }
 
-    @Override
-    public void createTable(Model model, StorageManipulationOpt opt) throws StorageException {
-        if (model.isTimeSeries()) {
-            createTimeSeriesTable(model, opt);
-        } else {
-            createNormalTable(model, opt);
-        }
-    }
-
-    private void createNormalTable(Model model, StorageManipulationOpt opt) throws StorageException {
+    private InstalledTable installIndex(final Model model, final InstallInfoES installInfo,
+                                        final StorageManipulationOpt opt) throws StorageException {
         ElasticSearchClient esClient = (ElasticSearchClient) client;
         String tableName = IndexController.INSTANCE.getTableName(model);
         Mappings mapping = createMapping(model);
         Map<String, Object> settings = createSetting(model);
-        if (!esClient.isExistsIndex(tableName)) {
+        if (!installInfo.isTableExist()) {
             boolean isAcknowledged = esClient.createIndex(tableName, mapping, settings);
             log.debug("create {} index finished, isAcknowledged: {}", tableName, isAcknowledged);
             if (!isAcknowledged) {
                 throw new StorageException("create " + tableName + " index failure");
             }
-            opt.recordOutcome("index", esClient.formatIndexName(tableName), StorageManipulationOpt.Outcome.CREATED, null);
-        } else {
-            Mappings historyMapping = esClient.getIndex(tableName)
-                                              .map(Index::getMappings)
-                                              .orElseGet(Mappings::new);
             structures.putStructure(tableName, mapping, settings);
-            Mappings appendMapping = structures.diffMappings(tableName, historyMapping);
+            opt.recordOutcome("index", esClient.formatIndexName(tableName), StorageManipulationOpt.Outcome.CREATED, null);
+            return new InstalledTable(tableName, mapping, settings, true);
+        } else {
+            InstalledTable table = installInfo.getInstalledTable();
+            structures.putStructure(tableName, mapping, settings);
+            Mappings appendMapping = structures.diffMappings(tableName, table.getMapping());
             //update mapping
             if (appendMapping.getProperties() != null && !appendMapping.getProperties().isEmpty()) {
                 boolean isAcknowledged = esClient.updateIndexMapping(tableName, appendMapping);
@@ -313,20 +343,23 @@ public class StorageEsInstaller extends ModelInstaller {
                 if (!isAcknowledged) {
                     throw new StorageException("update " + tableName + " index mapping failure");
                 }
+                table = table.withNewFields(appendMapping);
                 opt.recordOutcome("index", esClient.formatIndexName(tableName), StorageManipulationOpt.Outcome.UPDATED,
                     "adds fields " + appendMapping.getProperties().keySet());
             }
             //needs to update settings
-            if (!structures.compareIndexSetting(tableName, settings)) {
+            if (!installInfo.isAllIndexSettingsExist()) {
                 log.warn(
                     "index {} settings configuration has been updated to {}, please remove it before OAP starts",
                     tableName, settings
                 );
             }
+            return table;
         }
     }
 
-    private void createTimeSeriesTable(Model model, StorageManipulationOpt opt) throws StorageException {
+    private InstalledTable installTemplate(final Model model, final InstallInfoES installInfo,
+                                           final StorageManipulationOpt opt) throws StorageException {
         ElasticSearchClient esClient = (ElasticSearchClient) client;
         String tableName = IndexController.INSTANCE.getTableName(model);
         Map<String, Object> settings = createSetting(model);
@@ -356,6 +389,9 @@ public class StorageEsInstaller extends ModelInstaller {
                     templateExists ? StorageManipulationOpt.Outcome.UPDATED : StorageManipulationOpt.Outcome.CREATED,
                     templateExists ? "mapping, settings or order re-put" : null);
             }
+            opt.recordOutcome("template", esClient.formatIndexName(tableName),
+                installInfo.isTableExist() ? StorageManipulationOpt.Outcome.UPDATED : StorageManipulationOpt.Outcome.CREATED,
+                installInfo.isTableExist() ? "mapping, settings or order re-put" : null);
 
             if (esClient.isExistsIndex(indexName)) {
                 Mappings historyMapping = esClient.getIndex(indexName)
@@ -376,7 +412,7 @@ public class StorageEsInstaller extends ModelInstaller {
                 }
 
                 //needs to update settings
-                if (!structures.compareIndexSetting(tableName, settings)) {
+                if (installInfo.isTableExist() && !installInfo.isAllIndexSettingsExist()) {
                     log.debug(
                         "index template {} settings configuration has been updated to {}, it will applied on new index",
                         tableName, settings
@@ -390,6 +426,7 @@ public class StorageEsInstaller extends ModelInstaller {
                 }
                 opt.recordOutcome("index", esClient.formatIndexName(indexName), StorageManipulationOpt.Outcome.CREATED, null);
             }
+            return table;
         } catch (IOException e) {
             throw new StorageException("cannot create " + tableName + " index template", e);
         }
@@ -640,6 +677,10 @@ public class StorageEsInstaller extends ModelInstaller {
         private String tableName;
         private boolean allFieldsExist;
         private boolean allIndexSettingsExist;
+        /**
+         * The table the model was compared with, null if it doesn't exist.
+         */
+        private InstalledTable installedTable;
         private StorageModuleElasticsearchConfig config;
 
         protected InstallInfoES(Model model, StorageModuleElasticsearchConfig config) {

@@ -140,6 +140,20 @@ storage:
 - `trustStorePass` and `keyStorePass` could be changed in the runtime through [**Secrets Management File Of ElasticSearch Authentication**](#secrets-management-file-of-elasticsearch-authentication).
 - When `keyStorePath` is configured, `keyStorePass` must also be provided (can be empty string for no password).
 
+### Pre-install Check
+Before OAP creates or updates anything, it reads the index templates and the index names of its [namespace](#about-namespace) and logs what it found.
+
+- `clean install` means none of the tables OAP plans to install exists.
+- `existing environment` means at least one exists, such as after a restart or an upgrade. The log lists the tables not installed yet. With `logicSharding`, a table of an OAL or MAL function is installed when the first metric uses the function, so some of them may stay in this list.
+- `gets the new fields` lists the fields that this version adds to an installed table.
+- An error with `is not compatible with this version` means that a field is installed with another type than this version declares. Elasticsearch doesn't change the type of a field in an existing index. OAP still starts.
+
+The last two cover the fields of OAP's own entities, such as traffic, traces and logs, not those of the metrics that OAL and MAL generate, because OAP registers these metrics later.
+
+If Elasticsearch, or a proxy in front of it, refuses to list the templates or the indices, OAP logs a warning and starts without this check.
+
+In the [no-init mode](../backend-start-up-mode.md#no-init-mode), OAP logs none of these, because the OAP in the init mode installs the tables.
+
 ### Daily Index Step
 Daily index step(`storage/elasticsearch/dayStep`, default 1) represents the index creation period. In this period, metrics for several days (dayStep value) are saved.
 

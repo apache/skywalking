@@ -214,7 +214,7 @@ public class StorageModuleElasticsearchProvider extends ModuleProvider {
             config.getNumHttpClientThread()
         );
         modelInstaller = new StorageEsInstaller(elasticSearchClient, getManager(), config);
-        // Expose the installer so the runtime-rule reconciler can call isExists() after a
+        // Expose the installer so the runtime-rule reconciler can call checkCompatible() after a
         // hot-apply to verify that DDL landed. On ES, verify compares
         // the logic-shard structure + mapping + index settings; a missing field / mapping
         // diff surfaces as a clear WARN to operators.
@@ -361,6 +361,7 @@ public class StorageModuleElasticsearchProvider extends ModuleProvider {
 
     @Override
     public void notifyAfterCompleted() {
+        modelInstaller.forgetInstalledTables();
     }
 
     @Override

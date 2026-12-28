@@ -18,10 +18,15 @@
 
 package org.apache.skywalking.oap.server.core.analysis;
 
+import com.google.common.reflect.ClassPath;
+import java.io.IOException;
 import java.lang.annotation.Annotation;
+import java.util.HashSet;
+import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import org.apache.skywalking.oap.server.core.Const;
+import org.apache.skywalking.oap.server.core.UnexpectedException;
 import org.apache.skywalking.oap.server.core.analysis.meter.function.MeterFunction;
 import org.apache.skywalking.oap.server.core.analysis.metrics.annotation.MetricsFunction;
 
@@ -46,6 +51,28 @@ public enum FunctionCategory {
             return (METRICS.getName() + Const.LINE + ((MetricsFunction) annotation).functionName()).toLowerCase();
         }
         return "";
+    }
+
+    /**
+     * The unique names of all the OAL and MAL functions, whether a rule uses them or not.
+     */
+    public static Set<String> allUniqueFunctionNames() {
+        final ClassPath classpath;
+        try {
+            classpath = ClassPath.from(FunctionCategory.class.getClassLoader());
+        } catch (IOException e) {
+            throw new UnexpectedException("Load class path failure.", e);
+        }
+        final Set<String> names = new HashSet<>();
+        for (final ClassPath.ClassInfo classInfo : classpath.getTopLevelClassesRecursive("org.apache.skywalking")) {
+            final Class<?> aClass = classInfo.load();
+            for (final FunctionCategory category : values()) {
+                if (aClass.isAnnotationPresent(category.getAnnotationClass())) {
+                    names.add(uniqueFunctionName(aClass));
+                }
+            }
+        }
+        return names;
     }
 
     private static Annotation doGetAnnotation(Class<?> clazz, Class<? extends Annotation> annotationClass) {

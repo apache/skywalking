@@ -22,6 +22,7 @@ import com.linecorp.armeria.common.HttpData;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.util.Exceptions;
 import java.io.InputStream;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -29,6 +30,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.library.elasticsearch.ElasticSearchVersion;
+import org.apache.skywalking.library.elasticsearch.exception.ResponseException;
 import org.apache.skywalking.library.elasticsearch.response.IndexTemplate;
 import org.apache.skywalking.library.elasticsearch.response.IndexTemplates;
 import org.apache.skywalking.library.elasticsearch.response.Mappings;
@@ -95,6 +97,42 @@ public final class TemplateClient {
             }
             if (log.isDebugEnabled()) {
                 log.debug("Succeeded to get index template {}, {}", name, result);
+            }
+        });
+        return future.get();
+    }
+
+    /**
+     * @param pattern a name with wildcards
+     * @return the templates whose names match the pattern
+     */
+    @SneakyThrows
+    public IndexTemplates list(String pattern) {
+        final CompletableFuture<IndexTemplates> future = version.thenCompose(
+            v -> client.execute(v.requestFactory().template().get(pattern))
+                       .aggregate().thenApply(response -> {
+                    final HttpStatus status = response.status();
+                    if (status == HttpStatus.NOT_FOUND) {
+                        return new IndexTemplates(Collections.emptyMap());
+                    }
+                    if (status != HttpStatus.OK) {
+                        throw new ResponseException(response.contentUtf8(), status.code());
+                    }
+
+                    try (final HttpData content = response.content();
+                         final InputStream is = content.toInputStream()) {
+                        return v.codec().decode(is, IndexTemplates.class);
+                    } catch (Exception e) {
+                        return Exceptions.throwUnsafely(e);
+                    }
+                }));
+        future.whenComplete((result, exception) -> {
+            if (exception != null) {
+                log.error("Failed to list index templates {}", pattern, exception);
+                return;
+            }
+            if (log.isDebugEnabled()) {
+                log.debug("Succeeded to list index templates {}: {}", pattern, result);
             }
         });
         return future.get();

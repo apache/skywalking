@@ -308,7 +308,7 @@ public final class ElasticSearchQueryITSupport implements Closeable {
             model = models.add(storageClass, scopeId, storage, StorageManipulationOpt.bootInstall());
         }
         final ModelInstaller.InstallInfo installed =
-            installers.get().isExists(model, StorageManipulationOpt.bootInstall());
+            installers.get().checkCompatible(model, StorageManipulationOpt.bootInstall());
         if (!installed.isAllExist()) {
             throw new IllegalStateException(
                 "the installer does not find what it installed: " + installed.buildInstallInfoMsg());
