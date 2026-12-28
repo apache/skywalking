@@ -221,6 +221,7 @@
 * Elasticsearch: read what is installed once at boot, instead of reading the shared tables again for every model. A new pre-install check reads all the index templates and index names of the namespace in two requests, logs whether this is a clean install or an existing environment, which tables are not installed yet, which get new fields, and which hold a field with another type than declared. A table is read again only before it is changed. For developers: the storage installer's `isExists` is now `checkCompatible`, which changes nothing in any storage, and `createTable` is now `install`, which creates or updates what the check found.
 * Fix an OAP in the `no-init` mode stopping at boot with `ElasticSearch client query template result is not consistent`, when the `init` OAP created an index template between its two requests for that template. It now reads the template with one request.
 * Fix premature alarm recovery when the alarm condition becomes true again during the silence period. The recovery observation period now starts over.
+* Stop logging alarm webhook paths, queries, credentials, and PagerDuty integration keys on delivery failures: parse and validate webhook URLs in `HttpAlarmCallback` without embedding the URL in thrown exceptions, reject invalid webhook headers without leaking their values, log only the hook name and `scheme://host[:port]`, and truncate logged response bodies across `HttpAlarmCallback` and the HTTP alarm callbacks.
 
 #### UI
 
