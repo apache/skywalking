@@ -62,6 +62,8 @@ public class K8sInfoRegistryTest {
 
     @BeforeEach
     public void setUp() throws Exception {
+        // Loading the registry starts Log4j, which looks up the hostname: that can take seconds, so it is done untimed.
+        K8sInfoRegistry.getInstance();
         originalPods = KubernetesPods.INSTANCE;
         originalServices = KubernetesServices.INSTANCE;
         pods = Mockito.mock(KubernetesPods.class);
