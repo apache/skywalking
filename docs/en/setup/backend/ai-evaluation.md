@@ -70,7 +70,7 @@ The module-level settings are configured in `application.yml` and can be supplie
 
 | Setting | Environment variable | Default | Description |
 | --- | --- | ---: | --- |
-| Selector | `SW_AI_EVALUATION` | empty | Set to `default` to enable the module. |
+| Selector | `SW_AI_EVALUATION` | `-` | Set to `default` to enable the module. |
 | Sample rate | `SW_AI_EVALUATION_SAMPLE_RATE` | `1000000` | Deterministic PPM rate. `1000000` evaluates every eligible trace; `10000` evaluates about 1%. |
 | Buffer size | `SW_AI_EVALUATION_BUFFER_SIZE` | `100` | Maximum queued evaluations before new tasks are dropped. |
 | Consumer threads | `SW_AI_EVALUATION_CONSUMER_THREADS` | `8` | Number of evaluation consumers. Judge calls are I/O-bound. |

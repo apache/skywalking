@@ -24,13 +24,12 @@ receiver-zipkin:
     restHost: ${SW_RECEIVER_ZIPKIN_REST_HOST:0.0.0.0}
     restPort: ${SW_RECEIVER_ZIPKIN_REST_PORT:9411}
     restContextPath: ${SW_RECEIVER_ZIPKIN_REST_CONTEXT_PATH:/}
-    restMaxThreads: ${SW_RECEIVER_ZIPKIN_REST_MAX_THREADS:200}
     restIdleTimeOut: ${SW_RECEIVER_ZIPKIN_REST_IDLE_TIMEOUT:30000}
     restAcceptQueueSize: ${SW_RECEIVER_ZIPKIN_REST_QUEUE_SIZE:0}
     ## The below configs are for OAP collect zipkin trace from kafka
     enableKafkaCollector: ${SW_ZIPKIN_KAFKA_COLLECTOR_ENABLED:true}
     kafkaBootstrapServers: ${SW_ZIPKIN_KAFKA_SERVERS:localhost:9092}
-    kafkaGroupId: ${SW_ZIPKIN_KAFKA_Group_Id:zipkin}
+    kafkaGroupId: ${SW_ZIPKIN_KAFKA_GROUP_ID:zipkin}
     kafkaTopic: ${SW_ZIPKIN_KAFKA_TOPIC:zipkin}
     # Kafka consumer config, JSON format as Properties. If it contains the same key with above, would override.
     kafkaConsumerConfig: ${SW_ZIPKIN_KAFKA_CONSUMER_CONFIG:"{\"auto.offset.reset\":\"earliest\",\"enable.auto.commit\":true}"}
@@ -84,10 +83,9 @@ query-zipkin:
     restHost: ${SW_QUERY_ZIPKIN_REST_HOST:0.0.0.0}
     restPort: ${SW_QUERY_ZIPKIN_REST_PORT:9412}
     restContextPath: ${SW_QUERY_ZIPKIN_REST_CONTEXT_PATH:/zipkin}
-    restMaxThreads: ${SW_QUERY_ZIPKIN_REST_MAX_THREADS:200}
     restIdleTimeOut: ${SW_QUERY_ZIPKIN_REST_IDLE_TIMEOUT:30000}
     restAcceptQueueSize: ${SW_QUERY_ZIPKIN_REST_QUEUE_SIZE:0}
-    # Default look back for serviceNames, remoteServiceNames and spanNames, 1 day in millis
+    # Default look back for traces and autocompleteTags, 1 day in millis
     lookback: ${SW_QUERY_ZIPKIN_LOOKBACK:86400000}
     # The Cache-Control max-age (seconds) for serviceNames, remoteServiceNames and spanNames
     namesMaxAge: ${SW_QUERY_ZIPKIN_NAMES_MAX_AGE:300}

@@ -143,12 +143,12 @@ cluster:
   selector: ${SW_CLUSTER:consul}
   ...
   consul:
-  serviceName: ${SW_SERVICE_NAME:"SkyWalking_OAP_Cluster"}
-  # Consul cluster nodes, example: 10.0.0.1:8500,10.0.0.2:8500,10.0.0.3:8500
-  hostPort: ${SW_CLUSTER_CONSUL_HOST_PORT:localhost:8500}
-  aclToken: ${SW_CLUSTER_CONSUL_ACLTOKEN:""}
-  internalComHost: ${SW_CLUSTER_INTERNAL_COM_HOST:""}
-  internalComPort: ${SW_CLUSTER_INTERNAL_COM_PORT:-1}
+    serviceName: ${SW_SERVICE_NAME:"SkyWalking_OAP_Cluster"}
+    # Consul cluster nodes, example: 10.0.0.1:8500,10.0.0.2:8500,10.0.0.3:8500
+    hostPort: ${SW_CLUSTER_CONSUL_HOST_PORT:localhost:8500}
+    aclToken: ${SW_CLUSTER_CONSUL_ACLTOKEN:""}
+    internalComHost: ${SW_CLUSTER_INTERNAL_COM_HOST:""}
+    internalComPort: ${SW_CLUSTER_INTERNAL_COM_PORT:-1}
 ```
 
 Same as the Zookeeper coordinator,

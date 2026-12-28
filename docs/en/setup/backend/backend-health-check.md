@@ -13,7 +13,7 @@ The Health Checker module helps observe the health status of modules. You may ac
 health-checker:
   selector: ${SW_HEALTH_CHECKER:default}
   default:
-    checkIntervalSeconds: ${SW_HEALTH_CHECKER_INTERVAL_SECONDS:5}
+    checkIntervalSeconds: ${SW_HEALTH_CHECKER_INTERVAL_SECONDS:30}
 ```
 Note: The `telemetry` module should be enabled at the same time. This means that the provider should not be `-` and `none`.
 
