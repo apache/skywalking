@@ -37,6 +37,7 @@ class InspectValuesValidationTest {
     @Test
     void missingStartEndAndNullForeignMetricAreBadRequests() throws Exception {
         final InspectRestHandler handler = new InspectRestHandler(mock(ModuleManager.class));
+        assertBadRequest(handler, "null", "request body is required");
         assertBadRequest(handler, "{\"expression\":\"unknown_metric\"," + ENTITY
             + ",\"step\":\"MINUTE\"," + FOREIGN + "}", "start and end are required");
         assertBadRequest(handler, "{\"expression\":\"unknown_metric\"," + ENTITY

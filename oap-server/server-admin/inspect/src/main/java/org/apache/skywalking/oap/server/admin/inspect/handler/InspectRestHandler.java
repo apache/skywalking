@@ -428,6 +428,9 @@ public class InspectRestHandler {
         } catch (Exception e) {
             return error(HttpStatus.BAD_REQUEST, "invalid request body: " + e.getMessage());
         }
+        if (req == null) {
+            return error(HttpStatus.BAD_REQUEST, "request body is required");
+        }
         if (req.getExpression() == null || req.getExpression().isBlank()) {
             return error(HttpStatus.BAD_REQUEST, "expression is required");
         }
