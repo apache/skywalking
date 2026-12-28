@@ -197,11 +197,9 @@ fi
 # so we pull on the host first and then load into the cluster.
 BANYANDB_IMAGE="${SW_BANYANDB_IMAGE_REPO}:${SW_BANYANDB_IMAGE_TAG}"
 OAP_IMAGE="${SW_OAP_IMAGE_REPO}:${SW_OAP_IMAGE_TAG}"
-UI_IMAGE="${SW_UI_IMAGE_REPO}:${SW_UI_IMAGE_TAG}"
 IMAGES=(
     # SkyWalking
     "$OAP_IMAGE"
-    "$UI_IMAGE"
     "$BANYANDB_IMAGE"
     # Istio core
     "docker.io/istio/pilot:${ISTIO_VERSION}"
@@ -221,7 +219,6 @@ IMAGES=(
 log "Pulling images on host (if not cached)..."
 for img in "${IMAGES[@]}"; do
     if [ "$SW_OAP_IMAGE_MODE" = "local" ] && [ "$img" = "$OAP_IMAGE" ]; then continue; fi
-    if [ "$SW_UI_IMAGE_MODE" = "local" ] && [ "$img" = "$UI_IMAGE" ]; then continue; fi
     pulled=false
     for attempt in 1 2 3; do
         if docker pull "$img" -q 2>/dev/null; then
@@ -255,7 +252,7 @@ kubectl label namespace default istio-injection=enabled --overwrite
 #############################################################################
 # Deploy SkyWalking via Helm (in istio-system namespace)
 #############################################################################
-log "=== Deploying SkyWalking (OAP x2 + BanyanDB + UI) via Helm ==="
+log "=== Deploying SkyWalking (OAP x2 + BanyanDB) via Helm ==="
 
 helm -n "$NAMESPACE" upgrade --install skywalking \
     "$SW_HELM_CHART" \
@@ -270,8 +267,7 @@ helm -n "$NAMESPACE" upgrade --install skywalking \
     --set oap.env.SW_HEALTH_CHECKER=default \
     --set oap.env.SW_TELEMETRY=prometheus \
     --set oap.envoy.als.enabled=true \
-    --set ui.image.repository="$SW_UI_IMAGE_REPO" \
-    --set ui.image.tag="$SW_UI_IMAGE_TAG" \
+    --set ui.enabled=false \
     --set elasticsearch.enabled=false \
     --set banyandb.enabled=true \
     --set banyandb.image.repository="$SW_BANYANDB_IMAGE_REPO" \
@@ -397,11 +393,9 @@ fi
 log "Setting up port-forwards..."
 kubectl -n "$NAMESPACE" port-forward svc/skywalking-oap 12800:12800 &
 SETUP_BG_PIDS=($!)
-kubectl -n "$NAMESPACE" port-forward svc/skywalking-ui 8080:80 &
-SETUP_BG_PIDS+=($!)
 sleep 3
 
-log "Environment is up. OAP at localhost:12800, UI at localhost:8080"
+log "Environment is up. OAP at localhost:12800"
 
 #############################################################################
 # Write context file for benchmark cases
@@ -416,8 +410,6 @@ export CLUSTER_NAME="$CLUSTER_NAME"
 export OAP_HOST="localhost"
 export OAP_PORT="12800"
 export OAP_GRPC_PORT="11800"
-export UI_HOST="localhost"
-export UI_PORT="8080"
 export OAP_SELECTOR="app=skywalking,component=oap"
 export REPORT_DIR="$REPORT_DIR"
 
