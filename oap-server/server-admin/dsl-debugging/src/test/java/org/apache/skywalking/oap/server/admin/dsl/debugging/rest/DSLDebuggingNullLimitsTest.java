@@ -38,6 +38,15 @@ class DSLDebuggingNullLimitsTest {
             "{\"recordCap\":null}",
             "{\"retentionMillis\":null}",
             "{\"granularity\":null}",
+            "{\"recordCap\":{}}",
+            "{\"recordCap\":[]}",
+            "{\"recordCap\":\"abc\"}",
+            "{\"recordCap\":1.5}",
+            "{\"retentionMillis\":{}}",
+            "{\"retentionMillis\":\"abc\"}",
+            "{\"granularity\":123}",
+            "{\"granularity\":{}}",
+            "{\"granularity\":[]}",
             "{\"recordCap\":0}",
             "{"
         }) {
