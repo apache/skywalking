@@ -135,6 +135,9 @@ public class LogQLApiHandler {
         if (start == null || end == null || limit == null || direction == null) {
             return badResponse("start, end, limit and direction are required");
         }
+        if (limit <= 0) {
+            return badResponse("limit must be greater than 0");
+        }
 
         LogQLLexer lexer = new LogQLLexer(CharStreams.fromString(query));
         lexer.addErrorListener(new ParseErrorListener());

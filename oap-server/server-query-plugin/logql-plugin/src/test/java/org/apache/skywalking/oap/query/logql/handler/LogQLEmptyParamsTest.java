@@ -79,7 +79,9 @@ class LogQLEmptyParamsTest {
             "/loki/api/v1/label/service/values?start=&end=",
             "/loki/api/v1/query_range?query=%7Bservice%3D%22svc%22%7D&start=1000000000&end=2000000000&limit=&direction=BACKWARD",
             "/loki/api/v1/query_range?query=%7Bservice%3D%22svc%22%7D&start=1000000000&end=2000000000&limit=10&direction=",
-            "/loki/api/v1/query_range?query=%7Bservice%3D%22svc%22%7D&start=&end=2000000000&limit=10&direction=BACKWARD"
+            "/loki/api/v1/query_range?query=%7Bservice%3D%22svc%22%7D&start=&end=2000000000&limit=10&direction=BACKWARD",
+            "/loki/api/v1/query_range?query=%7Bservice%3D%22svc%22%7D&start=1000000000&end=2000000000&limit=0&direction=BACKWARD",
+            "/loki/api/v1/query_range?query=%7Bservice%3D%22svc%22%7D&start=1000000000&end=2000000000&limit=-1&direction=BACKWARD"
         }) {
             final AggregatedHttpResponse response = get(path);
             assertEquals(HttpStatus.BAD_REQUEST, response.status(), path);
