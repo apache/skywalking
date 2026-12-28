@@ -98,7 +98,7 @@ The following metrics are available at the **model** (service instance) level:
 ### Semantic Conventions and Compatibility
 The tag keys used in Virtual GenAI follow the **OpenTelemetry GenAI Semantic Conventions**. SkyWalking OAP identifies GenAI-related spans based on the following criteria depending on the data source:
 
-* **SkyWalking Native Agent**: Requires an **Exit** span with `SpanLayer == GENAI` and relevant `gen_ai.*` tags.
+* **SkyWalking Native Agent**: Requires an **Exit** span with `SpanLayer == GENAI` and relevant `gen_ai.*` tags. If a `chat` call fails before the provider returns `gen_ai.response.model`, OAP counts the failure under `gen_ai.request.model` when present. With Spring AI, setting the model on the prompt makes the requested model available to the agent.
 * **OTLP / Zipkin Traces**: A span is identified as a GenAI operation when it names a model and is a model call, whatever `service.layer` its resource sets, if any.
 
 **Note on OTLP / Zipkin Span Identification**:
