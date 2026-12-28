@@ -137,17 +137,7 @@ The V.P. and chair of the PMC is the secretary, who is responsible for initializ
 In most cases, a new PMC member is nominated from the committer team. But it is also possible to become a PMC member directly, so long as the PMC agrees to the nomination and is confident that the candidate is ready. For instance, this can be demonstrated by the fact that he/she has been an Apache member, an Apache officer, or a PMC member of another project.
 
 The new PMC voting process should also follow the `[DISCUSS]`, `[VOTE]` and `[RESULT][VOTE]` procedures using a private mail list, just like the [voting process for new committers](#nominate-new-committer).
-Before sending the invitation, the PMC [must also send a NOTICE mail to the Apache board](https://www.apache.org/dev/pmc.html#send-notices-and-followup-when-adding-pmc-members).
-```
-To: board@apache.org
-Cc: private@skywalking.apache.org
-Subject: [NOTICE] Jane Doe for SkyWalking PMC
 
-SkyWalking proposes to invite Jane Doe (janedoe) to join the PMC.
+After the vote passes, send an invitation to the candidate, with a copy to `private@skywalking.apache.org`.
 
-(include if a vote was held) The vote result is available here: https://lists.apache.org/...
-```
-
-After 72 hours, if the board doesn't object to the nomination (which it won't most cases), an invitation may then be sent to the candidate.
-
-Once the invitation is accepted, a PMC member should add the new member to the official PMC list through [roster](https://whimsy.apache.org/roster/committee/skywalking).
+Once the invitation is accepted, a PMC member should add the new member to the official PMC list through [roster](https://whimsy.apache.org/roster/committee/skywalking). This also [sends the NOTICE mail to the Apache board](https://www.apache.org/dev/pmc.html#send-notices-and-followup-when-adding-pmc-members), so the PMC doesn't have to send one.
