@@ -29,7 +29,7 @@ service MetricExportService {
 To activate the exporter, you should set `${SW_EXPORTER:default}` and `${SW_EXPORTER_ENABLE_GRPC_METRICS:true}`, configure the target gRPC server address.
 ```yaml
 exporter:
- selector:${SW_EXPORTER:default}
+  selector: ${SW_EXPORTER:default}
   default:
     # gRPC exporter
     enableGRPCMetrics: ${SW_EXPORTER_ENABLE_GRPC_METRICS:true}
@@ -81,7 +81,7 @@ message SegmentObject {
 To activate the exporter, you should set `${SW_EXPORTER:default}` and `${SW_EXPORTER_ENABLE_KAFKA_TRACE:true}`, configure the Kafka server addresses.
 ```yaml
 exporter:
-  selector:${SW_EXPORTER:default}
+  selector: ${SW_EXPORTER:default}
   default:
     # Kafka exporter
     enableKafkaTrace: ${SW_EXPORTER_ENABLE_KAFKA_TRACE:true}
@@ -121,7 +121,7 @@ message LogData {
 To activate the exporter, you should set `${SW_EXPORTER:default}` and `${SW_EXPORTER_ENABLE_KAFKA_LOG:true}`, configure the Kafka server addresses.
 ```yaml
 exporter:
-  selector:${SW_EXPORTER:default}
+  selector: ${SW_EXPORTER:default}
   default:
     # Kafka exporter
     enableKafkaLog: ${SW_EXPORTER_ENABLE_KAFKA_LOG:true}

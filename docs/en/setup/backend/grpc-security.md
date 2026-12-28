@@ -23,7 +23,7 @@ Use this [script](../../../../tools/TLS/tls_key_generate.sh) if you are not fami
 We need the following files:
 
 * `ca.crt`: A certificate authority public key for a client to validate the server's certificate.
-* `server.pem`, `client.pem`: A private RSA key to sign and authenticate the public key. It's either a PKCS#8(PEM) or PKCS#1(DER).
+* `server.pem`, `client.pem`: A private RSA key to sign and authenticate the public key. It's either a PKCS#8(PEM) or PKCS#1(PEM).
 * `server.crt`, `client.crt`: Self-signed X.509 public keys for distribution.
 
 ## TLS on OAP servers
@@ -115,7 +115,7 @@ restSSLKeyPath: ${SW_CORE_REST_SSL_KEY_PATH:/path/to/server.pem}
 restSSLCertChainPath: ${SW_CORE_REST_SSL_CERT_CHAIN_PATH:/path/to/server.crt}
 ```
 
-* `restSSLKeyPath` is the private key, either PKCS#8(PEM) or PKCS#1(DER).
+* `restSSLKeyPath` is the private key, either PKCS#8(PEM) or PKCS#1(PEM).
 * `restSSLCertChainPath` is the X.509 certificate chain.
 
 Each server can point at its own certificate, or you can point several of them at the same

@@ -46,4 +46,4 @@ pages; see the
 Horizon UI's dashboard editor drives the admin REST endpoints from the
 browser. The write surface is gated behind the admin host's
 security posture; see the
-[admin-server security notice](../setup/backend/admin-api/readme.md#-security-notice).
+[admin-server security notice](../setup/backend/admin-api/readme.md#security-notice).
