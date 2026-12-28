@@ -12,4 +12,5 @@ If the service name includes double colons (`::`), the literal string before the
 In the latest GraphQL query, the group name has been provided as an optional parameter.
 > getAllServices(duration: Duration!, group: String): [Service!]!
 
-RocketBot UI dashboards (`Standard` type) support the `group name` for default and custom configurations.
+[Horizon UI](ui-setup.md) can show each group of a layer as its own menu entry, see `splitByServiceGroup` in its
+[layer templates](https://skywalking.apache.org/docs/skywalking-horizon-ui/next/customization/layer-templates/).

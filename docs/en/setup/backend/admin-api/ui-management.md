@@ -120,5 +120,5 @@ curl -s -X POST "http://oap:17128/ui-management/templates/<uuid>/disable"
 UI Management writes (`POST`, `PUT`, `POST /disable`) are equivalent to
 mutating the OAP backend's dashboard library — operationally sensitive.
 Gateway-protect the admin port per the
-[admin-server security notice](readme.md#-security-notice) and never
+[admin-server security notice](readme.md#security-notice) and never
 expose it to the public internet.

@@ -11,7 +11,7 @@ they are initialized in the `application.yml`, or override through system enviro
 - URL, `http://{admin-server host}:{admin-server port}/debugging/config/dump`
   (default `http://127.0.0.1:17128/debugging/config/dump`). Gateway-protect
   the admin port per the
-  [admin-server security notice](../setup/backend/admin-api/readme.md#-security-notice).
+  [admin-server security notice](../setup/backend/admin-api/readme.md#security-notice).
 - HTTP GET method.
 
 ```shell

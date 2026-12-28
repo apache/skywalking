@@ -3,8 +3,8 @@
 Istio has built-in support to generate Zipkin traces from Envoy proxy sidecar,
 and SkyWalking can serve as a Zipkin server to collect and provide query APIs for these traces,
 you can deploy SkyWalking to replace Zipkin server in Istio, and point the Zipkin address to
-SkyWalking. SkyWalking also embeds Zipkin Lens UI as part of SkyWalking UI,
-you can use it to query Zipkin traces.
+SkyWalking. You can query Zipkin traces in [Horizon UI](../backend/ui-setup.md), or in a standalone
+[Zipkin Lens UI](../backend/zipkin-trace.md#lens-ui).
 
 ## Enable Zipkin Traces Receiver
 
@@ -36,7 +36,7 @@ query-zipkin:
 ```
 
 After enabling Zipkin query module, SkyWalking listens on port 9412 for Zipkin query APIs, you can
-also query the Zipkin traces from SkyWalking UI, menu `Service Mesh --> Services --> Zipkin Trace`.
+also query the Zipkin traces from Horizon UI, menu `Istio --> Istio Managed SVCs --> Zipkin Traces`.
 
 ## Set Up Zipkin Traces in Istio
 
