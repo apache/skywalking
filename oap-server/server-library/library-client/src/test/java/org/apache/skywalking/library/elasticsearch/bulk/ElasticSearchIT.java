@@ -48,12 +48,17 @@ import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import java.lang.reflect.Field;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -154,6 +159,49 @@ public class ElasticSearchIT {
             "text",
             ((Map<String, ?>) index.getMappings().getProperties().get("column1")).get("type")
         );
+
+        client.shutdown();
+        server.stop();
+    }
+
+    /**
+     * The index of someone else is not one of the namespace, although an alias starting with the namespace finds it.
+     */
+    @ParameterizedTest(name = "version: {0}, namespace: {1}")
+    @MethodSource("versions")
+    public void listsTheTemplatesAndIndicesOfTheNamespace(final ElasticsearchContainer server,
+                                                          final String namespace) throws Exception {
+        server.start();
+
+        final ElasticSearchClient client = new ElasticSearchClient(
+            moduleManager,
+            server.getHttpHostAddress(),
+            "http", "", "", "", "", "test", "test",
+            indexNameConverter(namespace), 500, 6000,
+            0, 15
+        );
+        client.connect();
+        final Map<String, Object> settings = new HashMap<>();
+        settings.put("number_of_shards", 1);
+        final Mappings mappings = Mappings.builder()
+                                          .type("type")
+                                          .properties(ImmutableMap.of("column1", ImmutableMap.of("type", "text")))
+                                          .build();
+        client.createOrUpdateTemplate("table", settings, mappings, 0);
+        client.createIndex("table-20261228");
+        client.createIndex("management", mappings, settings);
+        final HttpResponse<String> created = HttpClient.newHttpClient().send(
+            HttpRequest.newBuilder(URI.create("http://" + server.getHttpHostAddress() + "/x"))
+                       .header("Content-Type", "application/json")
+                       .PUT(HttpRequest.BodyPublishers.ofString("{\"aliases\": {\"test_other\": {}}}"))
+                       .build(),
+            HttpResponse.BodyHandlers.ofString());
+        Assertions.assertEquals(200, created.statusCode(), created.body());
+
+        Assertions.assertEquals(
+            namespace.isEmpty() ? Set.of("table-20261228", "management", "x") : Set.of("table-20261228", "management"),
+            client.getIndexNames());
+        Assertions.assertEquals(Set.of("table"), client.getTemplates().keySet());
 
         client.shutdown();
         server.stop();

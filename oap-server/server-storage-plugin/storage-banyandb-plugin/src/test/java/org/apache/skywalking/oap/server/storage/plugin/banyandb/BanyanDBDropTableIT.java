@@ -397,7 +397,7 @@ public class BanyanDBDropTableIT {
 
     /** What the installer finds of the model, as the runtime-rule apply verifies it: its whole install info. */
     private static String exists(Model model) throws Exception {
-        return SUPPORT.installer().isExists(model, StorageManipulationOpt.bootInstall()).buildInstallInfoMsg();
+        return SUPPORT.installer().checkCompatible(model, StorageManipulationOpt.bootInstall()).buildInstallInfoMsg();
     }
 
     /** The install info of a model whose group is there, and whose resource is there or not. */
