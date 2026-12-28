@@ -15,7 +15,7 @@ Collector to transfer the metrics to
 ## Setup
 
 1. Setup [rocketmq-exporter](https://github.com/apache/rocketmq-exporter).
-2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/getting-started/#docker). The example for OpenTelemetry Collector configuration, refer
+2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/install/docker/). The example for OpenTelemetry Collector configuration, refer
    to [here](../../../../test/e2e-v2/cases/rocketmq/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 

@@ -28,7 +28,7 @@ cilium-fetcher:
         sslCaFile: ${SW_CILIUM_FETCHER_CA_FILE_PATH:}
         convertClientAsServerTraffic: ${SW_CILIUM_FETCHER_CONVERT_CLIENT_AS_SERVER_TRAFFIC:true}
 ```
-3. If enabled the [TLS certificate within the Hubble](https://docs.cilium.io/en/stable/gettingstarted/hubble-configuration/#tls-certificates), please update these few configurations.
+3. If enabled the [TLS certificate within the Hubble](https://docs.cilium.io/en/stable/observability/hubble/configuration/tls/), please update these few configurations.
    1. `peerPort`: usually should be updated to the `443`.
    2. `sslConnection`: should be set to `true`.
    3. `sslPrivateKeyFile`: the path of the private key file.

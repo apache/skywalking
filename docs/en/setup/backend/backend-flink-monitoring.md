@@ -15,7 +15,7 @@ SkyWalking leverages OpenTelemetry Collector to transfer the flink metrics to
 ## Setup
 
 1. Set up [built-in prometheus endpoint](https://nightlies.apache.org/flink/flink-docs-release-2.0-preview1/docs/deployment/metric_reporters/#prometheus).
-2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/getting-started/#docker).
+2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/install/docker/).
    Please note that the OpenTelemetry Collector uses the job_name label by default, which may conflict with the job_name label in Flink. 
    Please modify the Flink label name in the configuration to avoid this conflict, you can refer to [here](../../../../test/e2e-v2/cases/flink/otel-collector-config.yaml)
    for details on Prometheus Receiver in OpenTelemetry Collector.
