@@ -109,7 +109,7 @@ public class StorageModule extends ModuleDefine {
             IPprofTaskLogQueryDAO.class,
             IPprofDataQueryDAO.class,
             StorageTTLStatusQuery.class,
-            // Exposed for the runtime-rule reconciler — it calls ModelInstaller.isExists
+            // Exposed for the runtime-rule reconciler — it calls ModelInstaller.checkCompatible
             // after a hot-apply to verify DDL landed (BanyanDB swallows ALREADY_EXISTS on
             // shape-changing re-creates, so post-verify is the only way to detect silent
             // schema divergence).

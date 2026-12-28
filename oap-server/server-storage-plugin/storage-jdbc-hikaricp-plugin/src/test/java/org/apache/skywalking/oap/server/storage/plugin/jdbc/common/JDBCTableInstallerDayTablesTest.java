@@ -105,7 +105,7 @@ class JDBCTableInstallerDayTablesTest {
         // Today, tomorrow, yesterday and one past the TTL exist; two days ago does not.
         existing(0, -1, 1, TTL + 2);
 
-        new JDBCTableInstaller(client, moduleManager).createTable(model(), StorageManipulationOpt.bootInstall());
+        new JDBCTableInstaller(client, moduleManager).install(model(), null, StorageManipulationOpt.bootInstall());
 
         assertEquals(Set.of(table(0), table(-1), table(1)), alteredTables());
     }
@@ -114,7 +114,7 @@ class JDBCTableInstallerDayTablesTest {
     void leavesTheOtherDayTablesAloneWhenTodaysTableIsNew() throws Exception {
         existing(-1, 1);
 
-        new JDBCTableInstaller(client, moduleManager).createTable(model(), StorageManipulationOpt.bootInstall());
+        new JDBCTableInstaller(client, moduleManager).install(model(), null, StorageManipulationOpt.bootInstall());
 
         assertEquals(Set.of(), alteredTables());
         verify(moduleManager, never()).find(CoreModule.NAME);
@@ -125,7 +125,7 @@ class JDBCTableInstallerDayTablesTest {
         existing(0, -1, 1);
         when(client.getTableColumns(table(0))).thenReturn(Set.of("id", "table_name", "a", "b"));
 
-        new JDBCTableInstaller(client, moduleManager).createTable(model(), StorageManipulationOpt.bootInstall());
+        new JDBCTableInstaller(client, moduleManager).install(model(), null, StorageManipulationOpt.bootInstall());
 
         assertEquals(Set.of(), alteredTables());
         verify(moduleManager, never()).find(eq(CoreModule.NAME));

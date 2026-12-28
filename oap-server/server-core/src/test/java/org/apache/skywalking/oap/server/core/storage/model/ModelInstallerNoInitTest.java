@@ -38,7 +38,7 @@ import static org.mockito.Mockito.when;
  * poll loop must defer to the init OAP only for the static boot-time opt
  * ({@link StorageManipulationOpt#bootInstall()}); a runtime-rule
  * {@link StorageManipulationOpt#runtimeApply()} apply must fall through to
- * {@code createTable} and create the resource itself, because no init OAP knows about a
+ * {@code install} and create the resource itself, because no init OAP knows about a
  * metric created at runtime. Before the {@code deferDDLToInitNode} flag, a no-init OAP
  * routed the runtime create into the poll loop and blocked forever.
  */
@@ -73,7 +73,7 @@ class ModelInstallerNoInitTest {
         // failure instead of a hung build.
         assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
             installer.whenCreating(model, StorageManipulationOpt.runtimeApply()));
-        assertEquals(1, installer.createTableCalls,
+        assertEquals(1, installer.installCalls,
             "runtime runtimeApply on a no-init OAP must create the new resource");
     }
 
@@ -87,7 +87,7 @@ class ModelInstallerNoInitTest {
         when(model.getName()).thenReturn("static_metric");
 
         installer.whenCreating(model, StorageManipulationOpt.bootInstall());
-        assertEquals(0, installer.createTableCalls,
+        assertEquals(0, installer.installCalls,
             "static boot on a no-init OAP must defer to the init node, never create");
     }
 
@@ -99,7 +99,7 @@ class ModelInstallerNoInitTest {
         when(model.getName()).thenReturn("existing_metric");
 
         installer.whenCreating(model, StorageManipulationOpt.runtimeApply());
-        assertEquals(0, installer.createTableCalls,
+        assertEquals(0, installer.installCalls,
             "runtimeApply must not re-create a resource that already exists");
     }
 
@@ -117,7 +117,7 @@ class ModelInstallerNoInitTest {
         // must retry in-loop, then return on the defer path without creating. 10s covers the 3s sleep.
         assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
             installer.whenCreating(model, StorageManipulationOpt.bootInstall()));
-        assertEquals(0, installer.createTableCalls,
+        assertEquals(0, installer.installCalls,
             "a transient probe error must be retried, then defer to the init node without creating");
         assertTrue(installer.probeCalls >= 2,
             "the loop must probe again after the transient instead of escaping on the first throw");
@@ -136,7 +136,7 @@ class ModelInstallerNoInitTest {
             "permanent model/config probe failures must not be converted into an infinite no-init wait");
         assertEquals(1, installer.probeCalls,
             "a non-retryable failure must escape without sleeping and probing again");
-        assertEquals(0, installer.createTableCalls);
+        assertEquals(0, installer.installCalls);
     }
 
     @Test
@@ -174,7 +174,7 @@ class ModelInstallerNoInitTest {
             "a runtimeLocalOnly (peer) apply must refresh the local schema cache");
         assertEquals(0, installer.probeCalls,
             "a runtimeLocalOnly (peer) apply must issue zero backend existence probes");
-        assertEquals(0, installer.createTableCalls,
+        assertEquals(0, installer.installCalls,
             "a runtimeLocalOnly (peer) apply must never create backend resources");
     }
 
@@ -210,7 +210,7 @@ class ModelInstallerNoInitTest {
             "a main remove must evict the local schema cache entry after the drop");
     }
 
-    /** Minimal concrete {@link ModelInstaller} that records createTable calls and reports a
+    /** Minimal concrete {@link ModelInstaller} that records install calls and reports a
      *  fixed existence result, so the base whenCreating branching can be exercised without a
      *  real storage backend. Optionally throws a transient {@link StorageException} on the first
      *  {@code transientProbeFailures} existence probes to exercise the no-init defer-loop retry. */
@@ -219,7 +219,7 @@ class ModelInstallerNoInitTest {
         private final int transientProbeFailures;
         private final boolean retryableProbeFailure;
         private int probeCalls;
-        private int createTableCalls;
+        private int installCalls;
         private int populateLocalCacheCalls;
         private int evictLocalCacheCalls;
         private int dropTableCalls;
@@ -241,7 +241,7 @@ class ModelInstallerNoInitTest {
         }
 
         @Override
-        public InstallInfo isExists(final Model model, final StorageManipulationOpt opt) throws StorageException {
+        public InstallInfo checkCompatible(final Model model, final StorageManipulationOpt opt) throws StorageException {
             if (probeCalls++ < transientProbeFailures) {
                 throw new StorageException("transient backend error");
             }
@@ -256,8 +256,8 @@ class ModelInstallerNoInitTest {
         }
 
         @Override
-        public void createTable(final Model model) {
-            createTableCalls++;
+        public void install(final Model model, final InstallInfo info, final StorageManipulationOpt opt) {
+            installCalls++;
         }
 
         @Override
