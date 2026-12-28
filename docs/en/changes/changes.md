@@ -222,6 +222,7 @@
 * Fix an OAP in the `no-init` mode stopping at boot with `ElasticSearch client query template result is not consistent`, when the `init` OAP created an index template between its two requests for that template. It now reads the template with one request.
 * Fix premature alarm recovery when the alarm condition becomes true again during the silence period. The recovery observation period now starts over.
 * Stop logging alarm webhook paths, queries, credentials, and PagerDuty integration keys on delivery failures: parse and validate webhook URLs in `HttpAlarmCallback` without embedding the URL in thrown exceptions, reject invalid webhook headers without leaking their values, log only the hook name and `scheme://host[:port]`, and truncate logged response bodies across `HttpAlarmCallback` and the HTTP alarm callbacks.
+* Fix the rules of `endpoint-name-grouping.yml` being dropped at the first sync with a dynamic configuration center that has no `core.default.endpoint-name-grouping`. ZooKeeper, etcd, Consul, Nacos and the Kubernetes ConfigMap report a missing key as having no value, which was taken as the rules being deleted, so the endpoint names were no longer grouped.
 
 #### UI
 
