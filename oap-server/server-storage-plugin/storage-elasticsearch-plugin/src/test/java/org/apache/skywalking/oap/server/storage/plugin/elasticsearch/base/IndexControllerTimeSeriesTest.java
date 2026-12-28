@@ -21,9 +21,12 @@ package org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base;
 import com.google.common.base.Strings;
 import com.google.common.hash.Hashing;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.manual.relation.service.ServiceRelationServerSideMetrics;
@@ -100,28 +103,58 @@ public class IndexControllerTimeSeriesTest {
     }
 
     @Test
-    public void appendsTheTimeSeriesColumns() {
-        final TimeZone defaultTimeZone = TimeZone.getDefault();
-        TimeZone.setDefault(TimeZone.getTimeZone("GMT+08:00"));
-        try {
-            CONTROLLER.setEnableMetricsTimeSeries(true);
-            final Model minute = model(
-                "index_controller_ts_test_columns", DownSampling.Minute, CPMMetrics.class, true);
-            final Model hour = model(
-                "index_controller_ts_test_columns_hour", DownSampling.Hour, CPMMetrics.class, true);
-
-            final Map<String, Object> minuteColumns = CONTROLLER.appendTimeSeriesColumns(
-                minute, metrics("c3ZjLTAwMDE=.1", 202612181000L), new HashMap<>());
-            assertEquals("minute", minuteColumns.get(IndexController.TS_GRANULARITY));
-            assertEquals(1797559200000L, minuteColumns.get(IndexController.TS_TIMESTAMP));
-
-            final Map<String, Object> hourColumns = CONTROLLER.appendTimeSeriesColumns(
-                hour, metrics("c3ZjLTAwMDE=.1", 2026121810L), new HashMap<>());
-            assertEquals("hour", hourColumns.get(IndexController.TS_GRANULARITY));
-            assertEquals(1797559200000L, hourColumns.get(IndexController.TS_TIMESTAMP));
-        } finally {
-            TimeZone.setDefault(defaultTimeZone);
+    public void timestampsOfTheTimeBucketsAreTheirUTCTimes() {
+        for (final String zone : List.of("UTC", "Pacific/Auckland", "America/Los_Angeles")) {
+            withDefaultTimeZone(zone, () -> {
+                assertEquals(Instant.parse("2026-12-28T10:30:15Z").toEpochMilli(),
+                             IndexController.timeSeriesTimestamp(20261228103015L), zone);
+                assertEquals(Instant.parse("2026-12-28T10:30:00Z").toEpochMilli(),
+                             IndexController.timeSeriesTimestamp(202612281030L), zone);
+                assertEquals(Instant.parse("2026-12-28T10:00:00Z").toEpochMilli(),
+                             IndexController.timeSeriesTimestamp(2026122810L), zone);
+                assertEquals(Instant.parse("2026-12-28T00:00:00Z").toEpochMilli(),
+                             IndexController.timeSeriesTimestamp(20261228L), zone);
+                // The points of the day index of 20261228 stay in that UTC day.
+                assertEquals(Instant.parse("2026-12-28T23:59:00Z").toEpochMilli(),
+                             IndexController.timeSeriesTimestamp(202612282359L), zone);
+            });
         }
+        // 02:30 doesn't exist in Los Angeles on 2026-03-08, yet it and 03:30 stay two different points.
+        withDefaultTimeZone("America/Los_Angeles", () -> {
+            assertEquals(Instant.parse("2026-03-08T02:30:00Z").toEpochMilli(),
+                         IndexController.timeSeriesTimestamp(202603080230L));
+            assertEquals(Instant.parse("2026-03-08T03:30:00Z").toEpochMilli(),
+                         IndexController.timeSeriesTimestamp(202603080330L));
+        });
+    }
+
+    @Test
+    public void appendsTheTimeSeriesColumns() {
+        CONTROLLER.setEnableMetricsTimeSeries(true);
+        final Model minute = model(
+            "index_controller_ts_test_columns", DownSampling.Minute, CPMMetrics.class, true);
+        final Model hour = model(
+            "index_controller_ts_test_columns_hour", DownSampling.Hour, CPMMetrics.class, true);
+        final long tenOClock = Instant.parse("2026-12-18T10:00:00Z").toEpochMilli();
+        final Set<String> ids = new HashSet<>();
+        for (final String zone : List.of("UTC", "Pacific/Auckland", "America/Los_Angeles")) {
+            withDefaultTimeZone(zone, () -> {
+                final Map<String, Object> minuteColumns = CONTROLLER.appendTimeSeriesColumns(
+                    minute, metrics("c3ZjLTAwMDE=.1", 202612181000L), new HashMap<>());
+                assertEquals("minute", minuteColumns.get(IndexController.TS_GRANULARITY));
+                assertEquals(tenOClock, minuteColumns.get(IndexController.TS_TIMESTAMP), zone);
+                ids.add(TimeSeriesIds.id(TimeSeriesIds.Layout.TSID_HASH, Map.of(
+                    IndexController.TS_SERIES_ID, (String) minuteColumns.get(IndexController.TS_SERIES_ID),
+                    IndexController.TS_GRANULARITY, (String) minuteColumns.get(IndexController.TS_GRANULARITY)
+                ), (Long) minuteColumns.get(IndexController.TS_TIMESTAMP)));
+
+                final Map<String, Object> hourColumns = CONTROLLER.appendTimeSeriesColumns(
+                    hour, metrics("c3ZjLTAwMDE=.1", 2026121810L), new HashMap<>());
+                assertEquals("hour", hourColumns.get(IndexController.TS_GRANULARITY));
+                assertEquals(tenOClock, hourColumns.get(IndexController.TS_TIMESTAMP), zone);
+            });
+        }
+        assertEquals(1, ids.size(), ids::toString);
     }
 
     @Test
@@ -162,6 +195,16 @@ public class IndexControllerTimeSeriesTest {
     private static Object writtenSeriesId(final Model model, final String entityId) {
         return CONTROLLER.appendTimeSeriesColumns(model, metrics(entityId, 202612181000L), new HashMap<>())
                          .get(IndexController.TS_SERIES_ID);
+    }
+
+    private static void withDefaultTimeZone(final String zone, final Runnable run) {
+        final TimeZone defaultTimeZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone(zone));
+        try {
+            run.run();
+        } finally {
+            TimeZone.setDefault(defaultTimeZone);
+        }
     }
 
     private static ServiceRelationServerSideMetrics metrics(final String entityId, final long timeBucket) {

@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.library.elasticsearch.requests.search.BoolQueryBuilder;
 import org.apache.skywalking.library.elasticsearch.requests.search.Query;
 import org.apache.skywalking.library.elasticsearch.requests.search.Search;
@@ -52,8 +53,10 @@ import org.apache.skywalking.oap.server.library.client.elasticsearch.ElasticSear
  * when it knows none, and searched by their dimensions and {@code @timestamp} when the index is read by search. The
  * points of an index of no known layout found by no {@code _id} are searched too; a search sees the documents of the
  * last refresh only. An index that doesn't exist, such as one of a day without data or one deleted by TTL, has no
- * points; any other index that can't be read fails the read.
+ * points; a document that can't be got leaves its point out of the read, and an index that can't be searched fails
+ * the read.
  */
+@Slf4j
 public final class TimeSeriesReader {
     private static final String INDEX_NOT_FOUND = "index_not_found_exception";
 
@@ -91,8 +94,10 @@ public final class TimeSeriesReader {
     }
 
     /**
-     * @return the {@code _source} of every point found, by its OAP document ID
-     * @throws IOException when a request fails, a response is partial, or a point is found by two {@code _id}s
+     * @return the {@code _source} of every point found, by its OAP document ID, without the points whose document
+     * is answered with an error other than {@code index_not_found_exception} and found by no other {@code _id}
+     * @throws IOException when a request fails, the {@code _mget} response leaves out an ID, a search response is
+     * partial, or a point is found by two {@code _id}s
      */
     public static Map<String, Map<String, Object>> read(final ElasticSearchClient client,
                                                         final String metricName,
@@ -145,6 +150,10 @@ public final class TimeSeriesReader {
         final Map<String, Map<String, Object>> result = new HashMap<>();
         final Map<Point, Candidate> found = new HashMap<>();
         final Set<String> deletedIndices = new HashSet<>();
+        final Set<Point> failed = new HashSet<>();
+        final Set<String> failedIndices = new LinkedHashSet<>();
+        int failures = 0;
+        Document firstFailure = null;
         if (!mgetIds.isEmpty()) {
             final List<Document> documents = mget(client, mgetIds);
             for (final Document document : documents) {
@@ -156,10 +165,16 @@ public final class TimeSeriesReader {
                         deletedIndices.add(candidate.point.getIndex());
                         continue;
                     }
-                    final String point = candidate == null ? "" : " of point " + candidate.point.getDocId()
-                        + " in index " + client.formatIndexName(candidate.point.getIndex());
-                    throw new IOException(
-                        "Failed to get document " + document.getId() + point + ": " + document.getError());
+                    // Such as no_shard_available_action_exception: failing the read would lose the points read on the
+                    // other shards, as the caller writes the points it reads none of as new ones.
+                    if (candidate != null) {
+                        failed.add(candidate.point);
+                        failedIndices.add(client.formatIndexName(candidate.point.getIndex()));
+                    }
+                    if (failures++ == 0) {
+                        firstFailure = document;
+                    }
+                    continue;
                 }
                 if (candidate == null || !document.isFound()) {
                     continue;
@@ -173,6 +188,11 @@ public final class TimeSeriesReader {
                 result.put(candidate.point.getDocId(), document.getSource());
             }
         }
+        if (failures > 0) {
+            log.warn("Failed to get {} documents of metric {} from indices {}, their points found by no other _id"
+                         + " are left out; first error of document {}: {}",
+                     failures, metricName, failedIndices, firstFailure.getId(), firstFailure.getError());
+        }
         for (final Candidate candidate : found.values()) {
             if (candidate.layout != null) {
                 verifier.learn(
@@ -182,6 +202,8 @@ public final class TimeSeriesReader {
         searchIfMissing.stream()
                        .filter(point -> !result.containsKey(point.getDocId()))
                        .filter(point -> !deletedIndices.contains(point.getIndex()))
+                       // A search would fail on the shard the document is failed on.
+                       .filter(point -> !failed.contains(point))
                        .forEach(toSearch::add);
         for (final Map.Entry<String, List<Point>> entry
             : toSearch.stream().collect(Collectors.groupingBy(Point::getIndex)).entrySet()) {

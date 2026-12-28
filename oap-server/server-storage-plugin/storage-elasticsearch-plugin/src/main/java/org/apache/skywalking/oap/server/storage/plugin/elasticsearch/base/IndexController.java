@@ -26,7 +26,6 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.Const;
 import org.apache.skywalking.oap.server.core.analysis.FunctionCategory;
-import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
 import org.apache.skywalking.oap.server.core.storage.StorageID;
 import org.apache.skywalking.oap.server.core.storage.annotation.ForeignMetricMeta;
@@ -37,6 +36,9 @@ import org.apache.skywalking.oap.server.library.util.CollectionUtils;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -111,6 +113,8 @@ public enum IndexController {
      * The number of leading characters of an over-long ID kept readable in its shortened form.
      */
     private static final int SHORTENED_DOC_ID_PREFIX_LENGTH = 128;
+
+    private static final DateTimeFormatter SECOND_TIME_BUCKET = DateTimeFormatter.ofPattern("uuuuMMddHHmmss");
 
     public String getTableName(Model model) {
         if (!model.isTimeSeries()) {
@@ -217,8 +221,19 @@ public enum IndexController {
         }
         columns.put(TS_SERIES_ID, seriesId(model.getName(), String.join(Const.ID_CONNECTOR, entityFragments)));
         columns.put(TS_GRANULARITY, model.getDownsampling().getName());
-        columns.put(TS_TIMESTAMP, TimeBucket.getTimestamp(metrics.getTimeBucket(), model.getDownsampling()));
+        columns.put(TS_TIMESTAMP, timeSeriesTimestamp(metrics.getTimeBucket()));
         return columns;
+    }
+
+    /**
+     * The {@code @timestamp} of a point of a time series index: its time bucket read as a UTC date time. The
+     * {@code _id} Elasticsearch derives from it, which reads look a point up by, then doesn't depend on the time
+     * zone of OAP.
+     */
+    public static long timeSeriesTimestamp(final long timeBucket) {
+        // A time bucket is yyyyMMdd[HH[mm[ss]]], so padding it with zeros to 14 digits gives the start of its period.
+        return LocalDateTime.parse((timeBucket + "000000").substring(0, 14), SECOND_TIME_BUCKET)
+                            .toInstant(ZoneOffset.UTC).toEpochMilli();
     }
 
     public boolean isFunctionMetric(Model model) {

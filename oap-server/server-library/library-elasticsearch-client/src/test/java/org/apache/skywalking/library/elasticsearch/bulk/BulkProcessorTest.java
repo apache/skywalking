@@ -27,11 +27,14 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import org.apache.skywalking.library.elasticsearch.requests.factory.v7plus.codec.V78Codec;
 import org.apache.skywalking.library.elasticsearch.response.bulk.BulkItemResult;
+import org.apache.skywalking.library.elasticsearch.response.bulk.BulkItemStatus;
+import org.apache.skywalking.library.elasticsearch.response.bulk.BulkItemsResponse;
 import org.apache.skywalking.library.elasticsearch.response.bulk.BulkResponse;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -280,6 +283,41 @@ class BulkProcessorTest {
             assertTrue(first.isDone() && second.isDone() && third.isDone(), json);
             assertEquals(response.isErrors(), third.isCompletedExceptionally(), json);
         }
+    }
+
+    /**
+     * Only the items of a chunk with a listener are decoded with their {@code _index} and {@code _id}.
+     */
+    @Test
+    void decodesTheIndexAndIdOfTheItemsOnlyForAChunkWithAListener() throws Exception {
+        final List<BulkProcessor.Holder> unlistened = Arrays.asList(
+            new BulkProcessor.Holder(new CompletableFuture<>(), "req-a"),
+            new BulkProcessor.Holder(new CompletableFuture<>(), "req-b"));
+        final BulkItemStatus status = firstItem(decode(THREE_ITEM_RESPONSE, unlistened));
+        assertEquals(BulkItemStatus.class, status.getClass());
+        assertEquals(201, status.getStatus());
+
+        final List<BulkProcessor.Holder> listened = Arrays.asList(
+            new BulkProcessor.Holder(new CompletableFuture<>(), "req-a"),
+            new BulkProcessor.Holder(new CompletableFuture<>(), "req-b", item -> {
+            }));
+        final BulkItemResult result = assertInstanceOf(
+            BulkItemResult.class, firstItem(decode(THREE_ITEM_RESPONSE, listened)));
+        assertEquals("idx-a", result.getIndex());
+        assertEquals("id-a", result.getId());
+        assertEquals(201, result.getStatus());
+    }
+
+    private static BulkItemsResponse<? extends BulkItemStatus> decode(final String json,
+                                                                      final List<BulkProcessor.Holder> holders)
+        throws Exception {
+        try (final InputStream is = new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8))) {
+            return BulkProcessor.decode(V78Codec.INSTANCE, is, holders);
+        }
+    }
+
+    private static BulkItemStatus firstItem(final BulkItemsResponse<? extends BulkItemStatus> response) {
+        return response.getItems().get(0).values().iterator().next();
     }
 
     private static BulkResponse decode(final String json) throws Exception {

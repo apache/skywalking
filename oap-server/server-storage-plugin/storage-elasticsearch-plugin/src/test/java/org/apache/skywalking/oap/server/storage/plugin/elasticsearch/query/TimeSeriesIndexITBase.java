@@ -66,6 +66,8 @@ import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -320,6 +322,44 @@ abstract class TimeSeriesIndexITBase {
         assertEquals(valuesById(Arrays.asList(respTime(SERVICE, today, 10L), respTime(SERVICE, tomorrow, 20L))),
                      valuesById(flippedDAO.multiGet(flippedRespTime, Arrays.asList(
                          respTime(SERVICE, today, 0L), respTime(SERVICE, tomorrow, 0L)))));
+    }
+
+    /**
+     * A namespace holding the metrics indices of the other mode fails the start of the installer, before it puts a
+     * template: the time series indices of this namespace fail a start with the switch off, and the plain metrics
+     * indices of another namespace fail a start with it on.
+     */
+    @Test
+    public void metricsIndicesOfTheOtherModeFailTheStart() throws Exception {
+        final IllegalStateException timeSeries = assertThrows(IllegalStateException.class, () ->
+            ElasticSearchQueryITSupport.connect(server, ElasticSearchQueryITSupport.Mode.DEFAULT, getClass()));
+        assertTrue(timeSeries.getMessage().contains("enableMetricsTimeSeries is false"), timeSeries.getMessage());
+        assertTrue(timeSeries.getMessage().contains(
+            support.getClient().formatIndexName(IndexController.METRICS_LOGIC_TABLE_NAME) + "-"),
+                   timeSeries.getMessage());
+
+        final ElasticSearchQueryITSupport plain = ElasticSearchQueryITSupport.connect(
+            server, ElasticSearchQueryITSupport.Mode.DEFAULT, PlainNamespace.class);
+        supports.add(plain);
+        plain.installMetrics(OALTestMetrics.metricsClass(RESP_TIME));
+        final ElasticSearchClient plainClient = plain.getClient();
+        final String plainTable = plainClient.formatIndexName(IndexController.METRICS_LOGIC_TABLE_NAME);
+        try {
+            final IllegalStateException plainIndices = assertThrows(IllegalStateException.class, () ->
+                ElasticSearchQueryITSupport.connect(server, mode, PlainNamespace.class));
+            assertTrue(plainIndices.getMessage().contains("enableMetricsTimeSeries is true"),
+                       plainIndices.getMessage());
+            assertTrue(plainIndices.getMessage().contains(plainTable + "-"), plainIndices.getMessage());
+        } finally {
+            plainClient.getIndexModes(List.of(plainTable + "-*")).keySet().forEach(plainClient::deleteByIndexName);
+            plainClient.deleteTemplate(IndexController.METRICS_LOGIC_TABLE_NAME);
+        }
+    }
+
+    /**
+     * Names the namespace of the plain metrics indices.
+     */
+    private static final class PlainNamespace {
     }
 
     /**

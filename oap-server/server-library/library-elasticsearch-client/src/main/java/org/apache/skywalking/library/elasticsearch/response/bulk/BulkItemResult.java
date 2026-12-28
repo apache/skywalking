@@ -23,11 +23,9 @@ import lombok.Setter;
 
 @Getter
 @Setter
-public final class BulkItemResult {
+public final class BulkItemResult extends BulkItemStatus {
     @JsonProperty("_index")
     private String index;
     @JsonProperty("_id")
     private String id;
-    private int status;
-    private BulkItemError error;
 }

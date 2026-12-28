@@ -42,7 +42,6 @@ import org.apache.skywalking.library.elasticsearch.response.search.SearchRespons
 import org.apache.skywalking.oap.server.core.Const;
 import org.apache.skywalking.oap.server.core.UnexpectedException;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
-import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.metrics.DataTable;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
 import org.apache.skywalking.oap.server.core.query.PointOfTime;
@@ -401,7 +400,7 @@ public class MetricsQueryEsDAO extends EsDAO implements IMetricsQueryDAO {
             final long timeBucket = pointOfTime.getPoint();
             points.add(new TimeSeriesReader.Point(
                 IndexNames.pointIndex(family, timeBucket, duration.getStep()), idIterator.next(), seriesId, timeBucket,
-                TimeBucket.getTimestamp(timeBucket, downSampling)
+                IndexController.timeSeriesTimestamp(timeBucket)
             ));
         }
         final List<Document> found = new ArrayList<>();

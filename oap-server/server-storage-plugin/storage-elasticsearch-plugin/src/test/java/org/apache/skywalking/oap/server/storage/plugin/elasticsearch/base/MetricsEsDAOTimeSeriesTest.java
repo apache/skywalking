@@ -122,6 +122,44 @@ class MetricsEsDAOTimeSeriesTest {
         assertEquals(Arrays.asList(null, ENTITY_ID), entityIds);
     }
 
+    /**
+     * The points of an index whose shard isn't available are left out, and those of the other index are read.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void partialFailureReturnsThePointsRead() throws Exception {
+        IndexController.INSTANCE.setEnableMetricsTimeSeries(true);
+        final Model model = new Model("metrics_es_dao_ts_partial_test", List.of(), 0, DownSampling.Minute, false,
+                                      ServiceRelationServerSideMetrics.class, true, null, null, null);
+        final List<Metrics> metrics = List.of(metrics(202612181030L), metrics(202612191030L));
+        final String readable = IndexNames.writeIndex(model, 202612181030L);
+
+        final ElasticSearchClient client = mock(ElasticSearchClient.class);
+        when(client.formatIndexName(anyString())).thenAnswer(invocation -> NAMESPACE + invocation.getArgument(0));
+        when(client.ids(any())).thenAnswer(invocation -> {
+            final Map<String, List<String>> request = invocation.getArgument(0);
+            final List<Document> docs = new ArrayList<>();
+            request.forEach((index, ids) -> ids.forEach(id -> {
+                if (!index.equals(readable)) {
+                    final Document failed = missingDocument(id);
+                    failed.setError(Map.of("type", "no_shard_available_action_exception"));
+                    docs.add(failed);
+                } else {
+                    docs.add(ids.indexOf(id) == 0 ? foundDocument(id, ENTITY_ID) : missingDocument(id));
+                }
+            }));
+            final Documents documents = new Documents();
+            documents.setDocs(docs);
+            return Optional.of(documents);
+        });
+
+        final MetricsEsDAO dao = new MetricsEsDAO(
+            client, (StorageBuilder<Metrics>) (StorageBuilder<?>) new ServiceRelationServerSideMetrics.Builder());
+        final List<Metrics> read = dao.multiGet(model, metrics);
+        assertEquals(1, read.size());
+        assertEquals(202612181030L, read.get(0).getTimeBucket());
+    }
+
     private static ServiceRelationServerSideMetrics metrics(final long timeBucket) {
         return metrics(ENTITY_ID, timeBucket);
     }

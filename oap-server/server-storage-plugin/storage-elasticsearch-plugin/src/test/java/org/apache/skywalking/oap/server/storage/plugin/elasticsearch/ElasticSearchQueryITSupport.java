@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.Getter;
+import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.CoreModuleConfig;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.MetricsExtension;
@@ -54,6 +55,7 @@ import org.apache.skywalking.oap.server.core.storage.IMetricsDAO;
 import org.apache.skywalking.oap.server.core.storage.IRecordDAO;
 import org.apache.skywalking.oap.server.core.storage.StorageException;
 import org.apache.skywalking.oap.server.core.storage.annotation.Storage;
+import org.apache.skywalking.oap.server.core.storage.model.IModelManager;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
 import org.apache.skywalking.oap.server.core.storage.model.ModelInstaller;
 import org.apache.skywalking.oap.server.core.storage.model.StorageManipulationOpt;
@@ -62,6 +64,8 @@ import org.apache.skywalking.oap.server.core.storage.type.StorageBuilder;
 import org.apache.skywalking.oap.server.library.client.elasticsearch.ElasticSearchClient;
 import org.apache.skywalking.oap.server.library.client.request.PrepareRequest;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
+import org.apache.skywalking.oap.server.library.module.ModuleProviderHolder;
+import org.apache.skywalking.oap.server.library.module.ModuleServiceHolder;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.BatchProcessEsDAO;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.BatchProcessEsDAOITExt;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.ElasticSearchConverter;
@@ -479,6 +483,12 @@ public final class ElasticSearchQueryITSupport implements Closeable {
         final TelemetryModule telemetryModule = Mockito.spy(TelemetryModule.class);
         ReflectUtil.setInternalState(telemetryModule, "loadedProvider", telemetryProvider);
         when(moduleManager.find(TelemetryModule.NAME)).thenReturn(telemetryModule);
+        // The installer starts before the IT adds its models.
+        final ModuleServiceHolder coreServices = mock(ModuleServiceHolder.class);
+        when(coreServices.getService(IModelManager.class)).thenReturn(List::of);
+        final ModuleProviderHolder core = mock(ModuleProviderHolder.class);
+        when(core.provider()).thenReturn(coreServices);
+        when(moduleManager.find(CoreModule.NAME)).thenReturn(core);
         return moduleManager;
     }
 }

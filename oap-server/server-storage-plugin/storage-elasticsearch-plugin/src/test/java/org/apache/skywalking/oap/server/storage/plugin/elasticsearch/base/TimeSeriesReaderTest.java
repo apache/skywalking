@@ -283,7 +283,7 @@ class TimeSeriesReaderTest {
     }
 
     @Test
-    void errorOfAnItemNextToAPointFoundThrowsAndLearnsNoLayout() {
+    void errorOfAnItemNextToAPointFoundLeavesOutThePointOfTheError() throws Exception {
         final String index = "sw_reader_found_and_error-20261218";
         mgetAnswer = request -> mgetResponse(request, id -> {
             if (SYNTHETIC_ID.equals(id)) {
@@ -291,11 +291,9 @@ class TimeSeriesReaderTest {
             }
             return TSID_HASH_IDS.contains(id) && !TSID_HASH_ID.equals(id) ? foundDocument(id) : missingDocument(id);
         });
-        final String message = assertThrows(IOException.class, () -> read(threePoints(index), 10000)).getMessage();
-        assertTrue(message.contains(NAMESPACE + index), message);
-        assertTrue(message.contains(docId(MISSING_SERIES)), message);
+        assertEquals(Set.of(docId(SERIES_B), docId(SERIES_C)), read(threePoints(index), 10000).keySet());
         assertEquals(0, searches.size());
-        assertEquals(UNKNOWN, verifier.layouts(NAMESPACE + index));
+        assertEquals(List.of(TimeSeriesIds.Layout.TSID_HASH), verifier.layouts(NAMESPACE + index));
     }
 
     @Test
@@ -315,14 +313,53 @@ class TimeSeriesReaderTest {
 
     /**
      * Elasticsearch answers an {@code _id} it can't decode with an error of the item, such as
-     * {@code resource_not_found_exception}, which fails the read.
+     * {@code resource_not_found_exception}, which leaves the point out of the read.
      */
     @Test
-    void errorOfAnItemThrows() {
+    void errorOfAnItemLeavesOutThePoint() throws Exception {
         final String index = "sw_reader_item_error-20261218";
         mgetAnswer = request -> mgetResponse(request, id -> TSID_HASH_IDS.contains(id)
             ? missingDocument(id) : failedDocument(id, "resource_not_found_exception"));
-        assertThrows(IOException.class, () -> read(List.of(point(index, MISSING_SERIES)), 10000));
+        assertTrue(read(List.of(point(index, MISSING_SERIES)), 10000).isEmpty());
+        assertEquals(0, searches.size());
+    }
+
+    /**
+     * A shard that isn't available fails the items of its documents only: the points of the other items are read,
+     * and a point of an item failed isn't searched, which would fail on the same shard.
+     */
+    @Test
+    void partialMgetFailureKeepsThePointsRead() throws Exception {
+        final String known = "sw_reader_shard_known-20261218";
+        final String unknown = "sw_reader_shard_unknown-20261218";
+        known(known);
+        mgetAnswer = request -> {
+            final List<Document> docs = new ArrayList<>();
+            request.get(known).forEach(id -> docs.add(TSID_HASH_ID.equals(id)
+                ? failedDocument(id, "no_shard_available_action_exception") : foundDocument(id)));
+            request.get(unknown).forEach(id -> docs.add(SYNTHETIC_ID.equals(id)
+                ? failedDocument(id, "no_shard_available_action_exception") : missingDocument(id)));
+            final Documents documents = new Documents();
+            documents.setDocs(docs);
+            return Optional.of(documents);
+        };
+        searchAnswer = search -> searchResponse(false, 0, List.of(
+            hit(unknown, MISSING_SERIES), hit(unknown, SERIES_B), hit(unknown, SERIES_C)));
+
+        final List<Point> points = new ArrayList<>();
+        for (final String index : List.of(known, unknown)) {
+            for (final String series : List.of(MISSING_SERIES, SERIES_B, SERIES_C)) {
+                points.add(new Point(index, index + "_" + series, series, TIME_BUCKET, TIMESTAMP));
+            }
+        }
+        final Map<String, Map<String, Object>> result = read(points, 10000);
+        assertEquals(Set.of(known + "_" + SERIES_B, known + "_" + SERIES_C,
+                            unknown + "_" + SERIES_B, unknown + "_" + SERIES_C), result.keySet());
+        assertEquals("mget", result.get(known + "_" + SERIES_B).get("read_by"));
+        assertEquals("search", result.get(unknown + "_" + SERIES_B).get("read_by"));
+        assertEquals(1, searches.size());
+        assertEquals(List.of(unknown), Arrays.asList(searchedIndices.get(0)));
+        assertEquals(Set.of(SERIES_B, SERIES_C), searchedSeries(0, MISSING_SERIES, SERIES_B, SERIES_C));
     }
 
     @Test
@@ -373,7 +410,7 @@ class TimeSeriesReaderTest {
                 failedDocument(ids.get(2), "illegal_argument_exception")));
             return Optional.of(documents);
         };
-        assertThrows(IOException.class, () -> read(threePoints(failed), 10000));
+        assertEquals(Set.of(docId(MISSING_SERIES)), read(threePoints(failed), 10000).keySet());
     }
 
     @Test
@@ -426,7 +463,7 @@ class TimeSeriesReaderTest {
     }
 
     @Test
-    void partialFailureIsNotAMissingPoint() {
+    void partialFailureIsNotAMissingPoint() throws Exception {
         final String mgetIndex = "sw_reader_partial_mget-20261218";
         known(mgetIndex);
         mgetAnswer = request -> {
@@ -437,7 +474,7 @@ class TimeSeriesReaderTest {
             documents.setDocs(List.of(foundDocument(ids.get(0)), missingDocument(ids.get(1)), failed));
             return Optional.of(documents);
         };
-        assertThrows(IOException.class, () -> read(threePoints(mgetIndex), 10000));
+        assertEquals(Set.of(docId(MISSING_SERIES)), read(threePoints(mgetIndex), 10000).keySet());
 
         final String timedOutIndex = "sw_reader_partial_timed_out-20261218";
         searched(timedOutIndex);

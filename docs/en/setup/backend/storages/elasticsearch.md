@@ -84,7 +84,7 @@ storage:
     # Set it to `true` could shard metrics indices into multi-physical indices
     # as same as the versions(one index template per metric/meter aggregation function) before 9.2.0.
     logicSharding: ${SW_STORAGE_ES_LOGIC_SHARDING:false}
-    # Store the metrics whose model is marked timeRelativeID in time series (index.mode: time_series) indices. Requires Elasticsearch 8.5+, not supported on OpenSearch.
+    # Store the metrics whose model is marked timeRelativeID in time series (index.mode: time_series) indices. Requires Elasticsearch 8.5+, not supported on OpenSearch. Only for a new environment: OAP fails to boot when the namespace has metrics indices of the other kind.
     enableMetricsTimeSeries: ${SW_STORAGE_ES_ENABLE_METRICS_TIME_SERIES:false}
     # Takes effect only when enableMetricsTimeSeries is on and Elasticsearch is 9.4+. false: OAP sets index.mapping.synthetic_id to false in the time series index templates. true: OAP doesn't set it, so a configured value or the Elasticsearch default applies.
     enableTimeSeriesSyntheticId: ${SW_STORAGE_ES_ENABLE_TIME_SERIES_SYNTHETIC_ID:false}
@@ -261,7 +261,8 @@ We strongly recommend that you read more about these configurations from Elastic
 
 ### Metrics In Time Series Indices
 OAP can store metrics in Elasticsearch [time series indices](https://www.elastic.co/guide/en/elasticsearch/reference/current/tsds.html)
-(`index.mode: time_series`) to save storage. It is off by default, and nothing changes while it is off.
+(`index.mode: time_series`) to save storage. It is off by default; while it is off, OAP only checks at boot that the
+namespace has no time series metrics indices, see below.
 ```yaml
 storage:
   elasticsearch:
@@ -277,29 +278,39 @@ data and the other metrics, such as the service/instance/endpoint traffic, stay 
 (sw_metrics-meta-`${day-format}`); give their `specificIndexSettings` under the `metrics-meta` key. Writing a point
 again overwrites it, and TTL deletes whole daily indices as before.
 
+The `@timestamp` of a point is its time bucket read as a UTC time, whatever the time zone of OAP: the point of the minute
+`202612281030` has `2026-12-28T10:30:00Z`, and stays in the daily index of its time bucket. When OAP doesn't run in UTC,
+the `@timestamp` is not the real time of the point but differs from it by the UTC offset of OAP, which matters when you
+read these indices directly, e.g. in Kibana.
+
 Elasticsearch accepts time series indices from 8.5 on: OAP fails to boot on an earlier version. OAP is tested on 8.5.0, 8.6.2, 8.7.1, 8.8.2, 8.9.2, 8.12.2, 8.13.4, 8.18.8 and 9.6.0.
 OpenSearch has no time series index mode: OAP fails to boot when `enableMetricsTimeSeries` is on with OpenSearch.
 
 The saving depends on the license. From Elasticsearch 8.17 on, the synthetic `_source` needs an Enterprise subscription;
 without it the `_source` is stored in full, and a time series index is still smaller through a smaller `_id` and the
-documents sorted by series. With the default metrics of OAP at 1000 services over 120 minutes, a time series index took
-61% of the storage of a plain index with a basic license and 26% with a trial license on Elasticsearch 9.6.0, and 65%
-and 33% on 8.18.8. Data with only a few metric tables may take more storage than in a plain index.
+documents sorted by series. With the default metrics of OAP at 1000 services, 120 minutes of data and the indices merged
+into one segment, a time series index took about 60% to 70% of the storage of a plain index with a basic license and
+about 25% to 30% with a trial license on Elasticsearch 9.6.0, and about 65% to 78% and 33% to 40% on 8.18.8. The saving
+grows with the points of each series: a whole day of data at 100 services took about half with a basic license. A new
+daily index saves little at first, and may take more storage than a plain index until Elasticsearch merges its segments.
+Data with only a few metric tables may take more storage than in a plain index. In the same test, writing took about
+0.65 to 0.75 times the Elasticsearch CPU of a plain index, and `top_n` queries were about 6 to 8 times faster.
 
 `enableTimeSeriesSyntheticId` applies to Elasticsearch 9.4+. Off by default, OAP sets `index.mapping.synthetic_id: false`
 in the templates, so Elasticsearch stores the `_id`. On, OAP doesn't set it, and a configured value or the Elasticsearch
-default applies: on 9.6.0 the index above took 47% and 20% instead of 61% and 26%, at the cost of more than twice the
-Elasticsearch CPU to write and slower reads of points.
+default applies: on 9.6.0 the index above took about 45% to 55% and 20% to 25% of a plain index instead of about 60% to
+70% and 25% to 30%, at the cost of about 1.2 to 1.5 times the Elasticsearch CPU of a plain index to write (instead of
+0.65 to 0.75 times) and slower reads of points.
 
 OAP sets `index.mode` and `index.routing_path` in the templates of these tables, and `index.mapping.synthetic_id` on 9.4+ while
 `enableTimeSeriesSyntheticId` is off. Don't set them in `advanced` or `specificIndexSettings`: OAP fails to boot when they are set.
 
-Don't switch it on or off in a namespace that already stores metrics. Until the current daily index rolls over by
-[`dayStep`](#daily-index-step), every persistence of a point adds another document to the plain index after switching on,
-whose random `_id`s also make OAP log `OAP can't compute the _id Elasticsearch generates in index ...` and read it by search,
-and Elasticsearch rejects the writes to the time series index after switching off; with `logicSharding: false` the
-metadata stored before is no longer read either. Use a new [namespace](#about-namespace), or delete the metrics indices
-(including `metrics-meta`) before switching.
+`enableMetricsTimeSeries` is only for a new environment: set it before OAP stores metrics in the
+[namespace](#about-namespace), and don't switch it afterwards, as OAP wouldn't show the metrics stored before. OAP
+checks this on every boot on Elasticsearch 8.5+, before it puts any template, and fails to boot when the namespace has a
+metrics index of the other kind from any day: a plain metrics index while `enableMetricsTimeSeries` is on, or a time
+series one while it is off. The error names the index. Set `enableMetricsTimeSeries` back, use a new namespace, or delete the metrics indices (including
+`metrics-meta`). Switching only `enableTimeSeriesSyntheticId` doesn't need any of these.
 
 OAP reads points by `_mget` with the `_id` it computes the way Elasticsearch generates it, in the layout it learns for
 each index from the `_id`s Elasticsearch answers with; until then it looks up all three layouts, those of the indices

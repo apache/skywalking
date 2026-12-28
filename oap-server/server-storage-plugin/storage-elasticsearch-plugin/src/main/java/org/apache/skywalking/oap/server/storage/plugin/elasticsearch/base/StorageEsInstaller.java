@@ -28,9 +28,11 @@ import org.apache.skywalking.library.elasticsearch.ElasticSearchVersion;
 import org.apache.skywalking.library.elasticsearch.response.Index;
 import org.apache.skywalking.library.elasticsearch.response.IndexTemplate;
 import org.apache.skywalking.library.elasticsearch.response.Mappings;
+import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.RunningMode;
 import org.apache.skywalking.oap.server.core.storage.StorageException;
 import org.apache.skywalking.oap.server.core.storage.annotation.ElasticSearch;
+import org.apache.skywalking.oap.server.core.storage.model.IModelManager;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
 import org.apache.skywalking.oap.server.core.storage.model.ModelColumn;
 import org.apache.skywalking.oap.server.core.storage.model.ModelInstaller;
@@ -46,16 +48,19 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Slf4j
 public class StorageEsInstaller extends ModelInstaller {
     private static final String TIME_SERIES_MODE = "time_series";
+    private static final Pattern DATED_INDEX = Pattern.compile("(.+)-\\d{8}");
     private static final String STORED_TEXT_FIELD = "raw";
     private static final int STORED_TEXT_IGNORE_ABOVE = 1;
     private final Gson gson = new Gson();
@@ -70,11 +75,6 @@ public class StorageEsInstaller extends ModelInstaller {
      */
     private final IndexStructures structures;
 
-    /**
-     * The time series tables whose index of today has been checked for the time series mode.
-     */
-    private final Set<String> checkedTimeSeriesTables;
-
     public StorageEsInstaller(Client client,
                               ModuleManager moduleManager,
                               StorageModuleElasticsearchConfig config) {
@@ -82,8 +82,6 @@ public class StorageEsInstaller extends ModelInstaller {
         this.columnTypeEsMapping = new ColumnTypeEsMapping();
         this.config = config;
         this.structures = getStructures();
-        this.checkedTimeSeriesTables =
-            config.isEnableMetricsTimeSeries() ? ConcurrentHashMap.newKeySet() : Collections.emptySet();
         if (StringUtil.isNotEmpty(config.getSpecificIndexSettings())) {
             this.specificIndexesSettings = gson.fromJson(
                 config.getSpecificIndexSettings(), new TypeReference<Map<String, Map<String, Object>>>() {
@@ -99,8 +97,8 @@ public class StorageEsInstaller extends ModelInstaller {
 
     @Override
     public void start() {
+        final ElasticSearchVersion version = ((ElasticSearchClient) client).version();
         if (config.isEnableMetricsTimeSeries()) {
-            final ElasticSearchVersion version = ((ElasticSearchClient) client).version();
             if (version.isOpenSearch()) {
                 throw new IllegalStateException(
                     "enableMetricsTimeSeries does not support OpenSearch, the cluster is " + version);
@@ -117,7 +115,64 @@ public class StorageEsInstaller extends ModelInstaller {
                         "OAP sets " + configured + " of the time series indices, remove them from advanced");
                 }
             }
+        } else if (version.isOpenSearch() || version.isEarlierThan(8, 5)) {
+            // Such a cluster has no time series index.
+            return;
         }
+        checkMetricsIndexMode();
+    }
+
+    /**
+     * Fails the start, before any template or index is changed, when a metrics index of the namespace is of the
+     * other mode than enableMetricsTimeSeries says: OAP wouldn't read the points stored in it, and Elasticsearch
+     * rejects the updates of a time series index. The metrics with a time bucket are in the indices whose table
+     * starts with metrics- or meter-, but metrics-meta, or is the table of such a model. The models known now are
+     * the ones of the core; the others are all of a metrics- or meter- table.
+     */
+    private void checkMetricsIndexMode() {
+        final ElasticSearchClient esClient = (ElasticSearchClient) client;
+        final List<String> prefixes = List.of(esClient.formatIndexName("metrics-"), esClient.formatIndexName("meter-"));
+        final String metaTable = esClient.formatIndexName(IndexController.METRICS_META_TABLE_NAME);
+        final Set<String> patterns = new LinkedHashSet<>();
+        prefixes.forEach(prefix -> patterns.add(prefix + "*"));
+        final Set<String> tables = new HashSet<>();
+        for (final Model model : moduleManager.find(CoreModule.NAME).provider().getService(IModelManager.class)
+                                              .allModels()) {
+            if (model.isMetric() && model.isTimeRelativeID()) {
+                final String table = esClient.formatIndexName(IndexController.INSTANCE.getTableName(model));
+                if (tables.add(table) && prefixes.stream().noneMatch(table::startsWith)) {
+                    patterns.add(table + "-*");
+                }
+            }
+        }
+        final boolean timeSeries = config.isEnableMetricsTimeSeries();
+        final List<String> found = new ArrayList<>();
+        esClient.getIndexModes(patterns).forEach((name, index) -> {
+            final Matcher dated = DATED_INDEX.matcher(name);
+            if (!dated.matches()) {
+                return;
+            }
+            final String table = dated.group(1);
+            final boolean metricsTable = tables.contains(table)
+                || !table.equals(metaTable) && prefixes.stream().anyMatch(table::startsWith);
+            if (metricsTable && isTimeSeriesIndex(index) != timeSeries) {
+                found.add(name);
+            }
+        });
+        if (!found.isEmpty()) {
+            Collections.sort(found);
+            throw new IllegalStateException(
+                "enableMetricsTimeSeries is " + timeSeries + ", but the namespace has " + found.size() + " "
+                    + (timeSeries ? "plain" : "time series") + " metrics indices, " + found.get(0)
+                    + (found.size() > 1 ? " and others" : "") + ". enableMetricsTimeSeries is only for a namespace "
+                    + "without metrics indices: set it back to " + !timeSeries + ", use another namespace, or "
+                    + "delete the metrics indices.");
+        }
+    }
+
+    private static boolean isTimeSeriesIndex(final Index index) {
+        final Object settings = index.getSettings() == null ? null : index.getSettings().get("index");
+        return settings instanceof Map && TIME_SERIES_MODE.equals(((Map<?, ?>) settings).get("mode"));
     }
 
     @Override
@@ -303,11 +358,9 @@ public class StorageEsInstaller extends ModelInstaller {
             }
 
             if (esClient.isExistsIndex(indexName)) {
-                final Optional<Index> index = esClient.getIndex(indexName);
-                if (IndexController.INSTANCE.isTimeSeriesIndexModel(model) && checkedTimeSeriesTables.add(tableName)) {
-                    warnIfNotTimeSeriesIndex(esClient.formatIndexName(indexName), index);
-                }
-                Mappings historyMapping = index.map(Index::getMappings).orElseGet(Mappings::new);
+                Mappings historyMapping = esClient.getIndex(indexName)
+                                                  .map(Index::getMappings)
+                                                  .orElseGet(Mappings::new);
                 Mappings appendMapping = structures.diffMappings(tableName, historyMapping);
                 //update mapping
                 if (appendMapping.getProperties() != null && !appendMapping.getProperties().isEmpty()) {
@@ -339,18 +392,6 @@ public class StorageEsInstaller extends ModelInstaller {
             }
         } catch (IOException e) {
             throw new StorageException("cannot create " + tableName + " index template", e);
-        }
-    }
-
-    private static void warnIfNotTimeSeriesIndex(final String concreteIndex, final Optional<Index> index) {
-        final Object settings = index.map(Index::getSettings).map(found -> found.get("index")).orElse(null);
-        if (index.isPresent()
-            && !(settings instanceof Map && TIME_SERIES_MODE.equals(((Map<?, ?>) settings).get("mode")))) {
-            log.warn(
-                "Index {} is not in time series mode while enableMetricsTimeSeries is on. Until the indices roll "
-                    + "over by dayStep and the next index is created from the template, every persistence of a "
-                    + "metric adds a new document to it. Use another namespace, or delete the metrics indices.",
-                concreteIndex);
         }
     }
 
