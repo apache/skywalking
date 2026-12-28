@@ -618,8 +618,35 @@ public class PromQLApiHandler {
     @Path("/api/v1/format_query")
     public HttpResponse format_query(@Param("query") String query) throws IOException {
         QueryFormatRsp rsp = new QueryFormatRsp();
-        rsp.setData(query.replaceAll("\\s", ""));
+        rsp.setData(removeQueryWhitespace(query));
         return jsonResponse(rsp);
+    }
+
+    private String removeQueryWhitespace(String query) {
+        StringBuilder formattedQuery = new StringBuilder(query.length());
+        char quote = 0;
+        boolean escaped = false;
+        for (int i = 0; i < query.length(); i++) {
+            char current = query.charAt(i);
+            if (quote != 0) {
+                formattedQuery.append(current);
+                if (quote == '`' && current == '`') {
+                    quote = 0;
+                } else if (quote != '`' && escaped) {
+                    escaped = false;
+                } else if (quote != '`' && current == '\\') {
+                    escaped = true;
+                } else if (current == quote) {
+                    quote = 0;
+                }
+            } else if (current == '\'' || current == '"' || current == '`') {
+                quote = current;
+                formattedQuery.append(current);
+            } else if (!Character.isWhitespace(current)) {
+                formattedQuery.append(current);
+            }
+        }
+        return formattedQuery.toString();
     }
 
     @Get

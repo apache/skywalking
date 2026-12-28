@@ -177,6 +177,30 @@ class PromQLApiHandlerValidationTest {
         assertBadData(handler.query_range("up", "bad", "200", Optional.empty(), Optional.empty()));
     }
 
+    @Test
+    void formatQueryPreservesWhitespaceInsideQuotedValues() throws Exception {
+        JsonNode body = body(handler.format_query("metric { label = \"value with spaces and \\\"quotes\\\"\" }"));
+        assertEquals("metric{label=\"value with spaces and \\\"quotes\\\"\"}", body.path("data").asText());
+    }
+
+    @Test
+    void formatQueryPreservesWhitespaceInsideBacktickQuotedValues() throws Exception {
+        JsonNode body = body(handler.format_query("metric { label = `value with spaces` }"));
+        assertEquals("metric{label=`value with spaces`}", body.path("data").asText());
+    }
+
+    @Test
+    void formatQueryPreservesBackslashesInsideBacktickQuotedValues() throws Exception {
+        JsonNode body = body(handler.format_query("metric { label = `path\\to\\file name` }"));
+        assertEquals("metric{label=`path\\to\\file name`}", body.path("data").asText());
+    }
+
+    @Test
+    void formatQueryRemovesWhitespaceOutsideQuotedValues() throws Exception {
+        JsonNode body = body(handler.format_query("  metric { label = \"value with spaces\" }  "));
+        assertEquals("metric{label=\"value with spaces\"}", body.path("data").asText());
+    }
+
     private int seriesDataSize(String match, Optional<String> limit) throws Exception {
         JsonNode body = body(handler.series(match, "100", "200", limit));
         assertEquals("success", body.path("status").asText());
