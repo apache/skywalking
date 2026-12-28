@@ -19,7 +19,7 @@ the metrics to
 1. Set
    up [built-in prometheus endpoint](https://clickhouse.com/docs/en/operations/server-configuration-parameters/settings#prometheus)
    .
-2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/getting-started/#docker). For details on
+2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/install/docker/). For details on
    Prometheus Receiver in OpenTelemetry Collector, refer
    to [here](../../../../test/e2e-v2/cases/clickhouse/clickhouse-prometheus-endpoint/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).

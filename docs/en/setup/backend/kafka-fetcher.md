@@ -34,7 +34,7 @@ kafka-fetcher:
     consumers: ${SW_KAFKA_FETCHER_CONSUMERS:1}
 ```
 
-When using Kafka MirrorMaker 2.0 to replicate topics between Kafka clusters, you can set the source Kafka Cluster alias (mm2SourceAlias) and separator (mm2SourceSeparator) according to your Kafka MirrorMaker [config](https://github.com/apache/kafka/tree/trunk/connect/mirror#remote-topics).
+When using Kafka MirrorMaker 2.0 to replicate topics between Kafka clusters, you can set the source Kafka Cluster alias (mm2SourceAlias) and separator (mm2SourceSeparator) according to your Kafka MirrorMaker [config](https://kafka.apache.org/44/operations/geo-replication-cross-cluster-data-mirroring/#custom-naming-of-replicated-topics-in-target-clusters).
 ```yaml
 kafka-fetcher:
   selector: ${SW_KAFKA_FETCHER:default}

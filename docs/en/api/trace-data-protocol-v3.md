@@ -250,7 +250,7 @@ message SpanAttachedEvent {
     // Each statistic provides a name(metric name) to represent the name, and an int64/long as the value.
     repeated KeyIntValuePair summary = 5;
     // Refer to a trace context decoded from `sw8` header through network, such as HTTP header, MQ metadata
-    // https://skywalking.apache.org/docs/main/next/en/protocols/skywalking-cross-process-propagation-headers-protocol-v3/#standard-header-item
+    // https://skywalking.apache.org/docs/main/next/en/api/x-process-propagation-headers-v3/#standard-header-item
     SpanReference traceContext = 6;
 
     message SpanReference {

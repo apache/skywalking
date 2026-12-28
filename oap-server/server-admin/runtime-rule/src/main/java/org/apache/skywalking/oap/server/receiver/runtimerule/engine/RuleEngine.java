@@ -92,7 +92,7 @@ import org.apache.skywalking.oap.server.library.module.ModuleManager;
  *                              backend schema). Future engines may use this.
  *
  *   verify(compiled, ctx)
- *     ↓                        Post-DDL probe. MAL: isExists round-trip per Model. LAL:
+ *     ↓                        Post-DDL probe. MAL: checkCompatible round-trip per Model. LAL:
  *                              no-op (returns null). Returns null on success or an error
  *                              string the orchestrator stamps on the snapshot.
  *
@@ -289,7 +289,7 @@ public interface RuleEngine<C extends ApplyContext> {
     /**
      * Phase: verify. Post-DDL backend probe. Returns {@code null} on success, or an error
      * string the scheduler stamps on the snapshot's {@code applyError}. MAL: real
-     * {@code isExists} round-trip per Model. LAL: no-op (returns {@code null}).
+     * {@code checkCompatible} round-trip per Model. LAL: no-op (returns {@code null}).
      */
     String verify(CompiledDSL compiled, C ctx);
 
