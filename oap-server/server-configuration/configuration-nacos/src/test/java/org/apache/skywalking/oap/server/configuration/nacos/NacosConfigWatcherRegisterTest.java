@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.configuration.nacos;
 
 import com.alibaba.nacos.api.config.ConfigService;
+import com.alibaba.nacos.api.exception.NacosException;
 
 import com.google.common.collect.Sets;
 import org.apache.skywalking.oap.server.configuration.api.ConfigTable;
@@ -27,8 +28,11 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
@@ -64,5 +68,31 @@ public class NacosConfigWatcherRegisterTest {
         }
         assertEquals(testVal1, kvs.get(testKey1));
         assertEquals(testVal2, kvs.get(testKey2));
+    }
+
+    /**
+     * An empty group, or an item without a value, would delete the items in use.
+     */
+    @Test
+    public void failsToReadAGroupWhenNacosRefusesAccess() throws Exception {
+        final String group = "skywalking";
+        final String key = "core.default.endpoint-name-grouping-openapi";
+        final String item = "customerAPI-v1";
+        final NacosServerSettings settings = mock(NacosServerSettings.class);
+        when(settings.getGroup()).thenReturn(group);
+        when(settings.getNamespace()).thenReturn("");
+        final NacosConfigWatcherRegister register = new NacosConfigWatcherRegister(settings);
+        final ConfigService configService = mock(ConfigService.class);
+        final Field configServiceField = NacosConfigWatcherRegister.class.getDeclaredField("configService");
+        configServiceField.setAccessible(true);
+        configServiceField.set(register, configService);
+        final NacosException refused = new NacosException(NacosException.NO_RIGHT, "no right");
+
+        when(configService.getConfig(key, group, 1000)).thenThrow(refused);
+        assertThrows(IllegalStateException.class, () -> register.readGroupConfig(Set.of(key)));
+
+        doReturn(item).when(configService).getConfig(key, group, 1000);
+        when(configService.getConfig(item, group, 1000)).thenThrow(refused);
+        assertThrows(IllegalStateException.class, () -> register.readGroupConfig(Set.of(key)));
     }
 }

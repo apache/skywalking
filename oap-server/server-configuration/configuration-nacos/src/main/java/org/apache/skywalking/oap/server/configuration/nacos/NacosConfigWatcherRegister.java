@@ -91,6 +91,9 @@ public class NacosConfigWatcherRegister extends FetchingConfigWatcherRegister {
         return Optional.of(table);
     }
 
+    /**
+     * A failed read fails the sync, as the items missing from a returned group are deleted.
+     */
     @Override
     public Optional<GroupConfigTable> readGroupConfig(final Set<String> keys) {
         GroupConfigTable groupConfigTable = new GroupConfigTable();
@@ -107,14 +110,14 @@ public class NacosConfigWatcherRegister extends FetchingConfigWatcherRegister {
                         try {
                             itemValue = configService.getConfig(itemName, settings.getGroup(), 1000);
                         } catch (NacosException e) {
-                            log.error("Failed to register Nacos listener for dataId: {}", itemName, e);
+                            throw new IllegalStateException("Failed to read Nacos dataId: " + itemName, e);
                         }
                         groupConfigItems.add(
                             new ConfigTable.ConfigItem(itemName, itemValue));
                     });
                 }
             } catch (NacosException e) {
-                log.error("Failed to register Nacos listener for dataId: {}", key, e);
+                throw new IllegalStateException("Failed to read Nacos dataId: " + key, e);
             }
         });
 
