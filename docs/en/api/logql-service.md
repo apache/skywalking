@@ -58,7 +58,7 @@ In SkyWalking, it is recommended to use LAL([Log Analysis Language](https://skyw
 So metric queries LogQL won't be supported in SkyWalking.
 
 ## Details Of Supported Http Query API
-### [List Labels](https://grafana.com/docs/loki/latest/api/#list-labels-within-a-range-of-time)
+### [List Labels](https://grafana.com/docs/loki/latest/reference/loki-http-api/#query-labels)
 Query log tags within a range of time.
 It is different from Loki. In loki, this api query all labels used in stream selector, 
 but in SkyWalking, this api only for log tags query. Others metadata (service, service_instance, endpoint) query is provided by [PromQL Service](https://skywalking.apache.org/docs/main/next/en/api/promql-service/).
@@ -86,7 +86,7 @@ Result:
     ]
 }
 ```
-### [List Label values](https://grafana.com/docs/loki/latest/api/#list-label-values-within-a-range-of-time)
+### [List Label values](https://grafana.com/docs/loki/latest/reference/loki-http-api/#query-label-values)
 Query log tag values of tag within a range of time.
 
 ```text
@@ -115,7 +115,7 @@ Result:
 }
 ```
 
-### [Range queries](https://grafana.com/docs/loki/latest/api/#query-loki-over-a-range-of-time)
+### [Range queries](https://grafana.com/docs/loki/latest/reference/loki-http-api/#query-logs-within-a-range-of-time)
 Query logs within a range of time with LogQL expression.
 
 ```text

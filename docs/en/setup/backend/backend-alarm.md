@@ -382,7 +382,7 @@ wechat:
 ```
 
 ### DingTalk
-Follow the [Dingtalk Webhooks guide](https://ding-doc.dingtalk.com/doc#/serverapi2/qf2nxq/uKPlK) and create new Webhooks.
+Follow the [Dingtalk Webhooks guide](https://open.dingtalk.com/document/dingstart/custom-bot-creation-and-installation) and create new Webhooks.
 You can configure an optional secret for an individual webhook URL for security purposes.
 The alarm message will be sent through HTTP post by `application/json` content type if you have configured DingTalk Webhooks as follows:
 ```yml
