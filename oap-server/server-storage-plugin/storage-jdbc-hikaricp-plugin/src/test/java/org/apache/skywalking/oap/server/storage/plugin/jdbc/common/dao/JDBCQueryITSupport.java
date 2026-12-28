@@ -38,6 +38,7 @@ import org.apache.skywalking.oap.server.core.source.DefaultScopeDefine;
 import org.apache.skywalking.oap.server.core.storage.SessionCacheCallback;
 import org.apache.skywalking.oap.server.core.storage.annotation.Storage;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
+import org.apache.skywalking.oap.server.core.storage.model.ModelInstaller;
 import org.apache.skywalking.oap.server.core.storage.model.ModelManipulator;
 import org.apache.skywalking.oap.server.core.storage.model.StorageManipulationOpt;
 import org.apache.skywalking.oap.server.core.storage.model.StorageModels;
@@ -166,13 +167,14 @@ final class JDBCQueryITSupport implements Closeable {
     Model install(final Class<?> storageClass, final int scopeId, final String name,
                   final DownSampling downSampling) throws Exception {
         final Model model = register(storageClass, scopeId, name, downSampling);
-        installer.isExists(model, StorageManipulationOpt.runtimeApply());
+        final ModelInstaller.InstallInfo info =
+            installer.checkCompatible(model, StorageManipulationOpt.runtimeApply());
         if (model.isTimeSeries()) {
             installer.createTable(model, day(MIDNIGHT - 1));
             installer.createTable(model, day(MIDNIGHT));
             installer.createTable(model, day(new DateTime(MIDNIGHT).plusDays(1).getMillis()));
         } else {
-            installer.createTable(model);
+            installer.install(model, info, StorageManipulationOpt.runtimeApply());
         }
         return model;
     }

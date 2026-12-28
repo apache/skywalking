@@ -150,7 +150,7 @@ public abstract class JDBCStorageProvider extends ModuleProvider {
         modelInstaller = (JDBCTableInstaller) createModelInstaller();
         tableHelper = new TableHelper(getManager(), jdbcClient);
 
-        // Expose the installer so the runtime-rule reconciler can call isExists() post-apply
+        // Expose the installer so the runtime-rule reconciler can call checkCompatible() post-apply
         // On JDBC the verify is cheap: merged-table columns are
         // compared against the Model's expected set; a missing column is a clear WARN signal
         // rather than a silent schema mismatch.

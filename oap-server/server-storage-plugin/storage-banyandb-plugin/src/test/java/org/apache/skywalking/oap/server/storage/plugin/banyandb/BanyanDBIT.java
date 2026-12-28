@@ -49,6 +49,7 @@ import org.apache.skywalking.oap.server.core.storage.annotation.BanyanDB;
 import org.apache.skywalking.oap.server.core.storage.annotation.Column;
 import org.apache.skywalking.oap.server.core.storage.annotation.Storage;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
+import org.apache.skywalking.oap.server.core.storage.model.ModelInstaller;
 import org.apache.skywalking.oap.server.core.storage.model.StorageManipulationOpt;
 import org.apache.skywalking.oap.server.core.storage.model.StorageModels;
 import org.apache.skywalking.oap.server.core.storage.type.Convert2Entity;
@@ -78,6 +79,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -163,7 +165,7 @@ public class BanyanDBIT {
                                  StorageManipulationOpt.runtimeApply()
         );
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(model, StorageManipulationOpt.runtimeApply());
+        installer.whenCreating(model, StorageManipulationOpt.runtimeApply());
         //test Group install
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(),
@@ -177,7 +179,6 @@ public class BanyanDBIT {
         assertEquals(config.getMetricsMin().getTtl(), group.getResourceOpts().getTtl().getNum());
         assertEquals(BanyandbCommon.IntervalRule.Unit.UNIT_DAY, group.getResourceOpts().getTtl().getUnit());
 
-        installer.createTable(model);
         //test Measure install
         BanyandbDatabase.Measure measure = client.client.findMeasure(groupName, "testMetric_minute");
         assertEquals("entity=[service_id] shardingKey=[service_id] interval=1m indexMode=false"
@@ -237,7 +238,7 @@ public class BanyanDBIT {
         config.getMetricsMin().setSegmentInterval(config.getMetricsMin().getSegmentInterval() + 2);
         config.getMetricsMin().setTtl(config.getMetricsMin().getTtl() + 3);
         BanyanDBIndexInstaller newInstaller = new BanyanDBIndexInstaller(client, moduleManager, config);
-        newInstaller.isExists(updatedModel, StorageManipulationOpt.runtimeApply());
+        newInstaller.whenCreating(updatedModel, StorageManipulationOpt.runtimeApply());
         //test Group update — assert the live group now reflects the values we set on config,
         //rather than hard-coding the post-mutation numbers (which would couple the test to the
         //defaults shipped in bydb.yml).
@@ -316,7 +317,7 @@ public class BanyanDBIT {
                                  StorageManipulationOpt.runtimeApply()
         );
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(model, StorageManipulationOpt.runtimeApply());
+        installer.whenCreating(model, StorageManipulationOpt.runtimeApply());
         // test Group install
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(),
@@ -330,7 +331,6 @@ public class BanyanDBIT {
         assertEquals(config.getRecordsLog().getTtl(), group.getResourceOpts().getTtl().getNum());
         assertEquals(BanyandbCommon.IntervalRule.Unit.UNIT_DAY, group.getResourceOpts().getTtl().getUnit());
 
-        installer.createTable(model);
         // test Stream install
         BanyandbDatabase.Stream stream = client.client.findStream(groupName, "testStream");
         assertEquals("entity=[service_id] tags=[storage-only/service_id:TAG_TYPE_STRING, storage-only/timestamp:TAG_TYPE_INT,"
@@ -351,7 +351,7 @@ public class BanyanDBIT {
                                         StorageManipulationOpt.runtimeApply()
         );
         BanyanDBIndexInstaller newInstaller = new BanyanDBIndexInstaller(client, moduleManager, config);
-        newInstaller.isExists(updatedModel, StorageManipulationOpt.runtimeApply());
+        newInstaller.whenCreating(updatedModel, StorageManipulationOpt.runtimeApply());
         // test Stream update
         BanyandbDatabase.Stream updatedStream = client.client.findStream(groupName, "testStream");
         assertEquals("entity=[service_id] tags=[storage-only/service_id:TAG_TYPE_STRING, storage-only/timestamp:TAG_TYPE_INT,"
@@ -389,8 +389,7 @@ public class BanyanDBIT {
                                      new Storage("testStream", true, DownSampling.Second),
                                      StorageManipulationOpt.runtimeApply());
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(baseModel, StorageManipulationOpt.runtimeApply());
-        installer.createTable(baseModel);
+        installer.whenCreating(baseModel, StorageManipulationOpt.runtimeApply());
 
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(), BanyanDB.StreamGroup.RECORDS_LOG.getName());
@@ -404,7 +403,7 @@ public class BanyanDBIT {
                                          StorageManipulationOpt.runtimeApply());
 
         StorageManipulationOpt bootOpt = StorageManipulationOpt.bootInstall();
-        new BanyanDBIndexInstaller(client, moduleManager, config).isExists(reshapedModel, bootOpt);
+        new BanyanDBIndexInstaller(client, moduleManager, config).whenCreating(reshapedModel, bootOpt);
 
         BanyandbDatabase.Stream reshaped = client.client.findStream(groupName, "testStream");
         assertEquals("entity=[service_id] tags=[storage-only/service_id:TAG_TYPE_STRING, storage-only/timestamp:TAG_TYPE_INT,"
@@ -438,8 +437,7 @@ public class BanyanDBIT {
                                      new Storage("testStream", true, DownSampling.Second),
                                      StorageManipulationOpt.runtimeApply());
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(baseModel, StorageManipulationOpt.runtimeApply());
-        installer.createTable(baseModel);
+        installer.whenCreating(baseModel, StorageManipulationOpt.runtimeApply());
 
         models.remove(TestStream.class, StorageManipulationOpt.runtimeApply());
         Model reshapedModel = models.add(TestStreamAdditive.class, DefaultScopeDefine.SERVICE,
@@ -447,7 +445,7 @@ public class BanyanDBIT {
                                          StorageManipulationOpt.runtimeApply());
 
         StorageManipulationOpt verifyOpt = StorageManipulationOpt.runtimePeerVerify();
-        new BanyanDBIndexInstaller(client, moduleManager, config).isExists(reshapedModel, verifyOpt);
+        new BanyanDBIndexInstaller(client, moduleManager, config).checkCompatible(reshapedModel, verifyOpt);
 
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(), BanyanDB.StreamGroup.RECORDS_LOG.getName());
@@ -461,6 +459,55 @@ public class BanyanDBIT {
         assertNull(client.client.findIndexRule(groupName, "new_tag"));
         assertEquals("subject=CATALOG_STREAM/testStream rules=[tag]",
             describe(client.client.findIndexRuleBinding(groupName, "testStream")));
+    }
+
+    /**
+     * The check finds the group, the stream, the index rule and the binding missing, and later different, but only the
+     * install writes them.
+     */
+    @Test
+    public void testOnlyTheInstallChangesTheSchema() throws Exception {
+        ModuleManager moduleManager = mock(ModuleManager.class);
+        ModuleProviderHolder moduleProviderHolder = mock(ModuleProviderHolder.class);
+        ModuleServiceHolder moduleServiceHolder = mock(ModuleServiceHolder.class);
+        when(moduleManager.find(CoreModule.NAME)).thenReturn(moduleProviderHolder);
+        when(moduleProviderHolder.provider()).thenReturn(moduleServiceHolder);
+        when(moduleServiceHolder.getService(DownSamplingConfigService.class))
+            .thenReturn(new DownSamplingConfigService(Arrays.asList("minute")));
+        final String groupName = MetadataRegistry.convertGroupName(
+            config.getGlobal().getNamespace(), BanyanDB.StreamGroup.RECORDS_LOG.getName());
+        final StorageManipulationOpt opt = StorageManipulationOpt.runtimeApply();
+        final StorageModels models = new StorageModels();
+
+        final Model model = models.add(TestStream.class, DefaultScopeDefine.SERVICE,
+                                       new Storage("testStream", true, DownSampling.Second), opt);
+        BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
+        ModelInstaller.InstallInfo info = installer.checkCompatible(model, opt);
+        assertFalse(info.isAllExist());
+        assertNull(client.client.findGroup(groupName));
+
+        installer.install(model, info, opt);
+        final int ttl = client.client.findGroup(groupName).getResourceOpts().getTtl().getNum();
+        final String installed = describe(client.client.findStream(groupName, "testStream"));
+        assertTrue(new BanyanDBIndexInstaller(client, moduleManager, config).checkCompatible(model, opt).isAllExist());
+
+        models.remove(TestStream.class, opt);
+        final Model changed = models.add(TestStreamAdditive.class, DefaultScopeDefine.SERVICE,
+                                         new Storage("testStream", true, DownSampling.Second), opt);
+        config.getRecordsLog().setTtl(ttl + 1);
+        installer = new BanyanDBIndexInstaller(client, moduleManager, config);
+        info = installer.checkCompatible(changed, opt);
+        assertFalse(info.isAllExist());
+        assertEquals(ttl, client.client.findGroup(groupName).getResourceOpts().getTtl().getNum());
+        assertEquals(installed, describe(client.client.findStream(groupName, "testStream")));
+        assertNull(client.client.findIndexRule(groupName, "new_tag"));
+        assertEquals("subject=CATALOG_STREAM/testStream rules=[tag]",
+            describe(client.client.findIndexRuleBinding(groupName, "testStream")));
+
+        installer.install(changed, info, opt);
+        assertEquals(ttl + 1, client.client.findGroup(groupName).getResourceOpts().getTtl().getNum());
+        assertNotNull(client.client.findIndexRule(groupName, "new_tag"));
+        assertTrue(new BanyanDBIndexInstaller(client, moduleManager, config).checkCompatible(changed, opt).isAllExist());
     }
 
     /**
@@ -485,8 +532,7 @@ public class BanyanDBIT {
                                      new Storage("testStream", true, DownSampling.Second),
                                      StorageManipulationOpt.runtimeApply());
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(baseModel, StorageManipulationOpt.runtimeApply());
-        installer.createTable(baseModel);
+        installer.whenCreating(baseModel, StorageManipulationOpt.runtimeApply());
 
         models.remove(TestStream.class, StorageManipulationOpt.runtimeApply());
         Model reshapedModel = models.add(TestStreamNonAdditive.class, DefaultScopeDefine.SERVICE,
@@ -494,7 +540,7 @@ public class BanyanDBIT {
                                          StorageManipulationOpt.runtimeApply());
 
         StorageManipulationOpt bootOpt = StorageManipulationOpt.bootInstall();
-        new BanyanDBIndexInstaller(client, moduleManager, config).isExists(reshapedModel, bootOpt);
+        new BanyanDBIndexInstaller(client, moduleManager, config).whenCreating(reshapedModel, bootOpt);
 
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(), BanyanDB.StreamGroup.RECORDS_LOG.getName());
@@ -533,8 +579,7 @@ public class BanyanDBIT {
                                      new Storage("relocStream", true, DownSampling.Second),
                                      StorageManipulationOpt.runtimeApply());
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(baseModel, StorageManipulationOpt.runtimeApply());
-        installer.createTable(baseModel);
+        installer.whenCreating(baseModel, StorageManipulationOpt.runtimeApply());
 
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(), BanyanDB.StreamGroup.RECORDS_LOG.getName());
@@ -550,7 +595,7 @@ public class BanyanDBIT {
                                          StorageManipulationOpt.runtimeApply());
 
         StorageManipulationOpt bootOpt = StorageManipulationOpt.bootInstall();
-        new BanyanDBIndexInstaller(client, moduleManager, config).isExists(reshapedModel, bootOpt);
+        new BanyanDBIndexInstaller(client, moduleManager, config).whenCreating(reshapedModel, bootOpt);
 
         BanyandbDatabase.Stream reshaped = client.client.findStream(groupName, "relocStream");
         // payload is now in searchable family
@@ -597,15 +642,14 @@ public class BanyanDBIT {
                                      new Storage("testMetric", true, DownSampling.Minute),
                                      StorageManipulationOpt.runtimeApply());
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(baseModel, StorageManipulationOpt.runtimeApply());
-        installer.createTable(baseModel);
+        installer.whenCreating(baseModel, StorageManipulationOpt.runtimeApply());
 
         models.remove(TestMetric.class, StorageManipulationOpt.runtimeApply());
         Model reshapedModel = models.add(TestMetricAdditive.class, DefaultScopeDefine.SERVICE,
                                          new Storage("testMetric", true, DownSampling.Minute),
                                          StorageManipulationOpt.runtimeApply());
         StorageManipulationOpt bootOpt = StorageManipulationOpt.bootInstall();
-        new BanyanDBIndexInstaller(client, moduleManager, config).isExists(reshapedModel, bootOpt);
+        new BanyanDBIndexInstaller(client, moduleManager, config).whenCreating(reshapedModel, bootOpt);
 
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(), BanyanDB.MeasureGroup.METRICS_MINUTE.getName());
@@ -640,15 +684,14 @@ public class BanyanDBIT {
                                      new Storage("testMetric", true, DownSampling.Minute),
                                      StorageManipulationOpt.runtimeApply());
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(baseModel, StorageManipulationOpt.runtimeApply());
-        installer.createTable(baseModel);
+        installer.whenCreating(baseModel, StorageManipulationOpt.runtimeApply());
 
         models.remove(TestMetric.class, StorageManipulationOpt.runtimeApply());
         Model reshapedModel = models.add(TestMetricRetyped.class, DefaultScopeDefine.SERVICE,
                                          new Storage("testMetric", true, DownSampling.Minute),
                                          StorageManipulationOpt.runtimeApply());
         StorageManipulationOpt bootOpt = StorageManipulationOpt.bootInstall();
-        new BanyanDBIndexInstaller(client, moduleManager, config).isExists(reshapedModel, bootOpt);
+        new BanyanDBIndexInstaller(client, moduleManager, config).whenCreating(reshapedModel, bootOpt);
 
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(), BanyanDB.MeasureGroup.METRICS_MINUTE.getName());
@@ -691,10 +734,8 @@ public class BanyanDBIT {
                                       new Storage("testMetricShared", true, DownSampling.Minute),
                                       StorageManipulationOpt.runtimeApply());
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(first, StorageManipulationOpt.runtimeApply());
-        installer.createTable(first);
-        installer.isExists(secondBase, StorageManipulationOpt.runtimeApply());
-        installer.createTable(secondBase);
+        installer.whenCreating(first, StorageManipulationOpt.runtimeApply());
+        installer.whenCreating(secondBase, StorageManipulationOpt.runtimeApply());
 
         models.remove(TestMetricShared.class, StorageManipulationOpt.runtimeApply());
         Model secondAdditive = models.add(TestMetricSharedAdditive.class, DefaultScopeDefine.SERVICE,
@@ -702,8 +743,8 @@ public class BanyanDBIT {
                                           StorageManipulationOpt.runtimeApply());
         StorageManipulationOpt bootOpt = StorageManipulationOpt.bootInstall();
         BanyanDBIndexInstaller bootInstaller = new BanyanDBIndexInstaller(client, moduleManager, config);
-        bootInstaller.isExists(first, bootOpt);
-        bootInstaller.isExists(secondAdditive, bootOpt);
+        bootInstaller.whenCreating(first, bootOpt);
+        bootInstaller.whenCreating(secondAdditive, bootOpt);
 
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(), BanyanDB.MeasureGroup.METRICS_MINUTE.getName());
@@ -729,18 +770,16 @@ public class BanyanDBIT {
                                   new Storage("testMetricShared", true, DownSampling.Minute),
                                   StorageManipulationOpt.runtimeApply());
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(first, StorageManipulationOpt.runtimeApply());
-        installer.createTable(first);
-        installer.isExists(second, StorageManipulationOpt.runtimeApply());
-        installer.createTable(second);
+        installer.whenCreating(first, StorageManipulationOpt.runtimeApply());
+        installer.whenCreating(second, StorageManipulationOpt.runtimeApply());
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(), BanyanDB.MeasureGroup.METRICS_MINUTE.getName());
         client.client.deleteIndexRule(groupName, "tag");
 
         StorageManipulationOpt verifyOpt = StorageManipulationOpt.runtimePeerVerify();
         BanyanDBIndexInstaller peerInstaller = new BanyanDBIndexInstaller(client, moduleManager, config);
-        peerInstaller.isExists(first, verifyOpt);
-        peerInstaller.isExists(second, verifyOpt);
+        peerInstaller.checkCompatible(first, verifyOpt);
+        peerInstaller.checkCompatible(second, verifyOpt);
 
         assertEquals(2, verifyOpt.getOutcomes().stream()
                                  .filter(o -> "indexRule".equals(o.getResourceType())
@@ -750,7 +789,7 @@ public class BanyanDBIT {
             "expected the missing rule reported for both measures, got " + verifyOpt.getOutcomes());
 
         // Put the rule back for the other tests of this group.
-        new BanyanDBIndexInstaller(client, moduleManager, config).isExists(first, StorageManipulationOpt.runtimeApply());
+        new BanyanDBIndexInstaller(client, moduleManager, config).whenCreating(first, StorageManipulationOpt.runtimeApply());
         assertEquals("tags=[tag] type=TYPE_INVERTED analyzer=url noSort=true",
             describe(client.client.findIndexRule(groupName, "tag")));
     }
@@ -767,12 +806,11 @@ public class BanyanDBIT {
                                               StorageManipulationOpt.runtimeApply());
         StorageManipulationOpt createOpt = StorageManipulationOpt.runtimeApply();
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(model, createOpt);
-        installer.createTable(model, createOpt);
+        installer.whenCreating(model, createOpt);
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(), BanyanDB.MeasureGroup.METRICS_MINUTE.getName());
         StorageManipulationOpt checkOpt = StorageManipulationOpt.runtimeApply();
-        new BanyanDBIndexInstaller(client, moduleManager, config).isExists(model, checkOpt);
+        new BanyanDBIndexInstaller(client, moduleManager, config).whenCreating(model, checkOpt);
         assertOutcome(checkOpt, "group", groupName, StorageManipulationOpt.Outcome.MATCHED);
 
         StorageManipulationOpt dropOpt = StorageManipulationOpt.runtimeApply();
@@ -805,8 +843,7 @@ public class BanyanDBIT {
                                      new Storage("testTrace", true, DownSampling.Second),
                                      StorageManipulationOpt.runtimeApply());
         BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-        installer.isExists(baseModel, StorageManipulationOpt.runtimeApply());
-        installer.createTable(baseModel);
+        installer.whenCreating(baseModel, StorageManipulationOpt.runtimeApply());
 
         String groupName = MetadataRegistry.convertGroupName(
             config.getGlobal().getNamespace(), BanyanDB.TraceGroup.TRACE.getName());
@@ -820,7 +857,7 @@ public class BanyanDBIT {
                                          new Storage("testTrace", true, DownSampling.Second),
                                          StorageManipulationOpt.runtimeApply());
         StorageManipulationOpt bootOpt = StorageManipulationOpt.bootInstall();
-        new BanyanDBIndexInstaller(client, moduleManager, config).isExists(reshapedModel, bootOpt);
+        new BanyanDBIndexInstaller(client, moduleManager, config).whenCreating(reshapedModel, bootOpt);
 
         assertEquals("traceId=trace_id spanId=span_id timestamp=timestamp"
                 + " tags=[trace_id:TAG_TYPE_STRING, span_id:TAG_TYPE_STRING, service_id:TAG_TYPE_STRING,"

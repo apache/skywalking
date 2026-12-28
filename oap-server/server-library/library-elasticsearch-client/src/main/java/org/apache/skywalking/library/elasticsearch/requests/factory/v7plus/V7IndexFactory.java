@@ -54,6 +54,17 @@ final class V7IndexFactory implements IndexFactory {
                           .build();
     }
 
+    @Override
+    public HttpRequest list(final String pattern) {
+        checkArgument(!Strings.isNullOrEmpty(pattern), "pattern cannot be null or empty");
+
+        return HttpRequest.builder()
+                          .get("/{pattern}/_alias")
+                          .pathParam("pattern", pattern)
+                          .queryParam("expand_wildcards", "open,closed")
+                          .build();
+    }
+
     @SneakyThrows
     @Override
     public HttpRequest create(String index,

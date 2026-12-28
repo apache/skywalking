@@ -72,6 +72,59 @@ public abstract class HttpAlarmCallback implements AlarmCallback {
     }
 
     /**
+     * Parse and validate an alarm webhook URL without including the raw URL in any thrown exception.
+     * {@link URI#create(String)} and {@link HttpRequest.Builder#uri(URI)} embed the full URL in their
+     * exception messages, which would otherwise leak credentials when the exception is logged.
+     */
+    protected static URI parseUri(final String url) {
+        if (url == null || url.isEmpty()) {
+            throw new IllegalArgumentException("Alarm webhook URL is empty");
+        }
+        final URI uri;
+        try {
+            uri = URI.create(url);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid alarm webhook URL syntax");
+        }
+        return validateUri(uri);
+    }
+
+    private static URI validateUri(final URI uri) {
+        if (uri == null) {
+            throw new IllegalArgumentException("Alarm webhook URL is null");
+        }
+        final String scheme = uri.getScheme();
+        if (scheme == null
+            || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
+            throw new IllegalArgumentException("Unsupported alarm webhook URL scheme");
+        }
+        final String host = uri.getHost();
+        if (host == null || host.isEmpty()) {
+            throw new IllegalArgumentException("Invalid alarm webhook URL host");
+        }
+        try {
+            HttpRequest.newBuilder().uri(uri);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid alarm webhook URL");
+        }
+        return uri;
+    }
+
+    /**
+     * Post {@code body} as one delivery of {@code hookName} and record its outcome. The URL is parsed and validated
+     * without embedding it in thrown exceptions, and a non-success response logs only the hook name and
+     * {@code scheme://host[:port]}.
+     */
+    protected String post(
+            final String hookName,
+            final String url,
+            final String body,
+            final Map<String, String> headers)
+            throws IOException, InterruptedException {
+        return post(hookName, parseUri(url), body, headers);
+    }
+
+    /**
      * Post {@code body} as one delivery of this hook and record its outcome. A response that is not a success is
      * logged as a failure.
      */
@@ -80,10 +133,20 @@ public abstract class HttpAlarmCallback implements AlarmCallback {
             final String body,
             final Map<String, String> headers)
             throws IOException, InterruptedException {
+        return post(null, uri, body, headers);
+    }
+
+    private String post(
+            final String hookName,
+            final URI uri,
+            final String body,
+            final Map<String, String> headers)
+            throws IOException, InterruptedException {
+        final URI validatedUri = validateUri(uri);
         final long started = System.nanoTime();
         final HttpResponse<String> response;
         try {
-            response = send(uri, body, headers);
+            response = send(validatedUri, body, headers);
         } catch (HttpTimeoutException e) {
             // Must precede IOException: HttpTimeoutException extends IOException.
             record(AlarmHttpDeliveryMetrics.RESULT_TIMEOUT, null, started);
@@ -102,13 +165,33 @@ public abstract class HttpAlarmCallback implements AlarmCallback {
             ? classifyAcceptedBody(response.body())
             : AlarmHttpDeliveryMetrics.resultOfStatus(status);
         if (!AlarmHttpDeliveryMetrics.RESULT_SUCCESS.equals(result)) {
-            LoggerFactory.getLogger(getClass()).error(
-                    "send to {} failure. Response code: {}, Response content: {}",
-                    uri, status, response.body()
-            );
+            if (hookName != null) {
+                LoggerFactory.getLogger(getClass()).error(
+                        "send to hook {} ({}) failure. Response code: {}, Response content: {}",
+                        hookName, AlarmLogRedactor.redactUrl(validatedUri), status,
+                        AlarmLogRedactor.truncateBody(response.body())
+                );
+            } else {
+                LoggerFactory.getLogger(getClass()).error(
+                        "send to {} failure. Response code: {}, Response content: {}",
+                        AlarmLogRedactor.redactUrl(validatedUri), status,
+                        AlarmLogRedactor.truncateBody(response.body())
+                );
+            }
         }
         record(result, AlarmHttpDeliveryMetrics.statusClassOf(status), started);
         return response.body();
+    }
+
+    /**
+     * Send without recording a delivery, parsing and validating {@code url} without embedding it in thrown exceptions.
+     */
+    protected HttpResponse<String> send(
+            final String url,
+            final String body,
+            final Map<String, String> headers)
+            throws IOException, InterruptedException {
+        return send(parseUri(url), body, headers);
     }
 
     /**
@@ -120,15 +203,25 @@ public abstract class HttpAlarmCallback implements AlarmCallback {
             final String body,
             final Map<String, String> headers)
             throws IOException, InterruptedException {
+        final URI validatedUri = validateUri(uri);
         final var request = HttpRequest
                 .newBuilder()
-                .uri(uri)
+                .uri(validatedUri)
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .header("Content-Type", "application/json")
                 // JdkHttpClientUtils requires it: only the request's own timeout aborts an exchange still waiting
                 // for the response headers.
                 .timeout(timeout);
-        headers.forEach(request::header);
+        if (headers != null) {
+            for (final Map.Entry<String, String> entry : headers.entrySet()) {
+                final String name = entry.getKey();
+                try {
+                    request.header(name, entry.getValue());
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException("Invalid alarm webhook header: " + name);
+                }
+            }
+        }
         return JdkHttpClientUtils.sendStringWithTimeout(httpClient, request.build(), timeout);
     }
 
