@@ -14,7 +14,7 @@ Kafka entity as a `Service` in OAP and on the `Layer: PULSAR.
 ## Setup
 
 1. Set up [Pulsar Cluster](https://pulsar.apache.org/docs/3.1.x/getting-started-docker-compose/). (Pulsar cluster includes pulsar broker cluster and Bookkeeper bookie cluster.)
-2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/getting-started/#kubernetes). The example
+2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/install/kubernetes/). The example
    for OpenTelemetry Collector configuration, refer
    to [here](../../../../test/e2e-v2/cases/pulsar/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).

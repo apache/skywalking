@@ -26,7 +26,7 @@ and into the [Meter System](./../../concepts-and-designs/mal.md).
     --data config.bandwidth_metrics=true \
     --data config.upstream_health_metrics=true
    ~~~
-2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/getting-started/#docker). 
+2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/install/docker/).
    For details on Prometheus Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/kong/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 
