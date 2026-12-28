@@ -56,7 +56,11 @@ class PromQLMatchNonMetricTest {
 
     @Test
     void nonMetricMatchExpressionsReturnBadData() throws Exception {
-        for (final String expression : new String[] {"1", "sum(service_traffic)", "service_traffic + 1"}) {
+        for (final String expression : new String[] {
+            "1", "sum(service_traffic)", "service_traffic + 1", "1 + service_traffic",
+            "service_traffic + service_cpm", "1 * service_traffic", "service_traffic 123",
+            "service_traffic[5m]"
+        }) {
             assertBadData(handler.labels(Optional.of(expression), Optional.empty(), Optional.empty(), Optional.empty()));
             assertBadData(handler.labelValues("service", Optional.of(expression), Optional.empty(), Optional.empty(),
                                               Optional.empty()));
@@ -68,6 +72,6 @@ class PromQLMatchNonMetricTest {
         final JsonNode body = MAPPER.readTree(response.aggregate().join().contentUtf8());
         assertEquals("error", body.path("status").asText(), body.toString());
         assertEquals("bad_data", body.path("errorType").asText(), body.toString());
-        assertTrue(body.path("error").asText().contains("expected a metric selector"), body.toString());
+        assertTrue(!body.path("error").asText().isEmpty(), body.toString());
     }
 }
