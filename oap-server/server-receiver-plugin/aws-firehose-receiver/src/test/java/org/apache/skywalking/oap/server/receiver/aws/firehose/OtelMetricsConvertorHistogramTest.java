@@ -19,11 +19,19 @@
 package org.apache.skywalking.oap.server.receiver.aws.firehose;
 
 import io.opentelemetry.proto.collector.metrics.firehose.v0_7.ExportMetricsServiceRequest;
+import io.opentelemetry.proto.metrics.firehose.v0_7.DoubleDataPoint;
+import io.opentelemetry.proto.metrics.firehose.v0_7.DoubleGauge;
 import io.opentelemetry.proto.metrics.firehose.v0_7.DoubleHistogram;
 import io.opentelemetry.proto.metrics.firehose.v0_7.DoubleHistogramDataPoint;
+import io.opentelemetry.proto.metrics.firehose.v0_7.DoubleSum;
+import io.opentelemetry.proto.metrics.firehose.v0_7.DoubleSummary;
+import io.opentelemetry.proto.metrics.firehose.v0_7.DoubleSummaryDataPoint;
 import io.opentelemetry.proto.metrics.firehose.v0_7.InstrumentationLibraryMetrics;
+import io.opentelemetry.proto.metrics.firehose.v0_7.IntDataPoint;
+import io.opentelemetry.proto.metrics.firehose.v0_7.IntGauge;
 import io.opentelemetry.proto.metrics.firehose.v0_7.IntHistogram;
 import io.opentelemetry.proto.metrics.firehose.v0_7.IntHistogramDataPoint;
+import io.opentelemetry.proto.metrics.firehose.v0_7.IntSum;
 import io.opentelemetry.proto.metrics.firehose.v0_7.Metric;
 import io.opentelemetry.proto.metrics.firehose.v0_7.ResourceMetrics;
 import java.util.ArrayList;
@@ -31,6 +39,7 @@ import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OtelMetricsConvertorHistogramTest {
     @Test
@@ -51,12 +60,8 @@ class OtelMetricsConvertorHistogramTest {
             .addMetrics(Metric.newBuilder().setName("double_hist")
                              .setDoubleHistogram(DoubleHistogram.newBuilder().addDataPoints(doublePoint).build()).build())
             .build();
-        final ExportMetricsServiceRequest source = ExportMetricsServiceRequest.newBuilder()
-            .addResourceMetrics(ResourceMetrics.newBuilder().addInstrumentationLibraryMetrics(ilm).build())
-            .build();
-
         final io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest converted =
-            OtelMetricsConvertor.convertExportMetricsRequest(source);
+            convert(ilm);
         final io.opentelemetry.proto.metrics.v1.ScopeMetrics scope =
             converted.getResourceMetrics(0).getScopeMetrics(0);
         assertEquals(2, scope.getMetricsCount());
@@ -65,5 +70,69 @@ class OtelMetricsConvertorHistogramTest {
             assertEquals(Arrays.asList(2L, 3L, 1L), new ArrayList<>(point.getBucketCountsList()), metric.getName());
             assertEquals(Arrays.asList(1.0, 2.0), new ArrayList<>(point.getExplicitBoundsList()), metric.getName());
         }
+    }
+
+    @Test
+    void intAndDoubleGaugesArePreserved() {
+        final InstrumentationLibraryMetrics ilm = InstrumentationLibraryMetrics.newBuilder()
+            .addMetrics(Metric.newBuilder().setName("int_gauge")
+                             .setIntGauge(IntGauge.newBuilder().addDataPoints(
+                                 IntDataPoint.newBuilder().setValue(42).setTimeUnixNano(1000000).build()).build()).build())
+            .addMetrics(Metric.newBuilder().setName("double_gauge")
+                             .setDoubleGauge(DoubleGauge.newBuilder().addDataPoints(
+                                 DoubleDataPoint.newBuilder().setValue(3.5).setTimeUnixNano(1000000).build()).build()).build())
+            .build();
+        final io.opentelemetry.proto.metrics.v1.ScopeMetrics scope =
+            convert(ilm).getResourceMetrics(0).getScopeMetrics(0);
+        assertEquals(2, scope.getMetricsCount());
+        assertEquals(42L, scope.getMetrics(0).getGauge().getDataPoints(0).getAsInt());
+        assertEquals(3.5, scope.getMetrics(1).getGauge().getDataPoints(0).getAsDouble());
+    }
+
+    @Test
+    void intAndDoubleSumsArePreserved() {
+        final InstrumentationLibraryMetrics ilm = InstrumentationLibraryMetrics.newBuilder()
+            .addMetrics(Metric.newBuilder().setName("int_sum")
+                             .setIntSum(IntSum.newBuilder().addDataPoints(
+                                 IntDataPoint.newBuilder().setValue(7).setTimeUnixNano(1000000).build()).build()).build())
+            .addMetrics(Metric.newBuilder().setName("double_sum")
+                             .setDoubleSum(DoubleSum.newBuilder().addDataPoints(
+                                 DoubleDataPoint.newBuilder().setValue(8.5).setTimeUnixNano(1000000).build()).build()).build())
+            .build();
+        final io.opentelemetry.proto.metrics.v1.ScopeMetrics scope =
+            convert(ilm).getResourceMetrics(0).getScopeMetrics(0);
+        assertEquals(2, scope.getMetricsCount());
+        assertEquals(7L, scope.getMetrics(0).getSum().getDataPoints(0).getAsInt());
+        assertEquals(8.5, scope.getMetrics(1).getSum().getDataPoints(0).getAsDouble());
+    }
+
+    @Test
+    void summaryIsPreserved() {
+        final DoubleSummaryDataPoint point = DoubleSummaryDataPoint.newBuilder()
+            .setCount(4).setSum(9.0).setTimeUnixNano(1000000)
+            .addQuantileValues(DoubleSummaryDataPoint.ValueAtQuantile.newBuilder()
+                                   .setQuantile(0.5).setValue(2.5).build())
+            .build();
+        final InstrumentationLibraryMetrics ilm = InstrumentationLibraryMetrics.newBuilder()
+            .addMetrics(Metric.newBuilder().setName("summary")
+                             .setDoubleSummary(DoubleSummary.newBuilder().addDataPoints(point).build()).build())
+            .build();
+        final io.opentelemetry.proto.metrics.v1.Metric metric =
+            convert(ilm).getResourceMetrics(0).getScopeMetrics(0).getMetrics(0);
+        assertTrue(metric.hasSummary());
+        final io.opentelemetry.proto.metrics.v1.SummaryDataPoint converted =
+            metric.getSummary().getDataPoints(0);
+        assertEquals(4L, converted.getCount());
+        assertEquals(9.0, converted.getSum());
+        assertEquals(0.5, converted.getQuantileValues(0).getQuantile());
+        assertEquals(2.5, converted.getQuantileValues(0).getValue());
+    }
+
+    private static io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest convert(
+        final InstrumentationLibraryMetrics ilm) {
+        final ExportMetricsServiceRequest source = ExportMetricsServiceRequest.newBuilder()
+            .addResourceMetrics(ResourceMetrics.newBuilder().addInstrumentationLibraryMetrics(ilm).build())
+            .build();
+        return OtelMetricsConvertor.convertExportMetricsRequest(source);
     }
 }
