@@ -798,7 +798,10 @@ public class PromQLApiHandler {
         metricsValues.forEach(metricsValue -> {
             DataLabel dataLabel = new DataLabel();
             dataLabel.put(metricsValue.getLabel());
-            labelValues.add(dataLabel.get(labelName));
+            String labelValue = dataLabel.get(labelName);
+            if (labelValue != null) {
+                labelValues.add(labelValue);
+            }
         });
         return Arrays.asList(labelValues.toArray(new String[0]));
     }
