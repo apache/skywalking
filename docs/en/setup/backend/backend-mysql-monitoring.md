@@ -10,7 +10,7 @@ SkyWalking leverages prometheus/mysqld_exporter for collecting metrics data. It 
 
 ### Set up
 1. Set up [mysqld_exporter](https://github.com/prometheus/mysqld_exporter#using-docker).
-2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/getting-started/#docker). For details on Prometheus Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/mysql/prometheus-mysql-exporter/otel-collector-config.yaml).
+2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/install/docker/). For details on Prometheus Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/mysql/prometheus-mysql-exporter/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 
 ### MySQL/MariaDB Monitoring
