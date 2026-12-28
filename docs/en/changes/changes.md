@@ -223,6 +223,7 @@
 * Fix premature alarm recovery when the alarm condition becomes true again during the silence period. The recovery observation period now starts over.
 * Stop logging alarm webhook paths, queries, credentials, and PagerDuty integration keys on delivery failures: parse and validate webhook URLs in `HttpAlarmCallback` without embedding the URL in thrown exceptions, reject invalid webhook headers without leaking their values, log only the hook name and `scheme://host[:port]`, and truncate logged response bodies across `HttpAlarmCallback` and the HTTP alarm callbacks.
 * Fix the rules of `endpoint-name-grouping.yml` being dropped at the first sync with a dynamic configuration center that has no `core.default.endpoint-name-grouping`. ZooKeeper, etcd, Consul, Nacos and the Kubernetes ConfigMap report a missing key as having no value, which was taken as the rules being deleted, so the endpoint names were no longer grouped.
+* Fix the NGINX 4xx and 5xx metrics leaving out many statuses: `meter_nginx_service_http_4xx_requests_increment`, `meter_nginx_instance_http_4xx_requests_increment`, `meter_nginx_endpoint_http_4xx_requests_increment_by_instance` and the same three for 5xx. The rules counted only 400, 401, 403, 404 and 405, and 500, 502, 503 and 504, so requests answered with 413 or 429, or closed by the client (499), were missing from the 4xx percentage. Now every 4xx and 5xx status counts, so the percentages, and alarms on them, can be higher than before.
 
 #### UI
 
