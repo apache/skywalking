@@ -258,6 +258,13 @@ public class ElasticSearchClient implements Client, HealthCheckable {
         return es.get().index().delete(indexName);
     }
 
+    /**
+     * @return the version of the connected cluster, waiting for the connection when it is not known yet
+     */
+    public ElasticSearchVersion version() {
+        return es.get().version().join();
+    }
+
     public boolean isExistsIndex(String indexName) {
         indexName = indexNameConverter.apply(indexName);
 

@@ -33,6 +33,9 @@ By default, SkyWalking uses following indices for various telemetry data.
 * sw_zipkin_span-`${day-format}` (Zipkin trace spans)
 * sw_records-all-`${day-format}` (All sampled records, e.g. slow SQLs, agent profiling, and ebpf profiling)
 
+With [metrics in time series indices](#metrics-in-time-series-indices) on and `logicSharding` off, the metadata of service/instance/endpoint
+and the other metrics whose model is not marked `timeRelativeID` are kept in sw_metrics-meta-`${day-format}` instead of sw_metrics-all-`${day-format}`.
+
 SkyWalking rebuilds the ElasticSearch client on top of ElasticSearch REST API and automatically picks up
 correct request formats according to the server-side version, hence you don't need to download different binaries
 and don't need to configure different storage selectors for different ElasticSearch server-side versions anymore.
@@ -81,6 +84,10 @@ storage:
     # Set it to `true` could shard metrics indices into multi-physical indices
     # as same as the versions(one index template per metric/meter aggregation function) before 9.2.0.
     logicSharding: ${SW_STORAGE_ES_LOGIC_SHARDING:false}
+    # Store the metrics whose model is marked timeRelativeID in time series (index.mode: time_series) indices. Requires Elasticsearch 8.5+, not supported on OpenSearch.
+    enableMetricsTimeSeries: ${SW_STORAGE_ES_ENABLE_METRICS_TIME_SERIES:false}
+    # Takes effect only when enableMetricsTimeSeries is on and Elasticsearch is 9.4+. false: OAP sets index.mapping.synthetic_id to false in the time series index templates. true: OAP doesn't set it, so a configured value or the Elasticsearch default applies.
+    enableTimeSeriesSyntheticId: ${SW_STORAGE_ES_ENABLE_TIME_SERIES_SYNTHETIC_ID:false}
     # Custom routing can reduce the impact of searches. Instead of having to fan out a search request to all the shards in an index, the request can be sent to just the shard that matches the specific routing value (or values).
     enableCustomRouting: ${SW_STORAGE_ES_ENABLE_CUSTOM_ROUTING:false}
 ```
@@ -184,6 +191,7 @@ And also you can [specify the settings for each index individually.](#specify-se
 |--------------------------------------|------------------|----------------------|
 | sw_ui_template                       | indexShardsNumber | indexReplicasNumber  |
 | sw_metrics-all-`${day-format}`       | indexShardsNumber | indexReplicasNumber  |
+| sw_metrics-meta-`${day-format}` (only with `enableMetricsTimeSeries` on and `logicSharding` off) | indexShardsNumber | indexReplicasNumber  |
 | sw_log-`${day-format}`               | indexShardsNumber * superDatasetIndexShardsFactor | superDatasetIndexReplicasNumber  |
 | sw_segment-`${day-format}`           | indexShardsNumber * superDatasetIndexShardsFactor | superDatasetIndexReplicasNumber  |
 | sw_browser_error_log-`${day-format}` | indexShardsNumber * superDatasetIndexShardsFactor | superDatasetIndexReplicasNumber  |
@@ -250,6 +258,54 @@ index.max_result_window: 1000000
 ```
 
 We strongly recommend that you read more about these configurations from ElasticSearch's official documentation since they directly impact the performance of ElasticSearch.
+
+### Metrics In Time Series Indices
+OAP can store metrics in Elasticsearch [time series indices](https://www.elastic.co/guide/en/elasticsearch/reference/current/tsds.html)
+(`index.mode: time_series`) to save storage. It is off by default, and nothing changes while it is off.
+```yaml
+storage:
+  elasticsearch:
+    # ......
+    enableMetricsTimeSeries: ${SW_STORAGE_ES_ENABLE_METRICS_TIME_SERIES:false}
+    enableTimeSeriesSyntheticId: ${SW_STORAGE_ES_ENABLE_TIME_SERIES_SYNTHETIC_ID:false}
+```
+
+When it is on, the minute, hour and day points of the metrics whose model is marked `timeRelativeID` (the OAL, MAL and
+meter metrics, and the built-in relation metrics) are stored in time series indices. Records, traces, logs, management
+data and the other metrics, such as the service/instance/endpoint traffic, stay in plain indices. With
+`logicSharding: false` these other metrics move from `metrics-all` to a new plain table `metrics-meta`
+(sw_metrics-meta-`${day-format}`); give their `specificIndexSettings` under the `metrics-meta` key. Writing a point
+again overwrites it, and TTL deletes whole daily indices as before.
+
+Elasticsearch accepts time series indices from 8.5 on: OAP fails to boot on an earlier version. OAP is tested on 8.5.0, 8.6.2, 8.7.1, 8.8.2, 8.9.2, 8.12.2, 8.13.4, 8.18.8 and 9.6.0.
+OpenSearch has no time series index mode: OAP fails to boot when `enableMetricsTimeSeries` is on with OpenSearch.
+
+The saving depends on the license. From Elasticsearch 8.17 on, the synthetic `_source` needs an Enterprise subscription;
+without it the `_source` is stored in full, and a time series index is still smaller through a smaller `_id` and the
+documents sorted by series. With the default metrics of OAP at 1000 services over 120 minutes, a time series index took
+61% of the storage of a plain index with a basic license and 26% with a trial license on Elasticsearch 9.6.0, and 65%
+and 33% on 8.18.8. Data with only a few metric tables may take more storage than in a plain index.
+
+`enableTimeSeriesSyntheticId` applies to Elasticsearch 9.4+. Off by default, OAP sets `index.mapping.synthetic_id: false`
+in the templates, so Elasticsearch stores the `_id`. On, OAP doesn't set it, and a configured value or the Elasticsearch
+default applies: on 9.6.0 the index above took 47% and 20% instead of 61% and 26%, at the cost of more than twice the
+Elasticsearch CPU to write and slower reads of points.
+
+OAP sets `index.mode` and `index.routing_path` in the templates of these tables, and `index.mapping.synthetic_id` on 9.4+ while
+`enableTimeSeriesSyntheticId` is off. Don't set them in `advanced` or `specificIndexSettings`: OAP fails to boot when they are set.
+
+Don't switch it on or off in a namespace that already stores metrics. Until the current daily index rolls over by
+[`dayStep`](#daily-index-step), every persistence of a point adds another document to the plain index after switching on,
+whose random `_id`s also make OAP log `OAP can't compute the _id Elasticsearch generates in index ...` and read it by search,
+and Elasticsearch rejects the writes to the time series index after switching off; with `logicSharding: false` the
+metadata stored before is no longer read either. Use a new [namespace](#about-namespace), or delete the metrics indices
+(including `metrics-meta`) before switching.
+
+OAP reads points by `_mget` with the `_id` it computes the way Elasticsearch generates it, in the layout it learns for
+each index from the `_id`s Elasticsearch answers with; until then it looks up all three layouts, those of the indices
+created by Elasticsearch 8.5 to 8.12, by 8.13 and later, and with the synthetic `_id` of 9.4 and later. An index whose
+`_id` matches none is read by search instead (each OAP node writing to the index logs an ERROR once for it), which
+is slower and doesn't see the points written since the last refresh.
 
 ### About Namespace
 When a namespace is set, all index names in ElasticSearch will use it as the prefix.

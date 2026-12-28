@@ -213,6 +213,10 @@ storage:
     advanced: ${SW_STORAGE_ES_ADVANCED:""}
     # Enable shard metrics and records indices into multi-physical indices, one index template per metric/meter aggregation function or record.
     logicSharding: ${SW_STORAGE_ES_LOGIC_SHARDING:false}
+    # Store the metrics whose model is marked timeRelativeID in Elasticsearch time series indices. Requires Elasticsearch 8.5+, not supported on OpenSearch.
+    enableMetricsTimeSeries: ${SW_STORAGE_ES_ENABLE_METRICS_TIME_SERIES:false}
+    # Off: OAP sets index.mapping.synthetic_id to false in the time series index templates on Elasticsearch 9.4+. On: OAP doesn't set it, so a configured value or the Elasticsearch default applies.
+    enableTimeSeriesSyntheticId: ${SW_STORAGE_ES_ENABLE_TIME_SERIES_SYNTHETIC_ID:false}
     # Custom routing can reduce the impact of searches. Instead of having to fan out a search request to all the shards in an index, the request can be sent to just the shard that matches the specific routing value (or values).
     enableCustomRouting: ${SW_STORAGE_ES_ENABLE_CUSTOM_ROUTING:false}
   mysql:

@@ -35,7 +35,9 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import lombok.AllArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
@@ -104,18 +106,25 @@ public final class BulkProcessor {
     }
 
     public CompletableFuture<Void> add(IndexRequest request) {
-        return internalAdd(request);
+        return internalAdd(request, null);
+    }
+
+    /**
+     * @param itemListener receives the response item of the request right after its future completes successfully
+     */
+    public CompletableFuture<Void> add(IndexRequest request, Consumer<BulkItemResult> itemListener) {
+        return internalAdd(request, itemListener);
     }
 
     public CompletableFuture<Void> add(UpdateRequest request) {
-        return internalAdd(request);
+        return internalAdd(request, null);
     }
 
     @SneakyThrows
-    private CompletableFuture<Void> internalAdd(Object request) {
+    private CompletableFuture<Void> internalAdd(Object request, Consumer<BulkItemResult> itemListener) {
         requireNonNull(request, "request");
         final CompletableFuture<Void> f = new CompletableFuture<>();
-        requests.put(new Holder(f, request));
+        requests.put(new Holder(f, request, itemListener));
         flushIfNeeded();
         return f;
     }
@@ -235,18 +244,20 @@ public final class BulkProcessor {
     }
 
     static void completeHolders(final List<Holder> holders, final BulkResponse bulkResponse) {
+        final List<Map<String, BulkItemResult>> items = bulkResponse.getItems();
         if (!bulkResponse.isErrors()) {
-            holders.forEach(it -> it.future.complete(null));
+            for (int i = 0; i < holders.size(); i++) {
+                holders.get(i).complete(items, i);
+            }
             return;
         }
 
         final Map<String, Integer> rejections = new LinkedHashMap<>();
         final List<Holder> rejected = new ArrayList<>();
-        final List<Map<String, BulkItemResult>> items = bulkResponse.getItems();
         for (int i = 0; i < holders.size(); i++) {
             final BulkItemResult result = itemResultOf(items, i);
             if (result != null && result.getError() == null) {
-                holders.get(i).future.complete(null);
+                holders.get(i).complete(items, i);
                 continue;
             }
             final String group = result == null
@@ -280,9 +291,28 @@ public final class BulkProcessor {
     }
 
     @RequiredArgsConstructor
+    @AllArgsConstructor
     static class Holder {
         private final CompletableFuture<Void> future;
         private final Object request;
+        private Consumer<BulkItemResult> itemListener;
+
+        private void complete(final List<Map<String, BulkItemResult>> items, final int index) {
+            future.complete(null);
+            if (itemListener == null) {
+                return;
+            }
+            final BulkItemResult result = itemResultOf(items, index);
+            if (result == null) {
+                return;
+            }
+            // Any throwable escaping here would leave the futures of the rest of the batch incomplete.
+            try {
+                itemListener.accept(result);
+            } catch (Throwable t) {
+                log.error("Bulk item listener failed", t);
+            }
+        }
     }
 
 }

@@ -36,7 +36,9 @@ final class V7IndexRequestSerializer extends JsonSerializer<IndexRequest> {
             gen.writeStartObject();
             {
                 gen.writeStringField("_index", value.getIndex());
-                gen.writeStringField("_id", value.getId());
+                if (value.getId() != null) {
+                    gen.writeStringField("_id", value.getId());
+                }
                 if (value.getRouting().isPresent()) {
                     gen.writeStringField("routing", value.getRouting().get());
                 }

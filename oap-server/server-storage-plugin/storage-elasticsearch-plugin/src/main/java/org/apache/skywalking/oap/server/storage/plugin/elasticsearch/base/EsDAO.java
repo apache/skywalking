@@ -19,15 +19,18 @@
 package org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base;
 
 import com.google.gson.Gson;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.apache.skywalking.library.elasticsearch.requests.search.Search;
 import org.apache.skywalking.library.elasticsearch.requests.search.SearchParams;
 import org.apache.skywalking.library.elasticsearch.response.Documents;
 import org.apache.skywalking.library.elasticsearch.response.search.SearchResponse;
+import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingSpan;
 import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingTraceContext;
 import org.apache.skywalking.oap.server.core.storage.AbstractDAO;
@@ -106,6 +109,39 @@ public abstract class EsDAO extends AbstractDAO<ElasticSearchClient> {
             Optional<Documents> response = getClient().ids(indexIdsGroup);
             if (traceContext != null && traceContext.isDumpStorageRsp()) {
                 builder.append("\n").append(" Response: ").append(response.isPresent() ? new Gson().toJson(response.get()) : "null");
+                span.setMsg(builder.toString());
+            }
+            return response;
+        } finally {
+            if (traceContext != null && span != null) {
+                traceContext.stopSpan(span);
+            }
+        }
+    }
+
+    /**
+     * @return the {@code _source} of every point found, by its OAP document ID
+     * @throws IOException when a request fails, or a response is partial
+     */
+    protected Map<String, Map<String, Object>> readTimeSeriesDebuggable(String metricName, DownSampling downSampling,
+                                                                         List<TimeSeriesReader.Point> points)
+        throws IOException {
+        DebuggingTraceContext traceContext = DebuggingTraceContext.TRACE_CONTEXT.get();
+        DebuggingSpan span = null;
+        try {
+            StringBuilder builder = new StringBuilder();
+            if (traceContext != null) {
+                span = traceContext.createSpan("Query Elasticsearch: time series");
+                List<String> indices = points.stream().map(TimeSeriesReader.Point::getIndex).distinct()
+                                             .collect(Collectors.toList());
+                builder.append("Condition: ").append("indices: ").append(indices)
+                       .append(", points: ").append(points.size());
+                span.setMsg(builder.toString());
+            }
+            Map<String, Map<String, Object>> response = TimeSeriesReader.read(
+                getClient(), metricName, downSampling, points, IndexController.INSTANCE.getResultWindowMaxSize());
+            if (traceContext != null && traceContext.isDumpStorageRsp()) {
+                builder.append("\n").append(" Response: ").append(new Gson().toJson(response));
                 span.setMsg(builder.toString());
             }
             return response;

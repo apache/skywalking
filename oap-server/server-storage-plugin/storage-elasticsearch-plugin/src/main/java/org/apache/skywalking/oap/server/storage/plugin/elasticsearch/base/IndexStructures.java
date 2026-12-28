@@ -138,6 +138,17 @@ public class IndexStructures {
     }
 
     /**
+     * Replaces the cached index settings of the table with the given settings, which the next model of the same table
+     * is compared with.
+     */
+    public void replaceIndexSetting(String tableName, Map<String, Object> settings) {
+        if (CollectionUtils.isNotEmpty(settings) && Objects.nonNull(settings.get("index"))) {
+            this.indexSettingStructures.put(tableName, new UpdatableIndexSettings(
+                (Map<String, Object>) settings.get("index")));
+        }
+    }
+
+    /**
      * The mapping properties of the template or index.
      */
     public static class Fields {
@@ -220,10 +231,26 @@ public class IndexStructures {
     public static class UpdatableIndexSettings {
         private final String replicas;
         private final String shards;
+        private final String mode;
+        private final String routingPath;
+        private final String syntheticId;
 
         public UpdatableIndexSettings(Map<String, Object> indexSettings) {
             this.replicas = String.valueOf(indexSettings.getOrDefault("number_of_replicas", Const.EMPTY_STRING));
             this.shards = String.valueOf(indexSettings.getOrDefault("number_of_shards", Const.EMPTY_STRING));
+            // With the switch off, the templates compare as they do without the time series indices.
+            if (IndexController.INSTANCE.isEnableMetricsTimeSeries()) {
+                this.mode = String.valueOf(indexSettings.getOrDefault("mode", Const.EMPTY_STRING));
+                this.routingPath = String.valueOf(indexSettings.getOrDefault("routing_path", Const.EMPTY_STRING));
+                final Object mapping = indexSettings.get("mapping");
+                this.syntheticId = mapping instanceof Map
+                    ? String.valueOf(((Map<String, Object>) mapping).getOrDefault("synthetic_id", Const.EMPTY_STRING))
+                    : Const.EMPTY_STRING;
+            } else {
+                this.mode = Const.EMPTY_STRING;
+                this.routingPath = Const.EMPTY_STRING;
+                this.syntheticId = Const.EMPTY_STRING;
+            }
         }
     }
 }

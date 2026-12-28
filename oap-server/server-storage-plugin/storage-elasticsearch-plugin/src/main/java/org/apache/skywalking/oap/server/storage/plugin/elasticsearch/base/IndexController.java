@@ -26,6 +26,9 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.Const;
 import org.apache.skywalking.oap.server.core.analysis.FunctionCategory;
+import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
+import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
+import org.apache.skywalking.oap.server.core.storage.StorageID;
 import org.apache.skywalking.oap.server.core.storage.annotation.ForeignMetricMeta;
 import org.apache.skywalking.oap.server.core.storage.annotation.InspectQueryContext;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
@@ -58,6 +61,40 @@ public enum IndexController {
     private boolean enableCustomRouting = false;
 
     /**
+     * Whether the metrics whose ID carries a time bucket are stored in {@code index.mode: time_series} indices.
+     */
+    @Setter
+    @Getter
+    private boolean enableMetricsTimeSeries = false;
+
+    /**
+     * The points a search over the time series indices asks for at most, set from the {@code resultWindowMaxSize}
+     * of the storage config. A search asks for 10000 at most, the default {@code index.max_result_window} of
+     * Elasticsearch.
+     */
+    @Setter
+    @Getter
+    private int resultWindowMaxSize = 10000;
+
+    /**
+     * The plain index of the metrics whose ID has no time bucket when {@link #enableMetricsTimeSeries} is on and
+     * {@link #logicSharding} is off.
+     */
+    public static final String METRICS_META_TABLE_NAME = "metrics-meta";
+
+    public static final String TS_TIMESTAMP = "@timestamp";
+    public static final String TS_GRANULARITY = "granularity";
+    public static final String TS_SERIES_ID = "series_id";
+    /**
+     * The dimensions of a time series index, all of them in its routing path but {@code metric_table} when the index
+     * is of one metric. Their order here has no effect: Elasticsearch builds {@code _tsid}, which the {@code _id}
+     * comes from, from them sorted by name (see its {@code RoutingPathFields}), and sorts the index by {@code _tsid}
+     * then {@code @timestamp}, so the points of a series are stored one after another.
+     */
+    public static final List<String> TS_DIMENSIONS =
+        List.of(TS_SERIES_ID, TS_GRANULARITY, LogicIndicesRegister.METRIC_TABLE_NAME);
+
+    /**
      * The single physical index every metric model merges into when {@link #logicSharding} is off
      * (the default for years). Used at install/write time and by the inspect read path for a
      * foreign metric, whose physical index cannot be resolved through the (absent) local model.
@@ -80,6 +117,9 @@ public enum IndexController {
             return "management";
         }
         if (!logicSharding) {
+            if (enableMetricsTimeSeries && model.isMetric() && !model.isTimeRelativeID()) {
+                return METRICS_META_TABLE_NAME;
+            }
             return model.isMetric() ? METRICS_LOGIC_TABLE_NAME :
                 (model.isRecord() && !model.isSuperDataset() ? "records-all" : model.getName());
         }
@@ -133,6 +173,54 @@ public enum IndexController {
             + Hashing.sha256().hashString(docId, StandardCharsets.UTF_8);
     }
 
+    /**
+     * @return true when the model's documents are written to a time series index
+     */
+    public boolean isTimeSeriesIndexModel(Model model) {
+        return enableMetricsTimeSeries && model.isMetric() && model.isTimeRelativeID();
+    }
+
+    /**
+     * @return true when the metric of the logic name is read from a time series index
+     */
+    public boolean isTimeSeriesIndexMetric(String logicName) {
+        if (!enableMetricsTimeSeries) {
+            return false;
+        }
+        return Boolean.TRUE.equals(LogicIndicesRegister.PHYSICAL_INDICES_TIME_SERIES.get(
+            LogicIndicesRegister.getPhysicalTableName(logicName)));
+    }
+
+    /**
+     * The series of a metric's points, or the document ID of a point outside a time series index. Writes and reads
+     * derive it the same way.
+     *
+     * @param entityId the storage ID of a point without its time bucket, or with it for the document ID
+     */
+    public String seriesId(String metricName, String entityId) {
+        return LogicIndicesRegister.isMergedTable(metricName)
+            ? generateDocId(metricName, entityId) : limitDocIdLength(entityId);
+    }
+
+    /**
+     * Appends the dimensions and {@code @timestamp} of a document of a time series index.
+     *
+     * @return the columns
+     */
+    public Map<String, Object> appendTimeSeriesColumns(Model model, Metrics metrics, Map<String, Object> columns) {
+        // The time bucket is dropped by its fragment name, so an entity holding a date-shaped string is kept whole.
+        final List<String> entityFragments = new ArrayList<>();
+        for (final StorageID.Fragment fragment : metrics.id().read()) {
+            if (!Metrics.TIME_BUCKET.equals(fragment.getName().orElse(null))) {
+                entityFragments.add(fragment.getValue() == null ? "" : String.valueOf(fragment.getValue()));
+            }
+        }
+        columns.put(TS_SERIES_ID, seriesId(model.getName(), String.join(Const.ID_CONNECTOR, entityFragments)));
+        columns.put(TS_GRANULARITY, model.getDownsampling().getName());
+        columns.put(TS_TIMESTAMP, TimeBucket.getTimestamp(metrics.getTimeBucket(), model.getDownsampling()));
+        return columns;
+    }
+
     public boolean isFunctionMetric(Model model) {
         return StringUtil.isNotBlank(FunctionCategory.uniqueFunctionName(model.getStreamClass()));
     }
@@ -149,13 +237,20 @@ public enum IndexController {
      * The value of the column is the original table name in other storages.
      */
     public Map<String, Object> appendTableColumn(Model model, Map<String, Object> columns) {
-        if ((!isLogicSharding() && model.isMetric()) || (isLogicSharding() && isFunctionMetric(model))) {
+        if (hasMetricTableColumn(model)) {
             columns.put(LogicIndicesRegister.METRIC_TABLE_NAME, model.getName());
         }
         if (!logicSharding && model.isRecord() && !model.isSuperDataset()) {
             columns.put(LogicIndicesRegister.RECORD_TABLE_NAME, model.getName());
         }
         return columns;
+    }
+
+    /**
+     * @return whether the documents of the model carry the {@link LogicIndicesRegister#METRIC_TABLE_NAME} column
+     */
+    public boolean hasMetricTableColumn(Model model) {
+        return (!logicSharding && model.isMetric()) || (logicSharding && isFunctionMetric(model));
     }
 
     /**
@@ -179,6 +274,12 @@ public enum IndexController {
         private static final Map<String/*logic index name*/, Map<String/*column name*/, String/*alias*/>> LEGACY_COLUMNS_NAMES = new ConcurrentHashMap<>();
 
         private static final Map<String/*physical index name*/, IndexRolling> PHYSICAL_INDICES_ROLLING = new ConcurrentHashMap<>();
+
+        /**
+         * Whether a physical table is a time series one. A physical table holds either time series models only or
+         * none.
+         */
+        private static final Map<String/*physical index name*/, Boolean> PHYSICAL_INDICES_TIME_SERIES = new ConcurrentHashMap<>();
 
         /**
          * The metric table name in aggregation physical storage.
@@ -225,6 +326,15 @@ public enum IndexController {
                 throw new IllegalArgumentException(
                     model.getName() + " is rolled by " + rolling + ", but index " + physicalName
                         + " is rolled by " + registeredRolling);
+            }
+            if (IndexController.INSTANCE.enableMetricsTimeSeries) {
+                final boolean timeSeries = IndexController.INSTANCE.isTimeSeriesIndexModel(model);
+                final Boolean registeredTimeSeries = PHYSICAL_INDICES_TIME_SERIES.putIfAbsent(physicalName, timeSeries);
+                if (registeredTimeSeries != null && registeredTimeSeries != timeSeries) {
+                    throw new IllegalArgumentException(
+                        model.getName() + (timeSeries ? " is" : " is not") + " a time series model, but index "
+                            + physicalName + (registeredTimeSeries ? " is" : " is not") + " a time series index");
+                }
             }
             Map<String, ModelColumn> columns = PHYSICAL_INDICES_COLUMNS.computeIfAbsent(
                 physicalName, v -> new ConcurrentHashMap<>());

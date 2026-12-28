@@ -29,4 +29,14 @@ public final class SearchResponse {
     private Map<String, Object> aggregations;
     @JsonProperty("_scroll_id")
     private String scrollId;
+    @JsonProperty("timed_out")
+    private boolean timedOut;
+    @JsonProperty("_shards")
+    private Shards shards;
+
+    @Getter
+    @Setter
+    public static final class Shards {
+        private int failed;
+    }
 }

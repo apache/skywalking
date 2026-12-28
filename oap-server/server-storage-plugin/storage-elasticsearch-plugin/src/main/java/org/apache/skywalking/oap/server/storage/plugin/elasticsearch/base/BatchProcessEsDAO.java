@@ -77,6 +77,13 @@ public class BatchProcessEsDAO extends EsDAO implements IBatchDAO {
 
         if (CollectionUtils.isNotEmpty(prepareRequests)) {
             return CompletableFuture.allOf(prepareRequests.stream().map(prepareRequest -> {
+                if (prepareRequest instanceof MetricTimeSeriesIndexWrapper) {
+                    final MetricTimeSeriesIndexWrapper request = (MetricTimeSeriesIndexWrapper) prepareRequest;
+                    final TimeSeriesIdVerifier verifier = TimeSeriesIdVerifier.of(getClient());
+                    return bulkProcessor.add(
+                        request.getRequest(), item -> verifier.verify(item, request.getRequest().getDoc())
+                    ).whenComplete((v, throwable) -> request.onCompleted(throwable == null));
+                }
                 if (prepareRequest instanceof InsertRequest) {
                     return bulkProcessor.add(((IndexRequestWrapper) prepareRequest).getRequest())
                         .whenComplete((v, throwable) -> {

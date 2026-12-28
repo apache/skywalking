@@ -320,6 +320,10 @@ public class StorageModuleElasticsearchProvider extends ModuleProvider {
         );
         IndexController.INSTANCE.setLogicSharding(config.isLogicSharding());
         IndexController.INSTANCE.setEnableCustomRouting(config.isEnableCustomRouting());
+        IndexController.INSTANCE.setEnableMetricsTimeSeries(config.isEnableMetricsTimeSeries());
+        if (config.isEnableMetricsTimeSeries()) {
+            IndexController.INSTANCE.setResultWindowMaxSize(config.getResultWindowMaxSize());
+        }
         this.registerServiceImplementation(IHierarchyQueryDAO.class, new HierarchyQueryEsDAO(elasticSearchClient, config));
     }
 
@@ -333,6 +337,12 @@ public class StorageModuleElasticsearchProvider extends ModuleProvider {
         elasticSearchClient.registerChecker(healthChecker);
         try {
             elasticSearchClient.connect();
+            if (config.isEnableMetricsTimeSeries()) {
+                log.info(
+                    "Metrics time series indices are enabled, enableTimeSeriesSyntheticId: {}, cluster version: {}",
+                    config.isEnableTimeSeriesSyntheticId(), elasticSearchClient.version()
+                );
+            }
 
             final ConfigService service = getManager().find(CoreModule.NAME).provider().getService(ConfigService.class);
             // Add 5s to make sure OAP has at least done persistent once.

@@ -24,6 +24,7 @@ import com.google.gson.Gson;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.skywalking.library.elasticsearch.ElasticSearchVersion;
 import org.apache.skywalking.library.elasticsearch.response.Index;
 import org.apache.skywalking.library.elasticsearch.response.IndexTemplate;
 import org.apache.skywalking.library.elasticsearch.response.Mappings;
@@ -42,14 +43,21 @@ import org.apache.skywalking.oap.server.library.util.StringUtil;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 public class StorageEsInstaller extends ModelInstaller {
+    private static final String TIME_SERIES_MODE = "time_series";
+    private static final String STORED_TEXT_FIELD = "raw";
+    private static final int STORED_TEXT_IGNORE_ABOVE = 1;
     private final Gson gson = new Gson();
     private final StorageModuleElasticsearchConfig config;
     protected final ColumnTypeEsMapping columnTypeEsMapping;
@@ -62,6 +70,11 @@ public class StorageEsInstaller extends ModelInstaller {
      */
     private final IndexStructures structures;
 
+    /**
+     * The time series tables whose index of today has been checked for the time series mode.
+     */
+    private final Set<String> checkedTimeSeriesTables;
+
     public StorageEsInstaller(Client client,
                               ModuleManager moduleManager,
                               StorageModuleElasticsearchConfig config) {
@@ -69,6 +82,8 @@ public class StorageEsInstaller extends ModelInstaller {
         this.columnTypeEsMapping = new ColumnTypeEsMapping();
         this.config = config;
         this.structures = getStructures();
+        this.checkedTimeSeriesTables =
+            config.isEnableMetricsTimeSeries() ? ConcurrentHashMap.newKeySet() : Collections.emptySet();
         if (StringUtil.isNotEmpty(config.getSpecificIndexSettings())) {
             this.specificIndexesSettings = gson.fromJson(
                 config.getSpecificIndexSettings(), new TypeReference<Map<String, Map<String, Object>>>() {
@@ -80,6 +95,29 @@ public class StorageEsInstaller extends ModelInstaller {
 
     protected IndexStructures getStructures() {
         return new IndexStructures();
+    }
+
+    @Override
+    public void start() {
+        if (config.isEnableMetricsTimeSeries()) {
+            final ElasticSearchVersion version = ((ElasticSearchClient) client).version();
+            if (version.isOpenSearch()) {
+                throw new IllegalStateException(
+                    "enableMetricsTimeSeries does not support OpenSearch, the cluster is " + version);
+            }
+            if (version.isEarlierThan(8, 5)) {
+                throw new IllegalStateException(
+                    "enableMetricsTimeSeries requires Elasticsearch 8.5+, the cluster is " + version);
+            }
+            // advanced applies to the templates of the plain indices too, which Elasticsearch rejects first.
+            if (StringUtil.isNotEmpty(config.getAdvanced())) {
+                final List<String> configured = timeSeriesKeys(gson.fromJson(config.getAdvanced(), Map.class));
+                if (!configured.isEmpty()) {
+                    throw new IllegalStateException(
+                        "OAP sets " + configured + " of the time series indices, remove them from advanced");
+                }
+            }
+        }
     }
 
     @Override
@@ -256,15 +294,20 @@ public class StorageEsInstaller extends ModelInstaller {
                 if (!isAcknowledged) {
                     throw new IOException("create " + tableName + " index template failure");
                 }
+                if (IndexController.INSTANCE.isEnableMetricsTimeSeries()) {
+                    structures.replaceIndexSetting(tableName, settings);
+                }
                 opt.recordOutcome("template", esClient.formatIndexName(tableName),
                     templateExists ? StorageManipulationOpt.Outcome.UPDATED : StorageManipulationOpt.Outcome.CREATED,
                     templateExists ? "mapping, settings or order re-put" : null);
             }
 
             if (esClient.isExistsIndex(indexName)) {
-                Mappings historyMapping = esClient.getIndex(indexName)
-                                                  .map(Index::getMappings)
-                                                  .orElseGet(Mappings::new);
+                final Optional<Index> index = esClient.getIndex(indexName);
+                if (IndexController.INSTANCE.isTimeSeriesIndexModel(model) && checkedTimeSeriesTables.add(tableName)) {
+                    warnIfNotTimeSeriesIndex(esClient.formatIndexName(indexName), index);
+                }
+                Mappings historyMapping = index.map(Index::getMappings).orElseGet(Mappings::new);
                 Mappings appendMapping = structures.diffMappings(tableName, historyMapping);
                 //update mapping
                 if (appendMapping.getProperties() != null && !appendMapping.getProperties().isEmpty()) {
@@ -299,6 +342,19 @@ public class StorageEsInstaller extends ModelInstaller {
         }
     }
 
+    private static void warnIfNotTimeSeriesIndex(final String concreteIndex, final Optional<Index> index) {
+        final Object settings = index.map(Index::getSettings).map(found -> found.get("index")).orElse(null);
+        if (index.isPresent()
+            && !(settings instanceof Map && TIME_SERIES_MODE.equals(((Map<?, ?>) settings).get("mode")))) {
+            log.warn(
+                "Index {} is not in time series mode while enableMetricsTimeSeries is on. Until the indices roll "
+                    + "over by dayStep and the next index is created from the template, every persistence of a "
+                    + "metric adds a new document to it. Use another namespace, or delete the metrics indices.",
+                concreteIndex);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
     protected Map<String, Object> createSetting(Model model) throws StorageException {
         Map<String, Object> setting = new HashMap<>();
         Map<String, Object> indexSettings = new HashMap<>();
@@ -322,7 +378,71 @@ public class StorageEsInstaller extends ModelInstaller {
             indexSettings.putAll(specificSettings);
         }
 
+        if (IndexController.INSTANCE.isTimeSeriesIndexModel(model)) {
+            final List<String> routingPath = new ArrayList<>(IndexController.TS_DIMENSIONS);
+            if (!IndexController.INSTANCE.hasMetricTableColumn(model)) {
+                routingPath.remove(IndexController.LogicIndicesRegister.METRIC_TABLE_NAME);
+            }
+            final Set<String> configured = new LinkedHashSet<>(timeSeriesKeys(setting));
+            if (!CollectionUtils.isEmpty(specificSettings)) {
+                // An index. prefixed key of the specific settings becomes index.index. in the merged settings.
+                configured.addAll(timeSeriesKeys(specificSettings));
+            }
+            if (!configured.isEmpty()) {
+                throw new StorageException(
+                    "OAP sets " + configured + " of the time series index " + IndexController.INSTANCE.getTableName(
+                        model) + ", remove them from advanced and the specific index settings");
+            }
+            // advanced may have replaced the index object
+            final Map<String, Object> index = (Map<String, Object>) setting.get("index");
+            index.put("mode", TIME_SERIES_MODE);
+            index.put("routing_path", routingPath);
+            if (disablesSyntheticId()) {
+                // The mapping object can be the parsed specific settings, which every model of the table shares.
+                final Map<String, Object> mapping =
+                    new HashMap<>((Map<String, Object>) index.getOrDefault("mapping", Map.of()));
+                mapping.put("synthetic_id", false);
+                index.put("mapping", mapping);
+            }
+        }
+
         return setting;
+    }
+
+    /**
+     * Synthetic _id is on by default since 9.4, which is the first version with the setting.
+     */
+    private boolean disablesSyntheticId() {
+        return !config.isEnableTimeSeriesSyntheticId() && !((ElasticSearchClient) client).version().isEarlierThan(9, 4);
+    }
+
+    /**
+     * @return the keys of the settings that OAP sets in the time series index templates
+     */
+    private List<String> timeSeriesKeys(final Map<String, Object> settings) {
+        // Elasticsearch silently takes one of two spellings of a setting, so OAP's must be the only one.
+        // A key without the index. prefix is the same setting as the one with it.
+        final List<String> configured = new ArrayList<>();
+        flattenKeys("", settings, configured);
+        configured.replaceAll(key -> key.startsWith("index.") ? key : "index." + key);
+        configured.retainAll(disablesSyntheticId()
+            ? List.of("index.mode", "index.routing_path", "index.mapping.synthetic_id")
+            : List.of("index.mode", "index.routing_path"));
+        return configured;
+    }
+
+    /**
+     * Adds the dotted path of every value of the nested settings.
+     */
+    @SuppressWarnings("unchecked")
+    private static void flattenKeys(final String prefix, final Map<String, Object> settings, final List<String> keys) {
+        settings.forEach((key, value) -> {
+            if (value instanceof Map) {
+                flattenKeys(prefix + key + ".", (Map<String, Object>) value, keys);
+            } else {
+                keys.add(prefix + key);
+            }
+        });
     }
 
     //In the `No-Sharding Mode`:
@@ -371,6 +491,7 @@ public class StorageEsInstaller extends ModelInstaller {
     }
 
     protected Mappings createMapping(Model model) {
+        final boolean timeSeries = IndexController.INSTANCE.isTimeSeriesIndexModel(model);
         final var properties = new HashMap<String, Object>();
         final var source = new Mappings.Source();
         for (ModelColumn columnDefine : model.getColumns()) {
@@ -401,8 +522,23 @@ public class StorageEsInstaller extends ModelInstaller {
                     columnProperties.put("index", false);
                 }
             }
-            if (!"text".equals(type) && !elasticSearchExtension.isDocValuesEnabled()) {
+            if (!timeSeries && !"text".equals(type) && !elasticSearchExtension.isDocValuesEnabled()) {
                 columnProperties.put("doc_values", false);
+            }
+            if (timeSeries && ("binary".equals(type)
+                || "text".equals(type) && Boolean.FALSE.equals(columnProperties.get("index")))) {
+                // The synthetic _source rebuilds a text value from a keyword sub-field, as a text field alone can
+                // read back the value of another document (https://github.com/elastic/elasticsearch/issues/123110).
+                // With ignore_above 1 a value longer than 1 character goes to the fallback stored field, not to doc values.
+                columnProperties.put("type", "text");
+                columnProperties.put("index", false);
+                columnProperties.put("fields", Map.of(STORED_TEXT_FIELD, Map.of(
+                    "type", "keyword", "index", false, "ignore_above", STORED_TEXT_IGNORE_ABOVE)));
+                // Before 8.9 the synthetic _source drops a value that ignore_above skips
+                // (https://github.com/elastic/elasticsearch/issues/97320), so the text field stores it itself.
+                if (((ElasticSearchClient) client).version().isEarlierThan(8, 9)) {
+                    columnProperties.put("store", true);
+                }
             }
             properties.put(columnName, columnProperties);
 
@@ -417,11 +553,24 @@ public class StorageEsInstaller extends ModelInstaller {
             properties.put(IndexController.LogicIndicesRegister.MANAGEMENT_TABLE_NAME, column);
         }
 
-        if ((model.isMetric() && !config.isLogicSharding())
-            || (config.isLogicSharding() && IndexController.INSTANCE.isFunctionMetric(model))) {
+        if (IndexController.INSTANCE.hasMetricTableColumn(model)) {
             Map<String, Object> column = new HashMap<>();
             column.put("type", "keyword");
+            if (timeSeries) {
+                column.putAll(dimension());
+            }
             properties.put(IndexController.LogicIndicesRegister.METRIC_TABLE_NAME, column);
+        }
+        if (timeSeries) {
+            // A time series index rebuilds the _source from the fields, and has no _source excludes.
+            if (!source.getExcludes().isEmpty()) {
+                throw new IllegalArgumentException(
+                    model.getName() + " excludes " + source.getExcludes() + " from _source, which a time series "
+                        + "index does not support");
+            }
+            properties.put(IndexController.TS_TIMESTAMP, new HashMap<>(Map.of("type", "date")));
+            properties.put(IndexController.TS_GRANULARITY, dimension());
+            properties.put(IndexController.TS_SERIES_ID, dimension());
         }
         if (!config.isLogicSharding() && model.isRecord() && !model.isSuperDataset()) {
             Map<String, Object> column = new HashMap<>();
@@ -438,6 +587,10 @@ public class StorageEsInstaller extends ModelInstaller {
         }
 
         return mappings;
+    }
+
+    private static Map<String, Object> dimension() {
+        return new HashMap<>(Map.of("type", "keyword", "time_series_dimension", true, "index", true));
     }
 
     @Getter

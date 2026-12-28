@@ -471,6 +471,17 @@ jobs:
           - name: Storage ES Sharding 9.3.0
             config: test/e2e-v2/cases/storage/es/es-sharding/e2e.yaml
             env: ES_VERSION=9.3.0
+          - name: Storage ES Time Series 8.18.8
+            config: test/e2e-v2/cases/storage/es/es-time-series/e2e.yaml
+            env: ES_VERSION=8.18.8
+          - name: Storage ES Time Series 9.6.0
+            config: test/e2e-v2/cases/storage/es/es-time-series/e2e.yaml
+            env: ES_VERSION=9.6.0
+          - name: Storage ES Time Series Sharding 9.6.0
+            config: test/e2e-v2/cases/storage/es/es-time-series/e2e.yaml
+            env: |
+              ES_VERSION=9.6.0
+              ES_LOGIC_SHARDING=true
 
           - name: Inspect API BanyanDB
             config: test/e2e-v2/cases/inspect/banyandb/e2e.yaml
@@ -558,6 +569,9 @@ jobs:
           - name: TTL ES 9.3.0
             config: test/e2e-v2/cases/ttl/es/e2e.yaml
             env: ES_VERSION=9.3.0
+          - name: TTL ES Time Series 9.6.0
+            config: test/e2e-v2/cases/ttl/es-time-series/e2e.yaml
+            env: ES_VERSION=9.6.0
 
           - name: Event BanyanDB
             config: test/e2e-v2/cases/event/banyandb/e2e.yaml
