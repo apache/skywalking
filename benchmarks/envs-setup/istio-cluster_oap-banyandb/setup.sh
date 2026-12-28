@@ -331,15 +331,15 @@ kubectl apply -f "${BOOKINFO_BASE}/networking/virtual-service-ratings-db.yaml"
 
 log "Waiting for Bookinfo pods to be ready..."
 # Wait for critical Bookinfo pods (reviews-v3 is optional — may fail if image pull fails).
-kubectl -n default wait --for=condition=ready pod -l app=productpage --timeout=300s
-kubectl -n default wait --for=condition=ready pod -l app=details --timeout=300s
-kubectl -n default wait --for=condition=ready pod -l app=ratings,version=v1 --timeout=300s
-kubectl -n default wait --for=condition=ready pod -l app=reviews,version=v1 --timeout=300s
-kubectl -n default wait --for=condition=ready pod -l app=reviews,version=v2 --timeout=300s
+# Not `kubectl wait`: it fails at once when a pod doesn't exist yet, which is possible right after the apply.
+kubectl -n default rollout status deployment/productpage-v1 --timeout=300s
+kubectl -n default rollout status deployment/details-v1 --timeout=300s
+kubectl -n default rollout status deployment/ratings-v1 --timeout=300s
+kubectl -n default rollout status deployment/reviews-v1 --timeout=300s
+kubectl -n default rollout status deployment/reviews-v2 --timeout=300s
 
 log "Deploying traffic generator..."
 kubectl apply -f "$SCRIPT_DIR/traffic-gen.yaml"
-# `kubectl wait` fails at once when the pod doesn't exist yet, which is possible right after the apply.
 kubectl -n default rollout status deployment/traffic-gen --timeout=60s
 
 #############################################################################
