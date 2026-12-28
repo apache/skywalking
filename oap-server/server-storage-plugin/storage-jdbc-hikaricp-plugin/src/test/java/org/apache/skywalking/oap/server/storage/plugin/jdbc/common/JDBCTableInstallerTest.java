@@ -93,7 +93,7 @@ class JDBCTableInstallerTest {
 
         final StorageManipulationOpt opt = StorageManipulationOpt.bootInstall();
         assertThrows(SQLException.class,
-            () -> new JDBCTableInstaller(client, moduleManager).createTable(model(), opt));
+            () -> new JDBCTableInstaller(client, moduleManager).install(model(), null, opt));
 
         final List<StorageManipulationOpt.ResourceOutcome> outcomes = opt.getOutcomes();
         assertEquals(1, outcomes.size(), outcomes::toString);
@@ -114,7 +114,7 @@ class JDBCTableInstallerTest {
         when(client.indexExists(eq(TABLE), anyString())).thenAnswer(i -> !tableNameIndex.equals(i.getArgument(1)));
 
         final StorageManipulationOpt opt = StorageManipulationOpt.bootInstall();
-        new JDBCTableInstaller(client, moduleManager).createTable(model(), opt);
+        new JDBCTableInstaller(client, moduleManager).install(model(), null, opt);
 
         final List<StorageManipulationOpt.ResourceOutcome> outcomes = opt.getOutcomes();
         assertEquals(1, outcomes.size(), outcomes::toString);
@@ -129,7 +129,7 @@ class JDBCTableInstallerTest {
         when(client.indexExists(eq(TABLE), anyString())).thenReturn(true);
 
         final StorageManipulationOpt opt = StorageManipulationOpt.bootInstall();
-        new JDBCTableInstaller(client, moduleManager).createTable(model(), opt);
+        new JDBCTableInstaller(client, moduleManager).install(model(), null, opt);
 
         final List<StorageManipulationOpt.ResourceOutcome> outcomes = opt.getOutcomes();
         assertEquals(1, outcomes.size(), outcomes::toString);

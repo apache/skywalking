@@ -38,7 +38,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -111,6 +113,58 @@ public class StorageModelsTest {
         // dropTable again. Otherwise the operator's /inactivate succeeds locally but the
         // backend measure stays orphaned forever.
         assertEquals(1, models.allModels().size());
+    }
+
+    @Test
+    public void preInstallCheckGetsEveryModelOnceBeforeTheFirstInstall() throws StorageException {
+        final StorageModels models = new StorageModels();
+        models.add(TestModel.class, -1, new Storage("StorageModelsPreInstallA", false, DownSampling.Hour),
+                   StorageManipulationOpt.bootInstall());
+        models.add(TestModel.class, -1, new Storage("StorageModelsPreInstallB", false, DownSampling.Hour),
+                   StorageManipulationOpt.bootInstall());
+
+        final List<String> calls = new ArrayList<>();
+        models.addModelListener(new ModelRegistry.CreatingListener() {
+            @Override
+            public void preInstallCheck(final List<Model> planned) {
+                calls.add("check " + planned.stream().map(Model::getName).collect(Collectors.toList()));
+            }
+
+            @Override
+            public void whenCreating(final Model model, final StorageManipulationOpt opt) {
+                calls.add("install " + model.getName());
+            }
+        });
+        models.add(TestModel.class, -1, new Storage("StorageModelsPreInstallC", false, DownSampling.Hour),
+                   StorageManipulationOpt.bootInstall());
+
+        assertEquals(List.of(
+            "check [StorageModelsPreInstallA, StorageModelsPreInstallB]",
+            "install StorageModelsPreInstallA",
+            "install StorageModelsPreInstallB",
+            "install StorageModelsPreInstallC"), calls);
+    }
+
+    @Test
+    public void installsAModelAddedDuringThePreInstallCheckAfterIt() throws StorageException {
+        final StorageModels models = new StorageModels();
+        final List<String> calls = new ArrayList<>();
+        models.addModelListener(new ModelRegistry.CreatingListener() {
+            @Override
+            public void preInstallCheck(final List<Model> planned) throws StorageException {
+                calls.add("check starts");
+                models.add(TestModel.class, -1, new Storage("StorageModelsPreInstallD", false, DownSampling.Hour),
+                           StorageManipulationOpt.bootInstall());
+                calls.add("check ends");
+            }
+
+            @Override
+            public void whenCreating(final Model model, final StorageManipulationOpt opt) {
+                calls.add("install " + model.getName());
+            }
+        });
+
+        assertEquals(List.of("check starts", "check ends", "install StorageModelsPreInstallD"), calls);
     }
 
     @Test

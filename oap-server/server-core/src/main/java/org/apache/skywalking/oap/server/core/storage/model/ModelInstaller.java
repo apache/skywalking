@@ -37,7 +37,7 @@ import org.apache.skywalking.oap.server.library.module.Service;
  *
  * <p>Exposed as a {@link Service} so cross-module callers (today: the runtime-rule reconciler)
  * can retrieve the active backend's installer via {@code StorageModule.provider().getService(
- * ModelInstaller.class)} and invoke {@link #isExists(Model, StorageManipulationOpt)} for
+ * ModelInstaller.class)} and invoke {@link #checkCompatible(Model, StorageManipulationOpt)} for
  * post-apply DDL verification. The storage providers register their concrete subclass as the
  * {@code ModelInstaller} service implementation; the abstract type is the SPI lookup key.
  */
@@ -51,19 +51,17 @@ public abstract class ModelInstaller implements ModelRegistry.CreatingListener, 
     public void whenCreating(Model model, StorageManipulationOpt opt) throws StorageException {
         final int from = opt.getOutcomes().size();
         try {
-            install(model, opt);
+            checkAndInstall(model, opt);
         } finally {
             logOutcomes(model, opt, from);
         }
     }
 
-    private void install(final Model model, final StorageManipulationOpt opt) throws StorageException {
+    private void checkAndInstall(final Model model, final StorageManipulationOpt opt) throws StorageException {
         final StorageManipulationOpt.Flags flags = opt.getFlags();
 
-        // Zero server RPCs — peer-side ticks. The earlier order called isExists first
-        // (which on ES/JDBC fires a backend read) and only then checked the policy,
-        // which made the contract a half-truth. Gate ahead of isExists so a peer apply
-        // is genuinely zero-RPC.
+        // Zero server RPCs — peer-side ticks. Gated ahead of checkCompatible, which reads the
+        // backend, so a peer apply is genuinely zero-RPC.
         if (!flags.isInspectBackend()) {
             // Local-cache-only (peer reconciler) tick: zero server RPCs, but the local schema
             // cache MUST still be (re)derived from the declared model — the inspectBackend flag
@@ -85,7 +83,7 @@ public abstract class ModelInstaller implements ModelRegistry.CreatingListener, 
         // which waits instead.
         if (flags.isFailOnAbsence() || flags.isFailOnShapeMismatch()) {
             final int from = opt.getOutcomes().size();
-            final InstallInfo info = isExists(model, opt);
+            final InstallInfo info = checkCompatible(model, opt);
             if (flags.isFailOnAbsence() && !info.isAllExist()) {
                 // The resource is there but lacks part of the declared shape (a column, a field, the template
                 // order), or it is not there at all.
@@ -108,7 +106,7 @@ public abstract class ModelInstaller implements ModelRegistry.CreatingListener, 
         // schema creation, so this node waits until the resource appears rather than
         // creating it. Gated on deferDDLToInitNode (set only on BOOT_INSTALL),
         // NOT on RunningMode alone — a runtime-rule DSL apply (runtimeApply) is the
-        // operator/main-driven authority and must fall through to createTable below
+        // operator/main-driven authority and must fall through to install below
         // regardless of no-init, because no init OAP knows about a metric created at
         // runtime. Without this, a no-init OAP would block here forever waiting for a
         // resource that only this very apply would ever create.
@@ -116,7 +114,7 @@ public abstract class ModelInstaller implements ModelRegistry.CreatingListener, 
             while (true) {
                 boolean allExist;
                 try {
-                    InstallInfo info = isExists(model, opt);
+                    InstallInfo info = checkCompatible(model, opt);
                     allExist = info.isAllExist();
                     if (!allExist) {
                         log.info(
@@ -151,7 +149,7 @@ public abstract class ModelInstaller implements ModelRegistry.CreatingListener, 
             return;
         }
 
-        InstallInfo info = isExists(model, opt);
+        final InstallInfo info = checkCompatible(model, opt);
         if (info.isAllExist()) {
             return;
         }
@@ -163,7 +161,7 @@ public abstract class ModelInstaller implements ModelRegistry.CreatingListener, 
             "install info: {}. table for model: [{}] not all required resources exist, creating or updating...",
             info.buildInstallInfoMsg(), model.getName()
         );
-        createTable(model, opt);
+        install(model, info, opt);
     }
 
     @Override
@@ -267,34 +265,21 @@ public abstract class ModelInstaller implements ModelRegistry.CreatingListener, 
     }
 
     /**
-     * Check whether the storage entity exists, reporting per-resource outcomes on
-     * {@code opt}. Backends with in-isExists side effects (BanyanDB's auto-update of
-     * {@code Measure}/{@code IndexRule}/{@code IndexRuleBinding}) honour
-     * {@link StorageManipulationOpt#isRuntimeLocalOnly()} to suppress server writes when the
-     * caller is a peer node.
-     */
-    public abstract InstallInfo isExists(Model model, StorageManipulationOpt opt) throws StorageException;
-
-    /**
-     * Create the storage entity. All creations should be after the
-     * {@link #isExists(Model, StorageManipulationOpt)} check.
+     * Compares what the storage has installed for the model with what this OAP declares, and changes nothing in the
+     * storage. {@link InstallInfo#isAllExist()} is false when {@link #install} has something to create or update.
      *
-     * <p>Default implementation delegates to {@link #createTable(Model)} for source
-     * compatibility with backends that don't yet need the opt; subclasses that want
-     * to capture per-call state (e.g. BanyanDB's etcd {@code mod_revision} via
-     * {@link StorageManipulationOpt#recordModRevision(long)} for a post-install
-     * fence) override this overload.
+     * <p>A match, and a difference {@code opt} doesn't allow to apply, are recorded on {@code opt} here;
+     * {@link #install} records what it creates and updates.
      */
-    public void createTable(Model model, StorageManipulationOpt opt) throws StorageException {
-        createTable(model);
-    }
+    public abstract InstallInfo checkCompatible(Model model, StorageManipulationOpt opt) throws StorageException;
 
     /**
-     * Legacy create — superseded by {@link #createTable(Model, StorageManipulationOpt)}.
-     * Subclasses that don't need opt access keep overriding this method; the default
-     * orchestrator path goes through the opt-aware overload.
+     * Installs the model's schema: creates what {@link #checkCompatible} found missing and updates what it found
+     * different.
+     *
+     * @param info what {@link #checkCompatible} returned for the same model and {@code opt}, just before
      */
-    public abstract void createTable(Model model) throws StorageException;
+    public abstract void install(Model model, InstallInfo info, StorageManipulationOpt opt) throws StorageException;
 
     /**
      * Drop the storage entity for a runtime-removed model. Default is a no-op — only backends whose physical

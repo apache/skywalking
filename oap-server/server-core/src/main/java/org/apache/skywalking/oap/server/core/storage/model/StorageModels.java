@@ -346,6 +346,16 @@ public class StorageModels implements IModelManager, ModelRegistry, ModelManipul
      */
     @Override
     public void addModelListener(final CreatingListener listener) throws StorageException {
+        final List<Model> modelsToCheck;
+        lock.lock();
+        try {
+            modelsToCheck = new ArrayList<>(models);
+        } finally {
+            lock.unlock();
+        }
+        listener.preInstallCheck(Collections.unmodifiableList(modelsToCheck));
+
+        // Only now, so that no model added meanwhile reaches the listener before its check is done.
         final List<Model> modelsSnapshot;
         lock.lock();
         try {
