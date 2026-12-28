@@ -203,4 +203,12 @@ class IndexNamesTest {
         duration.setEnd(end);
         return duration;
     }
+
+    @Test
+    public void tableOfAnIndex() {
+        assertEquals("metrics-all", IndexNames.tableOf("metrics-all-20261228"));
+        assertEquals("async_profiler_task", IndexNames.tableOf("async_profiler_task-2026122810"), "an earlier version's");
+        assertEquals("management", IndexNames.tableOf("management"));
+        assertEquals("meter-avg", IndexNames.tableOf("meter-avg"));
+    }
 }

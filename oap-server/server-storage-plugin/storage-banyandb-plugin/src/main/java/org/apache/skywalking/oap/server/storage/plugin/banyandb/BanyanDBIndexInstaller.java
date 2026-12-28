@@ -73,15 +73,15 @@ import org.apache.skywalking.oap.server.library.util.CollectionUtils;
  * their index rules / bindings.
  *
  * <ul>
- *   <li><b>isExists</b> — compares the declared shape with what BanyanDB holds and, as the
- *       opt allows, brings a present measure / stream / trace / property in line: any
- *       difference on {@link StorageManipulationOpt.Mode#RUNTIME_APPLY}, an additive one on
- *       {@link StorageManipulationOpt.Mode#BOOT_INSTALL}. Records {@code MATCHED},
- *       {@code UPDATED}, or the outcome for a difference left unapplied, which keeps a
- *       metric on that resource off.</li>
- *   <li><b>createTable</b> — DDL path. Creates the resource if missing, updates index
- *       rules / bindings if drift is detected, and on time-series resources installs
- *       per-downsampling siblings.</li>
+ *   <li><b>checkCompatible</b> — compares the declared shape with what BanyanDB holds and
+ *       changes nothing on the server. It collects the changes the opt allows: any difference
+ *       of a present measure / stream / trace / property on
+ *       {@link StorageManipulationOpt.Mode#RUNTIME_APPLY}, an additive one on
+ *       {@link StorageManipulationOpt.Mode#BOOT_INSTALL}, and those of its group, index rules,
+ *       binding and TopN aggregations. Records {@code MATCHED}, or the outcome for a
+ *       difference left unapplied, which keeps a metric on that resource off.</li>
+ *   <li><b>install</b> — DDL path. Applies the collected changes, and creates the resource
+ *       with its index rules, binding and TopN aggregations if it is missing.</li>
  *   <li><b>dropTable</b> — runtime-rule teardown. Deletes the measure / stream and its
  *       index rules. Resources backing in-progress writes are first paused on every node
  *       via the runtime-rule Suspend RPC; the dropTable call here is just the BanyanDB
@@ -96,7 +96,7 @@ import org.apache.skywalking.oap.server.library.util.CollectionUtils;
  *       why this is best-effort, not a hard guarantee.</li>
  *   <li><b>Local-only shortcut</b> — when {@code opt.flags.inspectBackend == false}
  *       ({@link StorageManipulationOpt.Mode#RUNTIME_LOCAL_ONLY}: a not-main OAP's tick, or
- *       the main OAP's {@code /inactivate}), {@code isExists} skips every server RPC and
+ *       the main OAP's {@code /inactivate}), {@code checkCompatible} skips every server RPC and
  *       just populates the local {@link MetadataRegistry} so this OAP's DAOs can
  *       translate the model for sample read / write.</li>
  * </ul>
@@ -159,7 +159,7 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
     }
 
     @Override
-    public InstallInfo isExists(Model model, StorageManipulationOpt opt) throws StorageException {
+    public InstallInfo checkCompatible(Model model, StorageManipulationOpt opt) throws StorageException {
         InstallInfoBanyanDB installInfo = new InstallInfoBanyanDB(model);
         installInfo.setDownSampling(model.getDownsampling());
         final DownSamplingConfigService downSamplingConfigService = moduleManager.find(CoreModule.NAME)
@@ -190,16 +190,17 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
 
         try {
             final BanyanDBClient c = ((BanyanDBStorageClient) this.client).client;
-            // first check resource existence and create group if necessary
-            final ResourceExist resourceExist = checkResourceExistence(metadata, c, opt);
+            final List<SchemaChange> changes = installInfo.getChanges();
+            // first check the existence of the resource and its group
+            final ResourceExist resourceExist = checkResourceExistence(metadata, c, opt, changes);
             installInfo.setGroupExist(resourceExist.isHasGroup());
             installInfo.setTableExist(resourceExist.isHasResource());
             if (!resourceExist.isHasResource() && model.getBanyanDBModelExtension().getAttachmentTarget() == null) {
                 installInfo.setAllExist(false);
                 return installInfo;
             } else {
-                // Run shape-compat checks — and the updates they drive for runtimeApply —
-                // unless this is the static boot-time path deferring to the init OAP. The
+                // Run shape-compat checks — which collect the updates for install — unless
+                // this is the static boot-time path deferring to the init OAP. The
                 // runtime-rule DSL opts (runtimeApply / runtimePeerVerify) are never
                 // deferred, so an operator-driven shape UPDATE reconciles on a no-init OAP
                 // exactly as on a default / standalone one. (runtimePeerVerify still runs the
@@ -212,16 +213,16 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                             // trace
                             TraceModel traceModel = MetadataRegistry.INSTANCE.registerTraceModel(model, config);
                             if (model.getBanyanDBModelExtension().getAttachmentTarget() != null) {
-                                installInfo.setAllExist(true);
+                                installInfo.setAllExist(changes.isEmpty());
                                 return installInfo;
                             }
                             if (runShapeChecks) {
-                                final int from = opt.getOutcomes().size();
-                                if (checkTrace(traceModel.getTrace(), c, opt)) {
-                                    checkIndexRules(model.getName(), traceModel.getIndexRules(), updatedSince(opt, from), c, opt);
+                                final int from = changes.size();
+                                if (checkTrace(traceModel.getTrace(), c, opt, changes)) {
+                                    checkIndexRules(model.getName(), traceModel.getIndexRules(), changes.size() > from, c, opt, changes);
                                     checkIndexRuleBinding(
                                         traceModel.getIndexRules(), metadata.getGroup(), metadata.name(),
-                                        BanyandbCommon.Catalog.CATALOG_TRACE, c, opt
+                                        BanyandbCommon.Catalog.CATALOG_TRACE, c, opt, changes
                                     );
                                 }
                             }
@@ -230,12 +231,12 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                             StreamModel streamModel = MetadataRegistry.INSTANCE.registerStreamModel(
                                 model, config);
                             if (runShapeChecks) {
-                                final int from = opt.getOutcomes().size();
-                                if (checkStream(streamModel.getStream(), c, opt)) {
-                                    checkIndexRules(model.getName(), streamModel.getIndexRules(), updatedSince(opt, from), c, opt);
+                                final int from = changes.size();
+                                if (checkStream(streamModel.getStream(), c, opt, changes)) {
+                                    checkIndexRules(model.getName(), streamModel.getIndexRules(), changes.size() > from, c, opt, changes);
                                     checkIndexRuleBinding(
                                         streamModel.getIndexRules(), metadata.getGroup(), metadata.name(),
-                                        BanyandbCommon.Catalog.CATALOG_STREAM, c, opt
+                                        BanyandbCommon.Catalog.CATALOG_STREAM, c, opt, changes
                                     );
                                     // Stream not support server side TopN pre-aggregation
                                 }
@@ -244,25 +245,24 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                     } else { // measure
                         MeasureModel measureModel = MetadataRegistry.INSTANCE.registerMeasureModel(model, config, downSamplingConfigService);
                         if (runShapeChecks) {
-                            final int from = opt.getOutcomes().size();
-                            if (checkMeasure(measureModel.getMeasure(), c, opt)) {
-                                checkIndexRules(model.getName(), measureModel.getIndexRules(), updatedSince(opt, from), c, opt);
+                            final int from = changes.size();
+                            if (checkMeasure(measureModel.getMeasure(), c, opt, changes)) {
+                                checkIndexRules(model.getName(), measureModel.getIndexRules(), changes.size() > from, c, opt, changes);
                                 checkIndexRuleBinding(
                                     measureModel.getIndexRules(), metadata.getGroup(), metadata.name(),
-                                    BanyandbCommon.Catalog.CATALOG_MEASURE, c, opt
+                                    BanyandbCommon.Catalog.CATALOG_MEASURE, c, opt, changes
                                 );
-                                checkTopNAggregation(model, c, opt);
+                                checkTopNAggregation(model, c, opt, changes);
                             }
                         }
                     }
                 } else {
                     PropertyModel propertyModel = MetadataRegistry.INSTANCE.registerPropertyModel(model, config);
                     if (runShapeChecks) {
-                        checkProperty(propertyModel.getProperty(), c, opt);
+                        checkProperty(propertyModel.getProperty(), c, opt, changes);
                     }
                 }
-                installInfo.setAllExist(true);
-                fenceOnRevision(c, opt, "isExists:" + model.getName());
+                installInfo.setAllExist(changes.isEmpty());
                 return installInfo;
             }
         } catch (BanyanDBException ex) {
@@ -362,137 +362,144 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
     }
 
     @Override
-    public void createTable(Model model) throws StorageException {
-        // Legacy entry point preserved for binary compatibility; orchestrator calls
-        // the opt-aware overload.
-        createTable(model, StorageManipulationOpt.runtimeApply());
-    }
-
-    @Override
-    public void createTable(Model model, StorageManipulationOpt opt) throws StorageException {
+    public void install(Model model, InstallInfo info, StorageManipulationOpt opt) throws StorageException {
         try {
             final BanyanDBClient client = ((BanyanDBStorageClient) this.client).client;
-            DownSamplingConfigService configService = moduleManager.find(CoreModule.NAME)
-                                                       .provider()
-                                                       .getService(DownSamplingConfigService.class);
-            if (model.isTimeSeries()) {
-                if (model.isRecord()) {
-                    if (BanyanDB.TraceGroup.NONE != model.getBanyanDBModelExtension().getTraceGroup()) {
-                        TraceModel traceModel = MetadataRegistry.INSTANCE.registerTraceModel(model, config);
-                        if (model.getBanyanDBModelExtension().getAttachmentTarget() != null) {
-                            return;
-                        }
-                        // trace
-                        Trace trace = traceModel.getTrace();
-                        if (trace != null) {
-                            log.debug("BanyanDB DDL: define trace {}", nameOf(trace.getMetadata()));
-                            try {
-                                opt.recordModRevision(client.define(trace));
-                                opt.recordOutcome("trace", nameOf(trace.getMetadata()),
-                                    StorageManipulationOpt.Outcome.CREATED, null);
-                                if (CollectionUtils.isNotEmpty(traceModel.getIndexRules())) {
-                                    for (IndexRule indexRule : traceModel.getIndexRules()) {
-                                        opt.recordModRevision(defineIndexRule(model.getName(), indexRule, client, opt));
-                                    }
-                                    opt.recordModRevision(defineIndexRuleBinding(
-                                        traceModel.getIndexRules(), trace.getMetadata().getGroup(), trace.getMetadata().getName(),
-                                        BanyandbCommon.Catalog.CATALOG_TRACE, client, opt
-                                    ));
-                                }
-                            } catch (BanyanDBException ex) {
-                                if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
-                                    log.debug("BanyanDB trace {} already created by another OAP node", model.getName());
-                                } else {
-                                    throw ex;
-                                }
-                            }
-                        }
-                    } else {
-                        // stream
-                        StreamModel streamModel = MetadataRegistry.INSTANCE.registerStreamModel(model, config);
-                        Stream stream = streamModel.getStream();
-                        if (stream != null) {
-                            log.debug("BanyanDB DDL: define stream {}", nameOf(stream.getMetadata()));
-                            try {
-                                opt.recordModRevision(client.define(stream));
-                                opt.recordOutcome("stream", nameOf(stream.getMetadata()),
-                                    StorageManipulationOpt.Outcome.CREATED, null);
-                                if (CollectionUtils.isNotEmpty(streamModel.getIndexRules())) {
-                                    for (IndexRule indexRule : streamModel.getIndexRules()) {
-                                        opt.recordModRevision(defineIndexRule(model.getName(), indexRule, client, opt));
-                                    }
-                                    opt.recordModRevision(defineIndexRuleBinding(
-                                        streamModel.getIndexRules(), stream.getMetadata().getGroup(),
-                                        stream.getMetadata().getName(),
-                                        BanyandbCommon.Catalog.CATALOG_STREAM, client, opt
-                                    ));
-                                }
-                            } catch (BanyanDBException ex) {
-                                if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
-                                    log.debug(
-                                        "BanyanDB stream {}_{} already created by another OAP node",
-                                        model.getName(),
-                                        model.getDownsampling()
-                                    );
-                                } else {
-                                    throw ex;
-                                }
-                            }
-                        }
+            for (final SchemaChange change : ((InstallInfoBanyanDB) info).getChanges()) {
+                change.apply();
+            }
+            if (!info.isTableExist()) {
+                define(model, client, opt);
+            }
+            // Fence on the highest mod_revision recorded during this install pass before
+            // returning. Subsequent data writes / queries against the new shape are
+            // guaranteed to land on a backend that has observed the schema.
+            fenceOnRevision(client, opt, "install:" + model.getName());
+        } catch (BanyanDBException ex) {
+            throw new StorageException("fail to install schema " + model.getName(), ex);
+        }
+    }
+
+    /**
+     * Creates the model's resource with its index rules, binding and TopN aggregations. The group exists already:
+     * creating it is one of the changes {@link #checkCompatible} collects.
+     */
+    private void define(final Model model, final BanyanDBClient client,
+                        final StorageManipulationOpt opt) throws StorageException, BanyanDBException {
+        DownSamplingConfigService configService = moduleManager.find(CoreModule.NAME)
+                                                   .provider()
+                                                   .getService(DownSamplingConfigService.class);
+        if (model.isTimeSeries()) {
+            if (model.isRecord()) {
+                if (BanyanDB.TraceGroup.NONE != model.getBanyanDBModelExtension().getTraceGroup()) {
+                    TraceModel traceModel = MetadataRegistry.INSTANCE.registerTraceModel(model, config);
+                    if (model.getBanyanDBModelExtension().getAttachmentTarget() != null) {
+                        return;
                     }
-                } else { // measure
-                    MeasureModel measureModel = MetadataRegistry.INSTANCE.registerMeasureModel(model, config, configService);
-                    Measure measure = measureModel.getMeasure();
-                    if (measure != null) {
-                        log.debug("BanyanDB DDL: define measure {}", nameOf(measure.getMetadata()));
+                    // trace
+                    Trace trace = traceModel.getTrace();
+                    if (trace != null) {
+                        log.debug("BanyanDB DDL: define trace {}", nameOf(trace.getMetadata()));
                         try {
-                            opt.recordModRevision(client.define(measure));
-                            opt.recordOutcome("measure", nameOf(measure.getMetadata()),
+                            opt.recordModRevision(client.define(trace));
+                            opt.recordOutcome("trace", nameOf(trace.getMetadata()),
                                 StorageManipulationOpt.Outcome.CREATED, null);
-                            if (CollectionUtils.isNotEmpty(measureModel.getIndexRules())) {
-                                for (IndexRule indexRule : measureModel.getIndexRules()) {
+                            if (CollectionUtils.isNotEmpty(traceModel.getIndexRules())) {
+                                for (IndexRule indexRule : traceModel.getIndexRules()) {
                                     opt.recordModRevision(defineIndexRule(model.getName(), indexRule, client, opt));
                                 }
                                 opt.recordModRevision(defineIndexRuleBinding(
-                                    measureModel.getIndexRules(), measure.getMetadata().getGroup(), measure.getMetadata().getName(),
-                                    BanyandbCommon.Catalog.CATALOG_MEASURE, client, opt
+                                    traceModel.getIndexRules(), trace.getMetadata().getGroup(), trace.getMetadata().getName(),
+                                    BanyandbCommon.Catalog.CATALOG_TRACE, client, opt
                                 ));
                             }
                         } catch (BanyanDBException ex) {
                             if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
-                                log.debug("BanyanDB measure {}_{} already created by another OAP node",
-                                    model.getName(),
-                                    model.getDownsampling());
+                                log.debug("BanyanDB trace {} already created by another OAP node", model.getName());
                             } else {
                                 throw ex;
                             }
                         }
-                        final MetadataRegistry.Schema schema = MetadataRegistry.INSTANCE.findMetadata(model);
-                        defineTopNAggregation(schema, client, opt);
+                    }
+                } else {
+                    // stream
+                    StreamModel streamModel = MetadataRegistry.INSTANCE.registerStreamModel(model, config);
+                    Stream stream = streamModel.getStream();
+                    if (stream != null) {
+                        log.debug("BanyanDB DDL: define stream {}", nameOf(stream.getMetadata()));
+                        try {
+                            opt.recordModRevision(client.define(stream));
+                            opt.recordOutcome("stream", nameOf(stream.getMetadata()),
+                                StorageManipulationOpt.Outcome.CREATED, null);
+                            if (CollectionUtils.isNotEmpty(streamModel.getIndexRules())) {
+                                for (IndexRule indexRule : streamModel.getIndexRules()) {
+                                    opt.recordModRevision(defineIndexRule(model.getName(), indexRule, client, opt));
+                                }
+                                opt.recordModRevision(defineIndexRuleBinding(
+                                    streamModel.getIndexRules(), stream.getMetadata().getGroup(),
+                                    stream.getMetadata().getName(),
+                                    BanyandbCommon.Catalog.CATALOG_STREAM, client, opt
+                                ));
+                            }
+                        } catch (BanyanDBException ex) {
+                            if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
+                                log.debug(
+                                    "BanyanDB stream {}_{} already created by another OAP node",
+                                    model.getName(),
+                                    model.getDownsampling()
+                                );
+                            } else {
+                                throw ex;
+                            }
+                        }
                     }
                 }
-            } else {
-                PropertyModel propertyModel = MetadataRegistry.INSTANCE.registerPropertyModel(model, config);
-                Property property = propertyModel.getProperty();
-                log.debug("BanyanDB DDL: define property {}", nameOf(property.getMetadata()));
-                try {
-                    opt.recordModRevision(client.define(property));
-                    opt.recordOutcome("property", nameOf(property.getMetadata()),
-                        StorageManipulationOpt.Outcome.CREATED, null);
-                } catch (BanyanDBException ex) {
-                    if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
-                        log.debug("BanyanDB property {} already created by another OAP node", model.getName());
-                    } else {
-                        throw ex;
+            } else { // measure
+                MeasureModel measureModel = MetadataRegistry.INSTANCE.registerMeasureModel(model, config, configService);
+                Measure measure = measureModel.getMeasure();
+                if (measure != null) {
+                    log.debug("BanyanDB DDL: define measure {}", nameOf(measure.getMetadata()));
+                    try {
+                        opt.recordModRevision(client.define(measure));
+                        opt.recordOutcome("measure", nameOf(measure.getMetadata()),
+                            StorageManipulationOpt.Outcome.CREATED, null);
+                        if (CollectionUtils.isNotEmpty(measureModel.getIndexRules())) {
+                            for (IndexRule indexRule : measureModel.getIndexRules()) {
+                                opt.recordModRevision(defineIndexRule(model.getName(), indexRule, client, opt));
+                            }
+                            opt.recordModRevision(defineIndexRuleBinding(
+                                measureModel.getIndexRules(), measure.getMetadata().getGroup(), measure.getMetadata().getName(),
+                                BanyandbCommon.Catalog.CATALOG_MEASURE, client, opt
+                            ));
+                        }
+                    } catch (BanyanDBException ex) {
+                        if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
+                            log.debug("BanyanDB measure {}_{} already created by another OAP node",
+                                model.getName(),
+                                model.getDownsampling());
+                        } else {
+                            throw ex;
+                        }
                     }
+                    final MetadataRegistry.Schema schema = MetadataRegistry.INSTANCE.findMetadata(model);
+                    defineTopNAggregation(schema, client, opt);
                 }
             }
-            // Fence on the highest mod_revision recorded during this createTable
-            // pass before returning. Subsequent data writes / queries against the new
-            // shape are guaranteed to land on a backend that has observed the schema.
-            fenceOnRevision(client, opt, "createTable:" + model.getName());
-        } catch (BanyanDBException ex) {
-            throw new StorageException("fail to create schema " + model.getName(), ex);
+        } else {
+            PropertyModel propertyModel = MetadataRegistry.INSTANCE.registerPropertyModel(model, config);
+            Property property = propertyModel.getProperty();
+            log.debug("BanyanDB DDL: define property {}", nameOf(property.getMetadata()));
+            try {
+                opt.recordModRevision(client.define(property));
+                opt.recordOutcome("property", nameOf(property.getMetadata()),
+                    StorageManipulationOpt.Outcome.CREATED, null);
+            } catch (BanyanDBException ex) {
+                if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
+                    log.debug("BanyanDB property {} already created by another OAP node", model.getName());
+                } else {
+                    throw ex;
+                }
+            }
         }
     }
 
@@ -781,7 +788,8 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
 
     private ResourceExist checkResourceExistence(MetadataRegistry.SchemaMetadata metadata,
                                            BanyanDBClient client,
-                                           StorageManipulationOpt opt) throws BanyanDBException {
+                                           StorageManipulationOpt opt,
+                                           List<SchemaChange> changes) throws BanyanDBException {
         ResourceExist resourceExist;
         Group.Builder gBuilder
             = Group.newBuilder()
@@ -883,31 +891,40 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
         // OAP on no-init. Create is gated on createMissing and update on !failOnShapeMismatch
         // so runtimePeerVerify stays read-only even though it is not deferred.
         if (!deferDDLToInitNode(opt) && !groupAligned.contains(metadata.getGroup())) {
+            final Group group = gBuilder.build();
             if (!resourceExist.isHasGroup()) {
                 // create the group if not exist
                 if (opt.getFlags().isCreateMissing()) {
-                    try {
-                        Group g = client.define(gBuilder.build());
-                        if (g != null) {
-                            log.debug("BanyanDB DDL: define group {}", g);
-                            opt.recordOutcome("group", g.getMetadata().getName(), StorageManipulationOpt.Outcome.CREATED, null);
+                    changes.add(() -> {
+                        try {
+                            Group g = client.define(group);
+                            if (g != null) {
+                                log.debug("BanyanDB DDL: define group {}", g);
+                                opt.recordOutcome("group", g.getMetadata().getName(), StorageManipulationOpt.Outcome.CREATED, null);
+                            }
+                        } catch (BanyanDBException ex) {
+                            if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
+                                log.debug("BanyanDB group {} already created by another OAP node", metadata.getGroup());
+                            } else {
+                                throw ex;
+                            }
                         }
-                    } catch (BanyanDBException ex) {
-                        if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
-                            log.debug("BanyanDB group {} already created by another OAP node", metadata.getGroup());
-                        } else {
-                            throw ex;
-                        }
-                    }
+                        groupAligned.add(metadata.getGroup());
+                    });
+                    return resourceExist;
                 }
             } else {
                 // update the group if necessary
                 if (!opt.getFlags().isFailOnShapeMismatch()) {
                     if (this.checkGroup(metadata, client)) {
-                        log.debug("BanyanDB DDL: update group {}", gBuilder.build());
-                        opt.recordModRevision(client.update(gBuilder.build()));
-                        opt.recordOutcome("group", metadata.getGroup(), StorageManipulationOpt.Outcome.UPDATED,
-                            "shards, segment interval, TTL, lifecycle stages or trace pipeline changed");
+                        changes.add(() -> {
+                            log.debug("BanyanDB DDL: update group {}", group);
+                            opt.recordModRevision(client.update(group));
+                            opt.recordOutcome("group", metadata.getGroup(), StorageManipulationOpt.Outcome.UPDATED,
+                                "shards, segment interval, TTL, lifecycle stages or trace pipeline changed");
+                            groupAligned.add(metadata.getGroup());
+                        });
+                        return resourceExist;
                     } else {
                         opt.recordOutcome("group", metadata.getGroup(), StorageManipulationOpt.Outcome.MATCHED,
                             "shards, segment interval, TTL, lifecycle stages and trace pipeline match");
@@ -929,16 +946,21 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
             return;
         }
         for (TopNAggregation topNSpec : schema.getTopNSpecs().values()) {
-            try {
-                opt.recordModRevision(client.define(topNSpec));
-                log.debug("BanyanDB DDL: define TopN aggregation {}", topNSpec);
-                opt.recordOutcome("topN", nameOf(topNSpec.getMetadata()), StorageManipulationOpt.Outcome.CREATED, null);
-            } catch (BanyanDBException ex) {
-                if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
-                    log.debug("BanyanDB TopN aggregation {} already created by another OAP node", nameOf(topNSpec.getMetadata()));
-                } else {
-                    throw ex;
-                }
+            defineTopNAggregation(topNSpec, client, opt);
+        }
+    }
+
+    private void defineTopNAggregation(TopNAggregation topNSpec, BanyanDBClient client,
+                                       StorageManipulationOpt opt) throws BanyanDBException {
+        try {
+            opt.recordModRevision(client.define(topNSpec));
+            log.debug("BanyanDB DDL: define TopN aggregation {}", topNSpec);
+            opt.recordOutcome("topN", nameOf(topNSpec.getMetadata()), StorageManipulationOpt.Outcome.CREATED, null);
+        } catch (BanyanDBException ex) {
+            if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
+                log.debug("BanyanDB TopN aggregation {} already created by another OAP node", nameOf(topNSpec.getMetadata()));
+            } else {
+                throw ex;
             }
         }
     }
@@ -974,19 +996,6 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
     private void markIndexRuleProcessed(IndexRule indexRule) {
         groupIndexRules.computeIfAbsent(indexRule.getMetadata().getGroup(), k -> new HashMap<>())
                        .put(indexRule.getMetadata().getName(), indexRule);
-    }
-
-    /**
-     * Whether the primary resource check that started recording at outcome index {@code from} updated the resource.
-     */
-    private static boolean updatedSince(StorageManipulationOpt opt, int from) {
-        final List<StorageManipulationOpt.ResourceOutcome> outcomes = opt.getOutcomes();
-        for (int i = from; i < outcomes.size(); i++) {
-            if (outcomes.get(i).getStatus() == StorageManipulationOpt.Outcome.UPDATED) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -1050,14 +1059,15 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
     }
 
     /**
-     * Checks a present measure against its declared shape and brings it in line as far as {@code opt} allows
-     * ({@link #reconcileShape}).
+     * Checks a present measure against its declared shape and collects the update that brings it in line, as far as
+     * {@code opt} allows ({@link #collectShapeUpdate}).
      *
-     * @return {@code true} when the live measure now has the declared shape (it already had, or it was updated);
-     *         {@code false} when a difference was left unapplied. Callers then skip the dependent index rules,
-     *         binding and TopN, so a binding never points at tags the live measure doesn't have.
+     * @return {@code true} when the live measure has the declared shape, or gets it when the collected update is
+     *         applied; {@code false} when a difference is left unapplied. Callers then skip the dependent index
+     *         rules, binding and TopN, so a binding never points at tags the live measure doesn't have.
      */
-    private boolean checkMeasure(Measure measure, BanyanDBClient client, StorageManipulationOpt opt) throws BanyanDBException {
+    private boolean checkMeasure(Measure measure, BanyanDBClient client, StorageManipulationOpt opt,
+                                 List<SchemaChange> changes) throws BanyanDBException {
         Measure hisMeasure = client.findMeasure(measure.getMetadata().getGroup(), measure.getMetadata().getName());
         if (hisMeasure == null) {
             throw new IllegalStateException("Measure: " + measure.getMetadata().getName() + " exist but can't find it from BanyanDB server");
@@ -1076,14 +1086,15 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
             .named("tags", tagsOf(hisMeasure.getTagFamiliesList()), tagsOf(measure.getTagFamiliesList()))
             .named("fields", fieldsOf(hisMeasure.getFieldsList()), fieldsOf(measure.getFieldsList()))
             .toString();
-        return reconcileShape(opt, "measure", name, isPurelyAdditiveMeasure(measure, hisMeasure), diff,
+        return collectShapeUpdate(changes, opt, "measure", name, isPurelyAdditiveMeasure(measure, hisMeasure), diff,
             () -> client.update(preserveLiveFieldEncoding(measure, hisMeasure)));
     }
 
     /**
      * Checks a present stream against its declared shape; see {@link #checkMeasure}.
      */
-    private boolean checkStream(Stream stream, BanyanDBClient client, StorageManipulationOpt opt) throws BanyanDBException {
+    private boolean checkStream(Stream stream, BanyanDBClient client, StorageManipulationOpt opt,
+                                 List<SchemaChange> changes) throws BanyanDBException {
         Stream hisStream = client.findStream(stream.getMetadata().getGroup(), stream.getMetadata().getName());
         if (hisStream == null) {
             throw new IllegalStateException("Stream: " + stream.getMetadata().getName() + " exist but can't find it from BanyanDB server");
@@ -1098,14 +1109,15 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
             .scalar("entity", hisStream.getEntity().getTagNamesList(), stream.getEntity().getTagNamesList())
             .named("tags", tagsOf(hisStream.getTagFamiliesList()), tagsOf(stream.getTagFamiliesList()))
             .toString();
-        return reconcileShape(opt, "stream", name, isPurelyAdditiveStream(stream, hisStream), diff,
+        return collectShapeUpdate(changes, opt, "stream", name, isPurelyAdditiveStream(stream, hisStream), diff,
             () -> client.update(stream));
     }
 
     /**
      * Checks a present trace against its declared shape; see {@link #checkMeasure}.
      */
-    private boolean checkTrace(Trace trace, BanyanDBClient client, StorageManipulationOpt opt) throws BanyanDBException {
+    private boolean checkTrace(Trace trace, BanyanDBClient client, StorageManipulationOpt opt,
+                                 List<SchemaChange> changes) throws BanyanDBException {
         Trace hisTrace = client.findTrace(trace.getMetadata().getGroup(), trace.getMetadata().getName());
         if (hisTrace == null) {
             throw new IllegalStateException("Trace: " + trace.getMetadata().getName() + " exist but can't find it from BanyanDB server");
@@ -1122,7 +1134,7 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
             .scalar("timestamp tag", hisTrace.getTimestampTagName(), trace.getTimestampTagName())
             .named("tags", traceTagsOf(hisTrace.getTagsList()), traceTagsOf(trace.getTagsList()))
             .toString();
-        return reconcileShape(opt, "trace", name, isPurelyAdditiveTrace(trace, hisTrace), diff,
+        return collectShapeUpdate(changes, opt, "trace", name, isPurelyAdditiveTrace(trace, hisTrace), diff,
             () -> client.update(trace));
     }
 
@@ -1130,7 +1142,8 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
      * Checks a present property definition against its declared shape. The property engine is schemaless, so
      * any difference counts as additive: boot updates it too.
      */
-    private void checkProperty(Property property, BanyanDBClient client, StorageManipulationOpt opt) throws BanyanDBException {
+    private void checkProperty(Property property, BanyanDBClient client, StorageManipulationOpt opt,
+                               List<SchemaChange> changes) throws BanyanDBException {
         Property hisProperty = client.findPropertyDefinition(property.getMetadata().getGroup(), property.getMetadata().getName());
         if (hisProperty == null) {
             throw new IllegalStateException("Property: " + property.getMetadata().getName() + " exist but can't find it from BanyanDB server");
@@ -1144,30 +1157,32 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
         final String diff = new ShapeDiff()
             .named("tags", propertyTagsOf(hisProperty.getTagsList()), propertyTagsOf(property.getTagsList()))
             .toString();
-        reconcileShape(opt, "property", name, true, diff, () -> client.update(property));
+        collectShapeUpdate(changes, opt, "property", name, true, diff, () -> client.update(property));
     }
 
     /**
-     * A present resource differs from its declared shape. Applies the difference when {@code opt} allows it — any
+     * A present resource differs from its declared shape. Collects the update when {@code opt} allows it — any
      * difference on {@link StorageManipulationOpt.Mode#RUNTIME_APPLY}, an additive one on
-     * {@link StorageManipulationOpt.Mode#BOOT_INSTALL} — and records {@code UPDATED}; otherwise records the outcome
-     * for an unapplied difference ({@link StorageManipulationOpt#unappliedDifference()}).
+     * {@link StorageManipulationOpt.Mode#BOOT_INSTALL} — which records {@code UPDATED} when it is applied; otherwise
+     * records the outcome for an unapplied difference ({@link StorageManipulationOpt#unappliedDifference()}).
      *
      * <p>When the difference is left unapplied, the caller leaves the resource's index rules and binding alone too:
      * reconciling them would point the binding at the declared tag list while the live resource still carries the
      * old one (a tag dropped from the model but kept on the backend loses its rule, and the orphan rule becomes
      * unqueryable). So either everything on the resource has the declared shape, or nothing on it is touched.
      *
-     * @return {@code true} when the live resource now has the declared shape
+     * @return {@code true} when the update was collected
      */
-    private static boolean reconcileShape(final StorageManipulationOpt opt, final String kind, final String name,
-                                          final boolean additive, final String diff,
-                                          final SchemaUpdate update) throws BanyanDBException {
+    private static boolean collectShapeUpdate(final List<SchemaChange> changes, final StorageManipulationOpt opt,
+                                              final String kind, final String name, final boolean additive,
+                                              final String diff, final SchemaUpdate update) {
         final StorageManipulationOpt.Flags flags = opt.getFlags();
         if (flags.isUpdateOnMismatch() || additive && flags.isApplyAdditiveOnMismatch()) {
-            log.debug("BanyanDB DDL: update {} {}: {}", kind, name, diff);
-            opt.recordModRevision(update.apply());
-            opt.recordOutcome(kind, name, StorageManipulationOpt.Outcome.UPDATED, diff);
+            changes.add(() -> {
+                log.debug("BanyanDB DDL: update {} {}: {}", kind, name, diff);
+                opt.recordModRevision(update.apply());
+                opt.recordOutcome(kind, name, StorageManipulationOpt.Outcome.UPDATED, diff);
+            });
             return true;
         }
         final StorageManipulationOpt.Outcome outcome = opt.unappliedDifference();
@@ -1184,6 +1199,12 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
     @FunctionalInterface
     private interface SchemaUpdate {
         long apply() throws BanyanDBException;
+    }
+
+    /** One change {@link #checkCompatible} found necessary and {@link #install} applies. */
+    @FunctionalInterface
+    private interface SchemaChange {
+        void apply() throws BanyanDBException;
     }
 
     /**
@@ -1410,19 +1431,20 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
     }
 
     /**
-     * Check if the index rules exist and update them if necessary. In
+     * Check if the index rules exist and collect their creation or update if necessary. In
      * {@link StorageManipulationOpt#isRuntimePeerVerify() verify} mode the writes are
      * skipped and {@link StorageManipulationOpt.Outcome#RUNTIME_PEER_SCHEMA_ABSENT} /
      * {@link StorageManipulationOpt.Outcome#RUNTIME_PEER_SCHEMA_DIFFERENT} is recorded instead —
      * {@link ModelInstaller#whenCreating} turns that into a failed startup.
      */
-    private void checkIndexRules(String modelName, List<IndexRule> indexRules, boolean primaryUpdated,
-                                 BanyanDBClient client, StorageManipulationOpt opt) throws BanyanDBException {
+    private void checkIndexRules(String modelName, List<IndexRule> indexRules, boolean primaryDiffers,
+                                 BanyanDBClient client, StorageManipulationOpt opt,
+                                 List<SchemaChange> changes) throws BanyanDBException {
         for (IndexRule indexRule : indexRules) {
             if (isIndexRuleProcessed(modelName, indexRule)) {
                 // Another model of the group already checked this rule. An unchanged resource stops here, as it
-                // always has; one this call just updated may declare new rules after the shared one.
-                if (primaryUpdated) {
+                // always has; one this check found different may declare new rules after the shared one.
+                if (primaryDiffers) {
                     continue;
                 }
                 return;
@@ -1436,17 +1458,7 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                         "IndexRule absent on backend; createMissing flag is off — refusing to define");
                     continue;
                 }
-                try {
-                    log.debug("BanyanDB DDL: define index rule {}", indexRule);
-                    opt.recordModRevision(client.define(indexRule));
-                    opt.recordOutcome("indexRule", nameOf(indexRule.getMetadata()), StorageManipulationOpt.Outcome.CREATED, null);
-                } catch (BanyanDBException ex) {
-                    if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
-                        log.debug("BanyanDB index rule {} already created by another OAP node", nameOf(indexRule.getMetadata()));
-                    } else {
-                        throw ex;
-                    }
-                }
+                changes.add(() -> opt.recordModRevision(defineIndexRule(modelName, indexRule, client, opt)));
             } else {
                 boolean equals = hisIndexRule.toBuilder()
                                              .clearUpdatedAt()
@@ -1456,6 +1468,7 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                                              .equals(indexRule.toBuilder().clearUpdatedAt().clearCreatedAt().clearMetadata().build());
                 if (equals) {
                     opt.recordOutcome("indexRule", nameOf(indexRule.getMetadata()), StorageManipulationOpt.Outcome.MATCHED, null);
+                    markIndexRuleProcessed(indexRule);
                 } else {
                     if (opt.getFlags().isFailOnShapeMismatch()) {
                         opt.recordOutcome("indexRule", nameOf(indexRule.getMetadata()),
@@ -1463,19 +1476,21 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                             "IndexRule shape mismatch on backend; failOnShapeMismatch flag is on — refusing to update");
                         continue;
                     }
-                    log.debug("BanyanDB DDL: update index rule {} from: {} to: {}", nameOf(indexRule.getMetadata()),
-                        hisIndexRule, indexRule);
-                    opt.recordModRevision(client.update(indexRule));
-                    opt.recordOutcome("indexRule", nameOf(indexRule.getMetadata()), StorageManipulationOpt.Outcome.UPDATED,
-                        "rule definition changed");
+                    changes.add(() -> {
+                        log.debug("BanyanDB DDL: update index rule {} from: {} to: {}", nameOf(indexRule.getMetadata()),
+                            hisIndexRule, indexRule);
+                        opt.recordModRevision(client.update(indexRule));
+                        opt.recordOutcome("indexRule", nameOf(indexRule.getMetadata()), StorageManipulationOpt.Outcome.UPDATED,
+                            "rule definition changed");
+                        markIndexRuleProcessed(indexRule);
+                    });
                 }
             }
-            markIndexRuleProcessed(indexRule);
         }
     }
 
     /**
-     * Check if the index rule binding exists and update it if necessary. In
+     * Check if the index rule binding exists and collect its creation or update if necessary. In
      * {@link StorageManipulationOpt#isRuntimePeerVerify() verify} mode skip the write and
      * record {@link StorageManipulationOpt.Outcome#RUNTIME_PEER_SCHEMA_ABSENT} /
      * {@link StorageManipulationOpt.Outcome#RUNTIME_PEER_SCHEMA_DIFFERENT}.
@@ -1485,7 +1500,8 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                                        String name,
                                        BanyandbCommon.Catalog catalog,
                                        BanyanDBClient client,
-                                       StorageManipulationOpt opt) throws BanyanDBException {
+                                       StorageManipulationOpt opt,
+                                       List<SchemaChange> changes) throws BanyanDBException {
         if (indexRules.isEmpty()) {
             return;
         }
@@ -1510,17 +1526,8 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                     "IndexRuleBinding absent on backend; createMissing flag is off — refusing to define");
                 return;
             }
-            try {
-                opt.recordModRevision(client.define(indexRuleBinding));
-                log.debug("BanyanDB DDL: define index rule binding {}", indexRuleBinding);
-                opt.recordOutcome("indexRuleBinding", group + "/" + name, StorageManipulationOpt.Outcome.CREATED, null);
-            } catch (BanyanDBException ex) {
-                if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
-                    log.debug("BanyanDB index rule binding {}/{} already created by another OAP node", group, name);
-                } else {
-                    throw ex;
-                }
-            }
+            changes.add(() -> opt.recordModRevision(
+                defineIndexRuleBinding(indexRules, group, name, catalog, client, opt)));
         } else {
             boolean equals = hisIndexRuleBinding.toBuilder()
                                                 .clearUpdatedAt()
@@ -1539,27 +1546,30 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                         "IndexRuleBinding shape mismatch on backend; failOnShapeMismatch flag is on — refusing to update");
                     return;
                 }
-                // update binding and use the same begin expire time
-                opt.recordModRevision(client.update(indexRuleBinding.toBuilder()
-                                              .setBeginAt(hisIndexRuleBinding.getBeginAt())
-                                              .setExpireAt(hisIndexRuleBinding.getExpireAt())
-                                              .build()));
-                log.debug("BanyanDB DDL: update index rule binding {}/{} from: {} to: {}", group, name,
-                    hisIndexRuleBinding, indexRuleBinding);
-                opt.recordOutcome("indexRuleBinding", group + "/" + name, StorageManipulationOpt.Outcome.UPDATED,
-                    "rules " + hisIndexRuleBinding.getRulesList() + " → " + indexRuleNames);
+                changes.add(() -> {
+                    // update binding and use the same begin expire time
+                    opt.recordModRevision(client.update(indexRuleBinding.toBuilder()
+                                                  .setBeginAt(hisIndexRuleBinding.getBeginAt())
+                                                  .setExpireAt(hisIndexRuleBinding.getExpireAt())
+                                                  .build()));
+                    log.debug("BanyanDB DDL: update index rule binding {}/{} from: {} to: {}", group, name,
+                        hisIndexRuleBinding, indexRuleBinding);
+                    opt.recordOutcome("indexRuleBinding", group + "/" + name, StorageManipulationOpt.Outcome.UPDATED,
+                        "rules " + hisIndexRuleBinding.getRulesList() + " → " + indexRuleNames);
+                });
             }
         }
     }
 
     /**
-     * Check if the TopN aggregation exists and update it if necessary.
+     * Check if the TopN aggregation exists and collect its creation or update if necessary.
      * If the TopN rules are not used, will be checked and deleted after install, in the `BanyanDBStorageProvider.notifyAfterCompleted()`.
      * In {@link StorageManipulationOpt#isRuntimePeerVerify() verify} mode skip the write
      * and record {@link StorageManipulationOpt.Outcome#RUNTIME_PEER_SCHEMA_ABSENT} /
      * {@link StorageManipulationOpt.Outcome#RUNTIME_PEER_SCHEMA_DIFFERENT}.
      */
-    private void checkTopNAggregation(Model model, BanyanDBClient client, StorageManipulationOpt opt) throws BanyanDBException {
+    private void checkTopNAggregation(Model model, BanyanDBClient client, StorageManipulationOpt opt,
+                                      List<SchemaChange> changes) throws BanyanDBException {
         MetadataRegistry.Schema schema = MetadataRegistry.INSTANCE.findMetadata(model);
         if (schema.getTopNSpecs() == null) {
             return;
@@ -1574,17 +1584,7 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                         "TopNAggregation absent on backend; createMissing flag is off — refusing to define");
                     continue;
                 }
-                try {
-                    opt.recordModRevision(client.define(topNAggregation));
-                    log.debug("BanyanDB DDL: define TopN aggregation {}", topNAggregation);
-                    opt.recordOutcome("topN", schema.getMetadata().getGroup() + "/" + topNName, StorageManipulationOpt.Outcome.CREATED, null);
-                } catch (BanyanDBException ex) {
-                    if (ex.getStatus().equals(Status.Code.ALREADY_EXISTS)) {
-                        log.debug("BanyanDB TopN aggregation {} already created by another OAP node", topNName);
-                    } else {
-                        throw ex;
-                    }
-                }
+                changes.add(() -> defineTopNAggregation(topNAggregation, client, opt));
             } else {
                 boolean equals = hisTopNAggregation.toBuilder()
                                                    .clearUpdatedAt()
@@ -1601,11 +1601,13 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
                             "TopNAggregation shape mismatch on backend; failOnShapeMismatch flag is on — refusing to update");
                         continue;
                     }
-                    opt.recordModRevision(client.update(topNAggregation));
-                    log.debug("BanyanDB DDL: update TopN aggregation {} from: {} to: {}", topNName,
-                        hisTopNAggregation, topNAggregation);
-                    opt.recordOutcome("topN", schema.getMetadata().getGroup() + "/" + topNName, StorageManipulationOpt.Outcome.UPDATED,
-                        "aggregation changed");
+                    changes.add(() -> {
+                        opt.recordModRevision(client.update(topNAggregation));
+                        log.debug("BanyanDB DDL: update TopN aggregation {} from: {} to: {}", topNName,
+                            hisTopNAggregation, topNAggregation);
+                        opt.recordOutcome("topN", schema.getMetadata().getGroup() + "/" + topNName, StorageManipulationOpt.Outcome.UPDATED,
+                            "aggregation changed");
+                    });
                 }
             }
         }
@@ -1666,6 +1668,11 @@ public class BanyanDBIndexInstaller extends ModelInstaller {
         private MetadataRegistry.Kind kind;
         private String group;
         private boolean groupExist;
+        /**
+         * What to apply, in this order: the group, the resource, its index rules, binding and TopN aggregations. A
+         * missing resource is not among them, {@link #isTableExist()} tells it.
+         */
+        private final List<SchemaChange> changes = new ArrayList<>();
 
         protected InstallInfoBanyanDB(Model model) {
             super(model);

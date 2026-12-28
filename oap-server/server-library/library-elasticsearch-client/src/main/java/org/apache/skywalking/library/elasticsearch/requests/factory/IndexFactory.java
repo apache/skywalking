@@ -33,6 +33,13 @@ public interface IndexFactory {
     HttpRequest get(String index);
 
     /**
+     * Returns a request to list the indices, open and closed, whose name or one of whose aliases matches
+     * {@code pattern}, a name with wildcards. The response holds their names and aliases, not their mappings and
+     * settings, so it stays small with thousands of indices.
+     */
+    HttpRequest list(String pattern);
+
+    /**
      * Returns a request to create an index of name {@code index}.
      */
     HttpRequest create(String index,
