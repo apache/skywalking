@@ -186,8 +186,7 @@ final class BanyanDBQueryITSupport implements Closeable {
             final Model model = new StorageModels().add(
                 storageClass, scopeId, storage, StorageManipulationOpt.runtimeApply());
             final BanyanDBIndexInstaller installer = new BanyanDBIndexInstaller(client, moduleManager, config);
-            installer.isExists(model, StorageManipulationOpt.runtimeApply());
-            installer.createTable(model);
+            installer.whenCreating(model, StorageManipulationOpt.runtimeApply());
             return model;
         }
     }

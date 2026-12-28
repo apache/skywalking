@@ -65,6 +65,15 @@ public interface ModelRegistry extends Service {
 
     interface CreatingListener {
         /**
+         * Invoked once, when the listener is added, before the first {@link #whenCreating}. It receives every model
+         * registered so far, so a storage installer can read what is installed and settle how to install before it
+         * changes anything. At this point of the boot these are all the models declared by a stream class; models
+         * generated from OAL, MAL and runtime rules are registered later.
+         */
+        default void preInstallCheck(List<Model> models) throws StorageException {
+        }
+
+        /**
          * Invoked when a model is registered via {@link ModelRegistry#add}. Listeners receive
          * the {@link StorageManipulationOpt} the caller threaded through the registry — skip
          * server-side DDL when {@link StorageManipulationOpt#isRuntimeLocalOnly()}, and record
