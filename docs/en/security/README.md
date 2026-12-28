@@ -180,7 +180,7 @@ keyword is returned in clear text. Settings that can carry a credential under su
 When a configuration carries credentials, add keywords that match its keys. A keyword for a
 JSON-string setting or for `jdbcUrl` hides the whole value, including the parts that are not
 secret. `SW_DEBUGGING_QUERY_KEYWORDS_FOR_MASKING_SECRETS` replaces the whole list, so keep the
-default keywords when you set it, and separate the keywords with commas only, without spaces:
+default keywords when you set it, and separate the keywords with commas:
 
 ```shell
 export SW_DEBUGGING_QUERY_KEYWORDS_FOR_MASKING_SECRETS=user,password,trustStorePass,keyStorePass,token,accessKey,secretKey,authentication,jaas,keystore.key,expression,kafkaConsumerConfig,kafkaProducerConfig,jdbcUrl
