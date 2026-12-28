@@ -1,8 +1,8 @@
 # How to use the Docker images
 
-## Start the storage, OAP and Booster UI with docker-compose
+## Start the storage, OAP and Horizon UI with docker-compose
 
-As a quick start, you can use our one-liner script to start ElasticSearch or [BanyanDB](https://skywalking.apache.org/docs/skywalking-banyandb/next/readme/) as the storage, OAP server and Booster UI, please make sure you have installed Docker.
+As a quick start, you can use our one-liner script to start ElasticSearch or [BanyanDB](https://skywalking.apache.org/docs/skywalking-banyandb/next/readme/) as the storage, OAP server and Horizon UI, please make sure you have installed Docker.
 The versions of the OAP and BanyanDB images are the latest release versions. 
 
 **Linux, macOS, Windows (WSL)**

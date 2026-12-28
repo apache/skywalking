@@ -1,5 +1,5 @@
 # OAP backend dependency management
-> This section is only applicable to dependencies of the OAP server and UI.
+> This section is only applicable to dependencies of the OAP server.
 
 As one of the Top Level Projects of The Apache Software Foundation (ASF), SkyWalking must follow the [ASF 3RD PARTY LICENSE POLICY](https://apache.org/legal/resolved.html). So if you're adding new dependencies to the project, you should make sure that the new dependencies would not break the policy, and add their LICENSE and NOTICE to the project.
 

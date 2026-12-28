@@ -159,7 +159,7 @@ trustStorePass=zzz
 keyStorePass=aaa
 ```
 
-The major difference between using `user, password, trustStorePass, keyStorePass` configs in the `application.yaml` file is that the **Secrets Management File** is being watched by the OAP server.
+The major difference between using `user, password, trustStorePass, keyStorePass` configs in the `application.yml` file is that the **Secrets Management File** is being watched by the OAP server.
 Once it is changed manually or through a 3rd party tool, such as [Vault](https://github.com/hashicorp/vault),
 the storage provider will use the new username, password, JKS password, and keystore password to establish the connection and close the old one. If the information exists in the file,
 the `user/password/trustStorePass/keyStorePass` will be overridden.

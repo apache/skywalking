@@ -27,13 +27,6 @@ SW_OAP_IMAGE_REPO="skywalking/oap"
 SW_OAP_IMAGE_TAG="latest"
 
 ##############################################################################
-# SkyWalking UI
-##############################################################################
-SW_UI_IMAGE_MODE="local"
-SW_UI_IMAGE_REPO="skywalking/ui"
-SW_UI_IMAGE_TAG="latest"
-
-##############################################################################
 # BanyanDB
 ##############################################################################
 SW_BANYANDB_IMAGE_REPO="ghcr.io/apache/skywalking-banyandb"
@@ -43,7 +36,7 @@ SW_BANYANDB_IMAGE_TAG="754b34e0d3835011bf8b2efbbd64d1ae4a0d027f"
 # SkyWalking Helm Chart
 ##############################################################################
 SW_HELM_CHART="oci://ghcr.io/apache/skywalking-helm/skywalking-helm"
-SW_KUBERNETES_COMMIT_SHA="6fe5e6f0d3b7686c6be0457733e825ee68cb9b35"
+SW_KUBERNETES_COMMIT_SHA="da0e267f877b9b8e5f7728ae4ea7dc7723a2a073"
 
 ##############################################################################
 # Istio

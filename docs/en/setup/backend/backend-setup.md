@@ -1,16 +1,15 @@
 # Backend setup
 SkyWalking's backend distribution package consists of the following parts:
 
-1. **bin/cmd scripts**: Located in the `/bin` folder. Includes startup Linux shell and Windows cmd scripts for the backend server and UI startup.
+1. **bin/cmd scripts**: Located in the `/bin` folder. Includes startup Linux shell and Windows cmd scripts for the backend server.
 
-2. **Backend config**: Located in the `/config` folder. Includes settings files of the backend, which are:
+2. **Backend config**: Located in the `/config` folder. Includes settings files of the backend, such as:
     * `application.yml`
-    * `log4j.xml`
+    * `bydb.yml`
+    * `log4j2.xml`
     * `alarm-settings.yml`
 
 3. **Libraries of backend**: Located in the `/oap-libs` folder. All dependencies of the backend can be found there.
-
-4. **Webapp env**: Located in the `webapp` folder. UI frontend jar file can be found here, together with its `webapp.yml` setting file.
 
 ## Requirements and default settings
 
@@ -36,12 +35,12 @@ docker run -d \
   standalone
 ```
 
-You can use `bin/startup.sh` (or cmd) to start up the OAP server and UI with their default settings, 
+You can use `bin/startup.sh` (or cmd) to start up the OAP server with its default settings,
 OAP listens on `0.0.0.0/11800` for gRPC APIs and `0.0.0.0/12800` for HTTP APIs.
 
 In Java, DotNetCore, Node.js, and Istio agents/probes, you should set the gRPC service address to `ip/host:11800`, and IP/host should be where your OAP is. 
 
-UI listens on `8080` port and request `127.0.0.1/12800` to run a GraphQL query.
+The package does not include a UI. Read [UI setup](ui-setup.md) to run Horizon UI and connect it to OAP.
 
 ### Interaction
 
@@ -50,7 +49,8 @@ Before deploying Skywalking in your distributed environment, you should learn ab
 <img src="https://skywalking.apache.org/doc-graph/communication-net.png"/>
 
 - Most native agents and probes, including language-based or mesh probes, use gRPC service (`core/default/gRPC*` in `application.yml`) to report data to the backend. Also, the REST service is supported in JSON format.
-- UI uses GraphQL (HTTP) query to access the backend, also in REST service (`core/default/rest*` in `application.yml`).
+- UI uses GraphQL (HTTP) query to access the backend, also in REST service (`core/default/rest*` in `application.yml`),
+  and the [Admin API](admin-api/readme.md) (`admin-server/default/*`) to manage dashboards and rules.
 
 
 ## Startup script
@@ -141,16 +141,13 @@ storage:
       dataSource.useServerPrepStmts: ${SW_DATA_SOURCE_USE_SERVER_PREP_STMTS:true}
     metadataQueryMaxSize: ${SW_STORAGE_MYSQL_QUERY_MAX_SIZE:5000}
   banyandb:
-    targets: ${SW_STORAGE_BANYANDB_TARGETS:127.0.0.1:17912}
-    maxBulkSize: ${SW_STORAGE_BANYANDB_MAX_BULK_SIZE:10000}
-    flushInterval: ${SW_STORAGE_BANYANDB_FLUSH_INTERVAL:15}
-    flushTimeout: ${SW_STORAGE_BANYANDB_FLUSH_TIMEOUT:10}
+    # Since 10.2.0, the banyandb configuration is separated to an independent configuration file: `bydb.yml`.
 ```
 
 1. **`storage`** is the module.
 1. **`selector`** selects one out of all providers listed below. The unselected ones take no effect as if they were deleted.
 1. **`default`** is the default implementor of the core module.
-1. `driver`, `url`, ... `metadataQueryMaxSize` are all setting items of the implementor.
+1. `properties`, ... `metadataQueryMaxSize` are all setting items of the implementor.
 
 At the same time, there are two types of modules: required and optional. The required modules provide the skeleton of the backend.
 Even though their modular design supports pluggability, removing those modules does not serve any purpose. For optional modules, some of them have

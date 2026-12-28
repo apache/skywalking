@@ -11,7 +11,7 @@ If not mentioned, it will not be supported by default.
 
 ### [Log queries](https://grafana.com/docs/loki/latest/logql/log_queries/)
 The picture bellow is LogQL syntax in log queries:
-<img src="https://grafana.com/docs/loki/latest/logql/log_queries/query_components.png"/>
+<img src="https://grafana.com/docs/loki/latest/query/log_queries/query_components.png"/>
 
 The expression supported by LogQL is composed of the following parts (expression with [✅] is implemented in SkyWalking):
 - [x] `stream selector`：The stream selector determines which log streams to include in a query’s results by labels.
