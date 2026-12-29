@@ -40,6 +40,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.cluster.ClusterCoordinator;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
@@ -60,6 +61,11 @@ public class EtcdCoordinator extends ClusterCoordinator {
     private static final Gson GSON = new Gson().newBuilder().create();
     private static final long LEASE_TTL_SECONDS = 30;
     private static final long REGISTER_RETRY_SECONDS = 5;
+    /**
+     * Without a limit, the etcd client waits until etcd answers, so a registration during an outage would not fail and
+     * nothing would be retried or logged.
+     */
+    private static final long REGISTER_TIMEOUT_SECONDS = 10;
     private final ModuleDefineHolder manager;
     private final ClusterModuleEtcdConfig config;
     private volatile Address selfAddress;
@@ -161,13 +167,15 @@ public class EtcdCoordinator extends ClusterCoordinator {
         }
     }
 
-    private void register(final ByteSequence key,
-                          final ByteSequence instance) throws ExecutionException, InterruptedException {
+    private void register(final ByteSequence key, final ByteSequence instance)
+        throws ExecutionException, InterruptedException, TimeoutException {
         final Lease leaseClient = client.getLeaseClient();
-        final long leaseID = leaseClient.grant(LEASE_TTL_SECONDS).get().getID();
+        final long leaseID = leaseClient.grant(LEASE_TTL_SECONDS, REGISTER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                                        .get()
+                                        .getID();
         client.getKVClient()
               .put(key, instance, PutOption.newBuilder().withLeaseId(leaseID).build())
-              .get();
+              .get(REGISTER_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         healthChecker.health();
 
         // The etcd client renews the lease until it calls onError or onCompleted, and etcd deletes the registration

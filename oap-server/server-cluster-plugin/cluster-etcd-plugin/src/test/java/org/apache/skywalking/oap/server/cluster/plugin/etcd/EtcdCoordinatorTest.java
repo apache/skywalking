@@ -22,6 +22,7 @@ import io.etcd.jetcd.ByteSequence;
 import io.etcd.jetcd.Client;
 import io.etcd.jetcd.KV;
 import io.etcd.jetcd.Lease;
+import io.etcd.jetcd.kv.PutResponse;
 import io.etcd.jetcd.lease.LeaseGrantResponse;
 import io.etcd.jetcd.lease.LeaseKeepAliveResponse;
 import io.etcd.jetcd.options.PutOption;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.apache.skywalking.oap.server.core.cluster.RemoteInstance;
 import org.apache.skywalking.oap.server.core.cluster.ServiceRegisterException;
 import org.apache.skywalking.oap.server.core.remote.client.Address;
@@ -47,8 +49,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class EtcdCoordinatorTest {
@@ -103,7 +109,7 @@ class EtcdCoordinatorTest {
      */
     @Test
     void registersAgainWhenTheLeaseRunsOut() throws Exception {
-        when(leases.grant(anyLong())).thenReturn(granted(1), granted(2), granted(3));
+        when(leases.grant(anyLong(), eq(10L), eq(TimeUnit.SECONDS))).thenReturn(granted(1), granted(2), granted(3));
         coordinator.registerRemote(new RemoteInstance(new Address("10.0.0.1", 11800, true)));
 
         renewals.get(0).onCompleted();
@@ -120,7 +126,7 @@ class EtcdCoordinatorTest {
      */
     @Test
     void registersAgainWhenEtcdDoesNotKnowTheLease() throws Exception {
-        when(leases.grant(anyLong())).thenReturn(granted(1), granted(2));
+        when(leases.grant(anyLong(), eq(10L), eq(TimeUnit.SECONDS))).thenReturn(granted(1), granted(2));
         coordinator.registerRemote(new RemoteInstance(new Address("10.0.0.1", 11800, true)));
         final RuntimeException notFound = new RuntimeException("etcdserver: requested lease not found");
 
@@ -135,7 +141,8 @@ class EtcdCoordinatorTest {
 
     @Test
     void keepsTryingUntilItIsRegisteredAgain() throws Exception {
-        when(leases.grant(anyLong())).thenReturn(granted(1), failed(), failed(), granted(2));
+        when(leases.grant(anyLong(), eq(10L), eq(TimeUnit.SECONDS)))
+            .thenReturn(granted(1), failed(), failed(), granted(2));
         coordinator.registerRemote(new RemoteInstance(new Address("10.0.0.1", 11800, true)));
 
         renewals.get(0).onCompleted();
@@ -145,11 +152,31 @@ class EtcdCoordinatorTest {
     }
 
     /**
+     * etcd can grant the lease and then not answer the write, which has no time limit in the etcd client.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void registersAgainWhenEtcdDoesNotAnswerTheWrite() throws Exception {
+        when(leases.grant(anyLong(), eq(10L), eq(TimeUnit.SECONDS))).thenReturn(granted(1), granted(2), granted(3));
+        final CompletableFuture<PutResponse> written = CompletableFuture.completedFuture(null);
+        final CompletableFuture<PutResponse> unanswered = mock(CompletableFuture.class);
+        when(unanswered.get(10L, TimeUnit.SECONDS)).thenThrow(new TimeoutException());
+        doReturn(written, unanswered, written).when(kv).put(any(), any(), any());
+        coordinator.registerRemote(new RemoteInstance(new Address("10.0.0.1", 11800, true)));
+
+        renewals.get(0).onCompleted();
+
+        assertEquals(List.of(0L, 5L), delays);
+        verify(leases, never()).keepAlive(eq(2L), any());
+        verify(leases).keepAlive(eq(3L), any());
+    }
+
+    /**
      * OAP must not start with a cluster it can't join, so the first registration is not repeated.
      */
     @Test
     void reportsAFailedFirstRegistration() {
-        when(leases.grant(anyLong())).thenReturn(failed());
+        when(leases.grant(anyLong(), eq(10L), eq(TimeUnit.SECONDS))).thenReturn(failed());
 
         assertThrows(
             ServiceRegisterException.class,
