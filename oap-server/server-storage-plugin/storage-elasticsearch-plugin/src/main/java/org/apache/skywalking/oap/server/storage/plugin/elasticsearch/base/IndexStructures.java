@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -144,9 +145,16 @@ public class IndexStructures {
         private final Map<String, Object> properties;
         private final Mappings.Source source;
 
+        /**
+         * Copies the mapping, as {@link #appendNewFields} changes these fields and the caller may still use its own.
+         */
         private Fields(Mappings mapping) {
-            this.properties = mapping.getProperties();
-            this.source = mapping.getSource();
+            this.properties = mapping.getProperties() == null
+                ? new HashMap<>() : new HashMap<>(mapping.getProperties());
+            this.source = new Mappings.Source();
+            if (mapping.getSource() != null) {
+                this.source.setExcludes(new HashSet<>(mapping.getSource().getExcludes()));
+            }
         }
 
         /**

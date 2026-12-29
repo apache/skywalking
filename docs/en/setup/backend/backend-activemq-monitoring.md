@@ -19,7 +19,7 @@ Collector to transfer the metrics to
    to [here](../../../../test/e2e-v2/cases/activemq/config/amq/activemq.xml).
 2. Set up [jmx prometheus exporter](https://github.com/prometheus/jmx_exporter) which runs as a Java Agent(recommended) of ActiveMQ classic. If you work with docker, you also can set up [a single server](https://github.com/bitnami/containers/tree/main/bitnami/jmx-exporter) for exporter, refer
    to [here](../../../../test/e2e-v2/cases/activemq/config/amq/config.yaml)(note the configuration of `includeObjectNames`).
-3. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/getting-started/#docker). The example for OpenTelemetry Collector configuration, refer
+3. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/install/docker/). The example for OpenTelemetry Collector configuration, refer
    to [here](../../../../test/e2e-v2/cases/activemq/otel-collector-config.yaml).
 4. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 
@@ -74,7 +74,7 @@ name an old metric. Data stored under the old names is not carried over.
 | Enqueue Rate                               | Count/sec | meter_activemq_broker_enqueue_rate                                      | The total number of messages sent to the broker per second.                                    | JMX Prometheus Exporter |
 | Dequeue Rate                               | Count/sec | meter_activemq_broker_dequeue_rate                                      | The total number of messages the broker has delivered to consumers per second.                 | JMX Prometheus Exporter |
 | Memory Percent Usage                       | %         | meter_activemq_broker_memory_percent_usage                              | Percentage of configured memory used by the broker.                                            | JMX Prometheus Exporter |
-| Memory Usage                               | Bytes     | meter_activemq_broker_memory_percent_usage                              | Memory used by undelivered messages in bytes.                                                  | JMX Prometheus Exporter |
+| Memory Usage                               | Bytes     | meter_activemq_broker_memory_usage                              | Memory used by undelivered messages in bytes.                                                  | JMX Prometheus Exporter |
 | Memory Limit                               | Bytes     | meter_activemq_broker_memory_limit                                      | Memory limited used for holding undelivered messages before paging to temporary storage.       | JMX Prometheus Exporter |
 | Store Percent Usage                        | %         | meter_activemq_broker_store_percent_usage                               | Percentage of available disk space used for persistent message storage.                        | JMX Prometheus Exporter |
 | Store Limit                                | Bytes     | meter_activemq_broker_store_limit                                       | Disk limited  used for persistent messages before producers are blocked.                       | JMX Prometheus Exporter |

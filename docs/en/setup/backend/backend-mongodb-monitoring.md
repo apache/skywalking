@@ -15,7 +15,7 @@ Collector to transfer the metrics to
 ## Setup
 
 1. Setup [mongodb-exporter](https://github.com/percona/mongodb_exporter).
-2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/getting-started/#docker). The example for OpenTelemetry Collector configuration, refer
+2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/install/docker/). The example for OpenTelemetry Collector configuration, refer
    to [here](../../../../test/e2e-v2/cases/mongodb/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 

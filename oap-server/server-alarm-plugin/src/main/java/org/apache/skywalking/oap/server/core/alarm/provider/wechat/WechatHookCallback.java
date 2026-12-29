@@ -21,11 +21,11 @@ package org.apache.skywalking.oap.server.core.alarm.provider.wechat;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.alarm.AlarmHttpDeliveryMetrics;
 import org.apache.skywalking.oap.server.core.alarm.AlarmMessage;
+import org.apache.skywalking.oap.server.core.alarm.AlarmLogRedactor;
 import org.apache.skywalking.oap.server.core.alarm.HttpAlarmCallback;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmHooksType;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmRulesWatcher;
 
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
@@ -89,9 +89,12 @@ public class WechatHookCallback extends HttpAlarmCallback {
                 for (final var alarmMessage : messages) {
                     final var requestBody = String.format(template, alarmMessage.getAlarmMessage());
                     try {
-                        post(URI.create(url), requestBody, Map.of());
+                        post(hookName, url, requestBody, Map.of());
                     } catch (Exception e) {
-                        log.error("Failed to send alarm message to Wechat webhook: {}", url, e);
+                        log.error(
+                            "Failed to send alarm message for hook {} to Wechat webhook ({})",
+                            hookName, AlarmLogRedactor.redactUrl(url), e
+                        );
                     }
                 }
             }

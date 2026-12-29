@@ -29,12 +29,12 @@ import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.alarm.AlarmHttpDeliveryMetrics;
 import org.apache.skywalking.oap.server.core.alarm.AlarmMessage;
+import org.apache.skywalking.oap.server.core.alarm.AlarmLogRedactor;
 import org.apache.skywalking.oap.server.core.alarm.HttpAlarmCallback;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmHooksType;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmRulesWatcher;
 
 import java.io.IOException;
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -105,16 +105,28 @@ public class WeLinkHookCallback extends HttpAlarmCallback {
                 continue;
             }
             for (final var webHookUrl : setting.getWebhooks()) {
-                final var accessToken = getAccessToken(webHookUrl);
+                final Optional<String> accessToken;
+                try {
+                    accessToken = getAccessToken(hookName, webHookUrl);
+                } catch (Exception e) {
+                    log.error(
+                        "Failed to get WeLink access token for hook {} ({})",
+                        hookName, AlarmLogRedactor.redactUrl(webHookUrl.getAccessTokenUrl()), e
+                    );
+                    throw e;
+                }
                 if (accessToken.isEmpty()) {
                     continue;
                 }
                 for (final var alarmMessage : messages) {
                     final var content = String.format(template, alarmMessage.getAlarmMessage());
                     try {
-                        sendAlarmMessage(webHookUrl, accessToken.get(), content);
+                        sendAlarmMessage(hookName, webHookUrl, accessToken.get(), content);
                     } catch (Exception e) {
-                        log.error("Failed to send alarm message to WeLink: {}", webHookUrl.getMessageUrl(), e);
+                        log.error(
+                            "Failed to send alarm message for hook {} to WeLink ({})",
+                            hookName, AlarmLogRedactor.redactUrl(webHookUrl.getMessageUrl()), e
+                        );
                     }
                 }
             }
@@ -128,7 +140,7 @@ public class WeLinkHookCallback extends HttpAlarmCallback {
     /**
      * Send alarm message to remote endpoint
      */
-    private void sendAlarmMessage(WeLinkSettings.WebHookUrl webHookUrl, String accessToken, String content) throws IOException, InterruptedException {
+    private void sendAlarmMessage(String hookName, WeLinkSettings.WebHookUrl webHookUrl, String accessToken, String content) throws IOException, InterruptedException {
         final var appServiceInfo = new JsonObject();
         appServiceInfo.addProperty("app_service_id", "1");
         appServiceInfo.addProperty("app_service_name", webHookUrl.getRobotName());
@@ -146,7 +158,7 @@ public class WeLinkHookCallback extends HttpAlarmCallback {
         body.addProperty("content_type", 0);
         body.addProperty("client_app_id", "1");
         final var requestBody = body.toString();
-        post(URI.create(webHookUrl.getMessageUrl()), requestBody, Collections.singletonMap("x-wlk-Authorization", accessToken));
+        post(hookName, webHookUrl.getMessageUrl(), requestBody, Collections.singletonMap("x-wlk-Authorization", accessToken));
     }
 
     /**
@@ -154,7 +166,7 @@ public class WeLinkHookCallback extends HttpAlarmCallback {
      * nothing. A response without a token records one failed delivery of this hook and returns empty, so the messages
      * of this URL are skipped; a request without a response records {@code token_error} and throws.
      */
-    private Optional<String> getAccessToken(WeLinkSettings.WebHookUrl webHookUrl) throws IOException, InterruptedException {
+    private Optional<String> getAccessToken(String hookName, WeLinkSettings.WebHookUrl webHookUrl) throws IOException, InterruptedException {
         final var accessTokenUrl = webHookUrl.getAccessTokenUrl();
         final var clientId = webHookUrl.getClientId();
         final var clientSecret = webHookUrl.getClientSecret();
@@ -162,7 +174,7 @@ public class WeLinkHookCallback extends HttpAlarmCallback {
         final HttpResponse<String> response;
         try {
             response = send(
-                    URI.create(accessTokenUrl),
+                    accessTokenUrl,
                     String.format(Locale.US, "{\"client_id\":%s,\"client_secret\":%s}", clientId, clientSecret),
                     Collections.emptyMap()
             );
@@ -191,8 +203,9 @@ public class WeLinkHookCallback extends HttpAlarmCallback {
                 result = AlarmHttpDeliveryMetrics.RESULT_TOKEN_ERROR;
             }
         }
-        log.error("WeLink access token request to {} failed. Response code: {}, Response content: {}",
-                  accessTokenUrl, status, response.body());
+        log.error("WeLink access token request for hook {} ({}) failed. Response code: {}, Response content: {}",
+                  hookName, AlarmLogRedactor.redactUrl(accessTokenUrl), status,
+                  AlarmLogRedactor.truncateBody(response.body()));
         record(result, AlarmHttpDeliveryMetrics.statusClassOf(status), started);
         return Optional.empty();
     }

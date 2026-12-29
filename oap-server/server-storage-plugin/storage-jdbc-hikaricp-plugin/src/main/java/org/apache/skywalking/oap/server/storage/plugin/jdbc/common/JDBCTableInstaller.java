@@ -71,7 +71,7 @@ public class JDBCTableInstaller extends ModelInstaller {
 
     @Override
     @SneakyThrows
-    public InstallInfo isExists(Model model, StorageManipulationOpt opt) {
+    public InstallInfo checkCompatible(Model model, StorageManipulationOpt opt) {
         InstallInfoJDBC installInfo = new InstallInfoJDBC(model);
         TableMetaInfo.addModel(model);
 
@@ -104,13 +104,7 @@ public class JDBCTableInstaller extends ModelInstaller {
 
     @Override
     @SneakyThrows
-    public void createTable(Model model) {
-        createTable(model, todayTimeBucket(), null);
-    }
-
-    @Override
-    @SneakyThrows
-    public void createTable(Model model, StorageManipulationOpt opt) {
+    public void install(Model model, InstallInfo info, StorageManipulationOpt opt) {
         final boolean addsColumnsToToday = model.isTimeSeries()
             && lacksColumns(TableHelper.getTable(model, todayTimeBucket()), model.getColumns());
         createTable(model, todayTimeBucket(), opt);

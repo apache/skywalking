@@ -15,7 +15,7 @@ SkyWalking leverages OpenTelemetry Collector to transfer the flink metrics to
 ## Setup
 
 1. Set up [built-in prometheus endpoint](https://nightlies.apache.org/flink/flink-docs-release-2.0-preview1/docs/deployment/metric_reporters/#prometheus).
-2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/getting-started/#docker).
+2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/install/docker/).
    Please note that the OpenTelemetry Collector uses the job_name label by default, which may conflict with the job_name label in Flink. 
    Please modify the Flink label name in the configuration to avoid this conflict, you can refer to [here](../../../../test/e2e-v2/cases/flink/otel-collector-config.yaml)
    for details on Prometheus Receiver in OpenTelemetry Collector.
@@ -35,7 +35,7 @@ the OAP. In each cluster, the taskManager is represented as `Instance` and the j
 | JVM CPU Load                  | %     | meter_flink_jobManager_jvm_cpu_load                   | The number of the jobManager JVM CPU load.                                                                               | Flink JobManager |
 | JVM thread count              | Count | meter_flink_jobManager_jvm_thread_count               | The total number of the jobManager JVM live threads.                                                                     | Flink JobManager |
 | JVM Memory Heap Used          | MB    | meter_flink_jobManager_jvm_memory_heap_used           | The amount of the jobManager JVM memory heap used.                                                                       | Flink JobManager |
-| JVM Memory NonHeap Used       | MB    | meter_flink_jobManager_jvm_memory_NonHeap_used        | The amount of the jobManager JVM nonHeap memory used.                                                                    | Flink JobManager |
+| JVM Memory NonHeap Used       | MB    | meter_flink_jobManager_jvm_memory_nonHeap_used        | The amount of the jobManager JVM nonHeap memory used.                                                                    | Flink JobManager |
 | Task Managers Slots Total     | Count | meter_flink_jobManager_taskManagers_slots_total       | The number of  total slots.                                                                                              | Flink JobManager |
 | Task Managers Slots Available | Count | meter_flink_jobManager_taskManagers_slots_available   | The number of available slots.                                                                                           | Flink JobManager |
 | JVM CPU Time                  | ms    | meter_flink_jobManager_jvm_cpu_time                   | The jobManager CPU time used by the JVM increase per minute.                                                             | Flink JobManager |

@@ -10,7 +10,7 @@ SkyWalking leverages K8s kube-state-metrics (KSM) and cAdvisor for collecting me
 ## Setup
 1. Setup [kube-state-metric](https://github.com/kubernetes/kube-state-metrics#kubernetes-deployment).
 2. cAdvisor is integrated into `kubelet` by default.
-3. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/getting-started/#kubernetes). For details on Prometheus Receiver in OpenTelemetry Collector for K8s, refer to [here](https://github.com/prometheus/prometheus/blob/main/documentation/examples/prometheus-kubernetes.yml).
+3. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/install/kubernetes/). For details on Prometheus Receiver in OpenTelemetry Collector for K8s, refer to [here](https://github.com/prometheus/prometheus/blob/main/documentation/examples/prometheus-kubernetes.yml).
 For a quick start, we have provided a complete example of configuration and recommended version; you can refer to [showcase](https://github.com/apache/skywalking-showcase/tree/main/deploy/platform/kubernetes/templates/feature-kubernetes-monitor).
 4. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 
@@ -37,7 +37,7 @@ K8s cluster monitoring provides monitoring of the status and resources of the wh
 | Service Status           |      | k8s_cluster_service_pod_status                                                                                                     | The services current status, depending on the related pods' status                       | K8s kube-state-metrics |
 | Pod Status Not Running   |      | k8s_cluster_pod_status_not_running                                                                                                 | The pods which are not running in the current phase                                      | K8s kube-state-metrics |
 | Pod Status Waiting       |      | k8s_cluster_pod_status_waiting                                                                                                     | The pods and containers which are currently in the waiting status, with reasons shown    | K8s kube-state-metrics |
-| Pod Status Terminated    |      | k8s_cluster_container_status_terminated                                                                                            | The pods and containers which are currently in the terminated status, with reasons shown | K8s kube-state-metrics |
+| Pod Status Terminated    |      | k8s_cluster_pod_status_terminated                                                                                            | The pods and containers which are currently in the terminated status, with reasons shown | K8s kube-state-metrics |
 
 ### Kubernetes Cluster Node Supported Metrics
 | Monitoring Panel | Unit | Metric Name | Description | Data Source |

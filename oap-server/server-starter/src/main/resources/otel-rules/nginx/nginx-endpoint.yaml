@@ -47,6 +47,6 @@ metricsRules:
   - name: http_requests_increment_by_instance
     exp: nginx_http_requests_total.sum(['service','route','service_instance_id']).increase('PT1M')
   - name: http_4xx_requests_increment_by_instance
-    exp: nginx_http_requests_total.tagMatch("status", "400|401|403|404|405").sum(['service','route','service_instance_id']).increase('PT1M')
+    exp: nginx_http_requests_total.tagMatch("status", "4..").sum(['service','route','service_instance_id']).increase('PT1M')
   - name: http_5xx_requests_increment_by_instance
-    exp: nginx_http_requests_total.tagMatch("status", "500|502|503|504").sum(['service','route','service_instance_id']).increase('PT1M')
+    exp: nginx_http_requests_total.tagMatch("status", "5..").sum(['service','route','service_instance_id']).increase('PT1M')

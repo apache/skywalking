@@ -18,7 +18,7 @@ SkyWalking leverages OpenTelemetry Collector to transfer the metrics to [OpenTel
 - counter: nginx_http_size_bytes
 - counter: nginx_http_requests_total
 
-2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/getting-started/#docker). For details on Prometheus Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/nginx/otel-collector-config.yaml).
+2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/install/docker/). For details on Prometheus Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/nginx/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 
 ### Nginx Monitoring
@@ -114,7 +114,7 @@ alarm rules and dashboards that name an old metric. Data stored under the old na
 ### Customizations
 You can customize your own metrics/expression/dashboard panel.
 
-The metrics definition and expression rules are found in `/config/otel-rules/nginx-service.yaml, /config/otel-rules/nginx-instance.yaml, /config/otel-rules/nginx-endpoint.yaml`.
+The metrics definition and expression rules are found in `/config/otel-rules/nginx/nginx-service.yaml, /config/otel-rules/nginx/nginx-instance.yaml, /config/otel-rules/nginx/nginx-endpoint.yaml`.
 
 The Nginx dashboard panel configurations ship from the SkyWalking Horizon UI bundle (apache/skywalking-horizon-ui); the OAP backend no longer hosts UI dashboard JSONs.
 

@@ -176,7 +176,7 @@ public class BanyanDBStorageProvider extends ModuleProvider {
         watchSecretsManagementFile();
         rebuildChannelOnTrustCAChange();
         this.modelInstaller = new BanyanDBIndexInstaller(client, getManager(), this.config);
-        // Expose the installer so the runtime-rule reconciler can call isExists() after a
+        // Expose the installer so the runtime-rule reconciler can call checkCompatible() after a
         // hot-apply to verify that DDL landed as expected. Needed
         // especially for BanyanDB, where client.define swallows ALREADY_EXISTS on shape-
         // changing re-creates; the post-verify catches the silent divergence via describe+diff.

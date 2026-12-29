@@ -10,7 +10,7 @@ SkyWalking leverages redis-exporter for collecting metrics data from Redis. It l
 
 ### Set up
 1. Set up [redis-exporter](https://github.com/oliver006/redis_exporter#building-and-running-the-exporter).
-2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/getting-started/#docker). For details on Redis Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/redis/redis-exporter/otel-collector-config.yaml).
+2. Set up [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/install/docker/). For details on Redis Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/redis/redis-exporter/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 
 ### Redis Monitoring
@@ -27,7 +27,7 @@ Each Redis server is cataloged as an `Instance` in OAP.
 | Average Time Spend By Command     | microsecond | meter_redis_instance_average_time_spent_by_command                                               | Average time to execute various types of commands. | redis-exporter |
 | Total Commands Trend              |        | meter_redis_total_commands_rate                                                                  | The Trend of total commands.                       | redis-exporter |
 | DB keys                           |        | meter_redis_evicted_keys_total  </br>   meter_redis_expired_keys_total  </br> meter_redis_db_keys | The number of Expired / Evicted / total keys.      | redis-exporter |
-| Net Input/Output Bytes            | KB     | meter_redis_net_input_bytes  </br>  meter_redis_net_output_bytes                                 | Total bytes of input / output of redis net.        | redis-exporter |
+| Net Input/Output Bytes            | KB     | meter_redis_net_input_bytes_total  </br>  meter_redis_net_output_bytes_total                                 | Total bytes of input / output of redis net.        | redis-exporter |
 | Memory Usage                      | %      | meter_redis_memory_used_bytes </br> meter_redis_memory_max_bytes                                 | Percentage of used memory.                         | redis-exporter |
 | Total Time Spend By Command Trend |        | meter_redis_commands_duration    </br>     meter_redis_commands_total                                                           | The trend of total time spend by command           | redis-exporter |
 
