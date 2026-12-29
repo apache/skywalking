@@ -228,6 +228,7 @@
 * Fix the Zabbix receiver sending a wrong length for a response with non-ASCII text, such as in an item key, and leaking the buffer of every response. The length was the number of characters instead of the number of UTF-8 bytes. Every response was also marked as failed with an `EncoderException` after it had been sent.
 * Count failed native GenAI chat calls in provider and model traffic and success rates when the agent reports only the requested model.
 * Fix the configuration dump (`/debugging/config/dump`) showing a secret in clear text when its masking keyword has a space before it, such as `password` in `user, password`. The spaces around the keywords of `SW_DEBUGGING_QUERY_KEYWORDS_FOR_MASKING_SECRETS` are now ignored.
+* Fix `countersNumber` and `lruSizeHourDay` in `bydb-topn.yml` having no effect. Both were read as `lruSizeMinute`, so a rule that set them kept the defaults of 1000 counters and 2 hour and day windows, and instead changed how many minute windows BanyanDB holds in memory for it. The shipped rules set neither, so they are not affected.
 
 #### UI
 
