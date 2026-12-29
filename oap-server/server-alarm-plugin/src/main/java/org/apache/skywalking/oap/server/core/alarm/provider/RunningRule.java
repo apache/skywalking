@@ -637,6 +637,7 @@ public class RunningRule {
                         this.recoveryObservationCountdown = this.recoveryObservationPeriod;
                         break;
                     case SILENCED_FIRING:
+                        resetCountdowns();
                         break;
                     case OBSERVING_RECOVERY:
                         this.recoveryObservationCountdown = this.recoveryObservationPeriod - 1;

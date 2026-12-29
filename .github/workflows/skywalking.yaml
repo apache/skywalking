@@ -471,6 +471,14 @@ jobs:
           - name: Storage ES Sharding 9.3.0
             config: test/e2e-v2/cases/storage/es/es-sharding/e2e.yaml
             env: ES_VERSION=9.3.0
+          - name: Storage ES Pre-install Check 8.18.8
+            config: test/e2e-v2/cases/storage/es/pre-install-check/e2e.yaml
+            env: ES_VERSION=8.18.8
+          - name: Storage ES Pre-install Check Sharding 9.3.0
+            config: test/e2e-v2/cases/storage/es/pre-install-check/e2e.yaml
+            env: |
+              ES_VERSION=9.3.0
+              LOGIC_SHARDING=true
 
           - name: Inspect API BanyanDB
             config: test/e2e-v2/cases/inspect/banyandb/e2e.yaml

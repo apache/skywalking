@@ -76,11 +76,13 @@ final class V78IndexTemplatesDeserializer extends JsonDeserializer<IndexTemplate
             }
             final IndexTemplateWrapper wrapper =
                 p.getCodec().treeToValue(indexTemplateNode, IndexTemplateWrapper.class);
-            wrapper.getTemplate().setName(name);
-            wrapper.getTemplate().setIndexPatterns(wrapper.getIndexPatterns());
-            wrapper.getTemplate().setOrder(wrapper.getPriority());
-            wrapper.getTemplate().setComposable(true);
-            templates.add(wrapper.getTemplate());
+            // A template made only of component templates, which others may add to the cluster, has no body.
+            final IndexTemplate template = wrapper.getTemplate() == null ? new IndexTemplate() : wrapper.getTemplate();
+            template.setName(name);
+            template.setIndexPatterns(wrapper.getIndexPatterns());
+            template.setOrder(wrapper.getPriority());
+            template.setComposable(true);
+            templates.add(template);
         }
 
         final Map<String, IndexTemplate> templateMap =

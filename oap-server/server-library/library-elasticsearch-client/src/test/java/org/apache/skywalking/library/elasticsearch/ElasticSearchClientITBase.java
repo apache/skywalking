@@ -211,6 +211,35 @@ public abstract class ElasticSearchClientITBase {
     }
 
     /**
+     * As the installer reads what is installed before it installs anything: every template and every index name of
+     * the namespace, each in one request, without those of another namespace.
+     */
+    @Test
+    public void listsTheTemplatesAndIndicesOfANamespace() {
+        assertEquals(Collections.emptySet(), client.index().list("list-ns_*"));
+        assertFalse(client.templates().list("list-ns_*").iterator().hasNext());
+
+        final Map<String, Object> properties = oapProperties();
+        for (final String name : Arrays.asList("list-ns_metrics-all", "list-ns_segment", "list-other_segment")) {
+            assertTrue(client.templates().createOrUpdate(name, oapSettings("1"), mappings(properties), 3));
+        }
+        for (final String name : Arrays.asList(
+            "list-ns_metrics-all-20261227", "list-ns_metrics-all-20261228", "list-ns_management",
+            "list-other_segment-20261228")) {
+            assertTrue(client.index().create(name, null, null));
+        }
+
+        final Map<String, IndexTemplate> templates = new HashMap<>();
+        client.templates().list("list-ns_*").forEach(template -> templates.put(template.getName(), template));
+        assertEquals(Set.of("list-ns_metrics-all", "list-ns_segment"), templates.keySet());
+        for (final String name : templates.keySet()) {
+            assertEquals(client.templates().get(name).orElseThrow(), templates.get(name), "as read by its name");
+        }
+        assertEquals(Set.of("list-ns_metrics-all-20261227", "list-ns_metrics-all-20261228", "list-ns_management"),
+                     client.index().list("list-ns_*"));
+    }
+
+    /**
      * As the management DAOs and the single-document writes use the documents: each write refreshes, so the next
      * search sees it at once. Ids carry what the client must escape in a path: spaces, as UI template ids do,
      * slashes, as runtime rule names and Base64 service ids do, and the other characters a path gives a meaning to.
