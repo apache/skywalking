@@ -227,6 +227,7 @@
 * Envoy ALS: stop the `persistence` analyzer from rendering every access log as JSON before its LAL rule decides whether to save it, a regression since 11.0.0. The rule reads the access log itself, so the JSON is now rendered only for a saved log, once instead of twice, and for a live debugger session. In a test with 5,000 HTTP access logs per second, 2% of them saved, OAP used 37% less CPU and allocated about half as much memory.
 * Fix the Zabbix receiver sending a wrong length for a response with non-ASCII text, such as in an item key, and leaking the buffer of every response. The length was the number of characters instead of the number of UTF-8 bytes. Every response was also marked as failed with an `EncoderException` after it had been sent.
 * Count failed native GenAI chat calls in provider and model traffic and success rates when the agent reports only the requested model.
+* Fix the configuration dump (`/debugging/config/dump`) showing a secret in clear text when its masking keyword has a space before it, such as `password` in `user, password`. The spaces around the keywords of `SW_DEBUGGING_QUERY_KEYWORDS_FOR_MASKING_SECRETS` are now ignored.
 * Fix the Cilium exclude rules (`cilium-rules/exclude.yaml`) missing endpoints they name. A rule compared only the start of a label key, so `k8s:app: x` stopped at `k8s:app.kubernetes.io/name` and the endpoint was not excluded. An unquoted value such as `true` never matched, and a file without `namespaces` or without `labels` stopped the OAP at startup.
 
 #### UI
