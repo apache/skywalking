@@ -18,6 +18,7 @@
 
 package org.apache.skywalking.oap.server.ai.pipeline.services;
 
+import com.google.common.base.Ticker;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.protobuf.Empty;
@@ -51,6 +52,11 @@ import java.util.stream.Collectors;
 public class BaselineQueryServiceImpl implements BaselineQueryService {
     private static final int DEADLINE_SECONDS = 30;
     private static final int PAUSE_SECONDS = 60;
+    /**
+     * A request loads the predictions up to 24 hours ahead, and the last of these hours ends up to 25 hours later.
+     */
+    private static final int KEEP_HOURS = 25;
+    private static final int REFRESH_HOURS = 1;
 
     private AlarmBaselineServiceGrpc.AlarmBaselineServiceBlockingStub stub;
     /**
@@ -59,11 +65,24 @@ public class BaselineQueryServiceImpl implements BaselineQueryService {
      */
     private volatile long nextRequestTime;
     private final Cache<String/*timeBucket,serviceName*/, Map<String/*metricName*/, PredictServiceMetrics.PredictMetricsValue>> baselineCache;
+    /**
+     * The services asked for in the last hour. Their loaded predictions are used without asking the server again.
+     */
+    private final Cache<String/*serviceName*/, Boolean> recentlyAskedServices;
 
     public BaselineQueryServiceImpl(String addr, int port) {
+        this(addr, port, Ticker.systemTicker());
+    }
+
+    BaselineQueryServiceImpl(String addr, int port, Ticker ticker) {
         this.baselineCache = CacheBuilder.newBuilder()
-                                         .expireAfterAccess(1, TimeUnit.HOURS)
+                                         .expireAfterWrite(KEEP_HOURS, TimeUnit.HOURS)
+                                         .ticker(ticker)
                                          .build();
+        this.recentlyAskedServices = CacheBuilder.newBuilder()
+                                                 .expireAfterWrite(REFRESH_HOURS, TimeUnit.HOURS)
+                                                 .ticker(ticker)
+                                                 .build();
         if (StringUtil.isEmpty(addr) || port <= 0) {
             return;
         }
@@ -112,19 +131,24 @@ public class BaselineQueryServiceImpl implements BaselineQueryService {
             log.warn("Baseline service is not set up, return empty baseline values.");
             return Collections.emptyMap();
         }
-        String key = timeBucketHour + Const.COMMA + serviceName;
-        Map<String, PredictServiceMetrics.PredictMetricsValue> baselineValues = this.baselineCache.asMap().get(key);
+        final String key = timeBucketHour + Const.COMMA + serviceName;
+        final boolean paused = System.currentTimeMillis() < nextRequestTime;
+        final boolean loaded = baselineCache.getIfPresent(key) != null;
+        if (!paused && (!loaded || recentlyAskedServices.getIfPresent(serviceName) == null)) {
+            recentlyAskedServices.put(serviceName, true);
+            loadPredictions(serviceName);
+        }
+        return baselineCache.asMap().getOrDefault(key, Collections.emptyMap());
+    }
 
-        if (CollectionUtils.isNotEmpty(baselineValues)) {
-            return baselineValues;
-        }
-        if (System.currentTimeMillis() < nextRequestTime) {
-            return Collections.emptyMap();
-        }
-        //reload all metrics and timeBucket baseline values for this service
+    /**
+     * Loads all the metrics and hours of this service. An hour that is missing in the answer keeps the predictions loaded
+     * before, as the server can also answer without any, such as after a restart.
+     */
+    private void loadPredictions(String serviceName) {
         List<String> metrics = querySupportedMetrics();
         if (CollectionUtils.isEmpty(metrics)) {
-            return Collections.emptyMap();
+            return;
         }
         ServiceMetrics serviceMetrics = ServiceMetrics.builder()
                                                       .serviceName(serviceName)
@@ -137,9 +161,8 @@ public class BaselineQueryServiceImpl implements BaselineQueryService {
             System.currentTimeMillis() + TimeUnit.HOURS.toMillis(24), DownSampling.Hour);
         List<PredictServiceMetrics> predictServiceMetricsList = queryPredictMetrics(
             Collections.singletonList(serviceMetrics), startTimeBucket, endTimeBucket);
-        if (CollectionUtils.isEmpty(predictServiceMetricsList)) {
-            return Collections.emptyMap();
-        }
+        // Other threads read the cached maps, so fill new ones and replace them.
+        final Map<String, Map<String, PredictServiceMetrics.PredictMetricsValue>> predictions = new HashMap<>();
         for (String metricName : metrics) {
             for (PredictServiceMetrics predictServiceMetrics : predictServiceMetricsList) {
                 List<PredictServiceMetrics.PredictMetricsValue> predictMetricsValues = predictServiceMetrics.getMetricsValues()
@@ -152,16 +175,14 @@ public class BaselineQueryServiceImpl implements BaselineQueryService {
                     if (predictMetricsValue == null) {
                         continue;
                     }
-                    this.baselineCache.asMap()
-                                      .computeIfAbsent(
-                                          predictMetricsValue.getTimeBucket() + Const.COMMA + serviceName,
-                                          k -> new HashMap<>()
-                                      )
-                                      .put(metricName, predictMetricsValue);
+                    predictions.computeIfAbsent(
+                        predictMetricsValue.getTimeBucket() + Const.COMMA + serviceName,
+                        k -> new HashMap<>()
+                    ).put(metricName, predictMetricsValue);
                 }
             }
         }
-        return this.baselineCache.asMap().getOrDefault(key, Collections.emptyMap());
+        baselineCache.putAll(predictions);
     }
 
     private void pauseRequests(Exception e) {

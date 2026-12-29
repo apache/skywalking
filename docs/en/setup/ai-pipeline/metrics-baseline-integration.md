@@ -21,6 +21,11 @@ service AlarmBaselineService {
 You could find the protocol definition
 in [AlarmBaseline.proto](../../../../oap-server/ai-pipeline/src/main/proto/baseline.proto).
 
-When the baseline server fails, or does not answer within 30 seconds, OAP continues without the baseline: `baseline()`
-returns no values, as if there was no baseline server, and the alarm rules without it still work. An alarm that is firing
-because of the baseline is then reported as recovered. OAP asks the server again after 60 seconds.
+OAP asks the baseline server for the predictions of a service once an hour, and loads them up to 24 hours ahead. When the
+server fails, or does not answer within 30 seconds, OAP continues with the loaded predictions, so the alarm rules with
+`baseline()` keep working for about a day. The predictions are only in memory, so they are lost when OAP restarts. After a
+failure, OAP does not ask the server for 60 seconds.
+
+When no prediction is left, `baseline()` returns no values, as if there was no baseline server. The alarm rules without it
+still work, and an alarm that is firing because of the baseline is reported as recovered. Some expressions send a false
+alarm in this case, see the [Alarm docs](../backend/backend-alarm.md#use-the-baseline-predicted-value-to-trigger-the-alarm).

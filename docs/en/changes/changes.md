@@ -228,7 +228,7 @@
 * Fix the Zabbix receiver sending a wrong length for a response with non-ASCII text, such as in an item key, and leaking the buffer of every response. The length was the number of characters instead of the number of UTF-8 bytes. Every response was also marked as failed with an `EncoderException` after it had been sent.
 * Count failed native GenAI chat calls in provider and model traffic and success rates when the agent reports only the requested model.
 * Fix the configuration dump (`/debugging/config/dump`) showing a secret in clear text when its masking keyword has a space before it, such as `password` in `user, password`. The spaces around the keywords of `SW_DEBUGGING_QUERY_KEYWORDS_FOR_MASKING_SECRETS` are now ignored.
-* Fix no alarm being sent while the baseline server is down or does not answer, if a rule uses `baseline()`. A failed request stopped the check of all the alarm rules, also of those without a baseline, and a request had no time limit. The requests now have a limit of 30 seconds, and after a failure OAP continues without the baseline and asks the server again after 60 seconds.
+* Fix no alarm being sent while the baseline server is down or does not answer, if a rule uses `baseline()`. A failed request stopped the check of all the alarm rules, also of those without a baseline, and a request had no time limit. The requests now have a limit of 30 seconds, and after a failure OAP does not ask the server for 60 seconds. OAP also dropped the loaded predictions after an hour if nothing had read them. It now keeps them and asks for new ones every hour, so the rules with `baseline()` keep working for about a day without the server.
 
 #### UI
 
