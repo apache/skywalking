@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,6 +35,12 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.apache.skywalking.library.elasticsearch.requests.search.Search;
 import org.apache.skywalking.library.elasticsearch.response.Document;
 import org.apache.skywalking.library.elasticsearch.response.Documents;
@@ -44,6 +51,7 @@ import org.apache.skywalking.oap.server.core.analysis.metrics.CPMMetrics;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
 import org.apache.skywalking.oap.server.library.client.elasticsearch.ElasticSearchClient;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.TimeSeriesReader.Point;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.invocation.InvocationOnMock;
@@ -106,9 +114,12 @@ class TimeSeriesReaderTest {
     private TimeSeriesIdVerifier verifier;
     private Function<Map<String, List<String>>, Optional<Documents>> mgetAnswer;
     private Function<Search, SearchResponse> searchAnswer;
+    private final CapturingAppender appender = new CapturingAppender();
 
     @BeforeEach
     void configure() {
+        appender.start();
+        ((Logger) LoggerContext.getContext(false).getLogger(TimeSeriesReader.class.getName())).addAppender(appender);
         client = mock(ElasticSearchClient.class);
         verifier = TimeSeriesIdVerifier.of(client);
         when(client.formatIndexName(anyString())).thenAnswer(invocation -> NAMESPACE + invocation.getArgument(0));
@@ -125,6 +136,12 @@ class TimeSeriesReaderTest {
         mgetAnswer = request -> mgetResponse(request, id -> TSID_HASH_IDS.contains(id) && !TSID_HASH_ID.equals(id)
             ? foundDocument(id) : missingDocument(id));
         searchAnswer = search -> searchResponse(false, 0, Collections.emptyList());
+    }
+
+    @AfterEach
+    void removeAppender() {
+        ((Logger) LoggerContext.getContext(false).getLogger(TimeSeriesReader.class.getName())).removeAppender(appender);
+        appender.stop();
     }
 
     @Test
@@ -311,6 +328,50 @@ class TimeSeriesReaderTest {
         assertEquals(UNKNOWN, verifier.layouts(NAMESPACE + index));
     }
 
+    @Test
+    void pointSearchedWithTwoIdsThrows() {
+        final String index = "sw_reader_searched_both-20261218";
+        searched(index);
+        final SearchHit other = hit(index, MISSING_SERIES);
+        other.setId("another_id");
+        searchAnswer = search -> searchResponse(false, 0, List.of(hit(index, MISSING_SERIES), other));
+        final String message = assertThrows(IOException.class, () -> read(
+            List.of(point(index, MISSING_SERIES), point(index, SERIES_B)), 10000)).getMessage();
+        assertTrue(message.contains(NAMESPACE + index), message);
+        assertTrue(message.contains("is found by both _id " + MISSING_SERIES + " and another_id"), message);
+
+        final String truncated =
+            assertThrows(IOException.class, () -> read(List.of(point(index, MISSING_SERIES)), 10000)).getMessage();
+        assertTrue(truncated.contains("has 2 hits for 1 points"), truncated);
+    }
+
+    @Test
+    void onlyAFailedItemIsWarned() throws Exception {
+        final String index = "sw_reader_warned-20261218";
+        known(index);
+        mgetAnswer = request -> mgetResponse(request, id -> TSID_HASH_ID.equals(id)
+            ? failedDocument(id, "no_shard_available_action_exception") : missingDocument(id));
+        assertTrue(read(threePoints(index), 10000).isEmpty());
+        assertEquals(1, warnings(), appender.events::toString);
+        assertTrue(appender.events.get(0).getMessage().getFormattedMessage().contains(
+            "Failed to get 1 documents of metric " + METRIC), appender.events::toString);
+
+        appender.events.clear();
+        mgetAnswer = request -> mgetResponse(request, TimeSeriesReaderTest::missingDocument);
+        assertTrue(read(threePoints(index), 10000).isEmpty());
+        assertEquals(0, warnings(), appender.events::toString);
+
+        mgetAnswer = request -> mgetResponse(request, id -> failedDocument(id, "index_not_found_exception"));
+        assertTrue(read(threePoints(index), 10000).isEmpty());
+        assertEquals(0, warnings(), appender.events::toString);
+    }
+
+    private long warnings() {
+        synchronized (appender.events) {
+            return appender.events.stream().filter(event -> event.getLevel() == Level.WARN).count();
+        }
+    }
+
     /**
      * Elasticsearch answers an {@code _id} it can't decode with an error of the item, such as
      * {@code resource_not_found_exception}, which leaves the point out of the read.
@@ -362,8 +423,55 @@ class TimeSeriesReaderTest {
         assertEquals(Set.of(SERIES_B, SERIES_C), searchedSeries(0, MISSING_SERIES, SERIES_B, SERIES_C));
     }
 
+    /**
+     * A search that fails leaves out the points of its index found by no {@code _id}, and keeps the points the
+     * {@code _mget} found next to them, as the caller writes the points it reads none of as new ones.
+     */
     @Test
-    void failedRequestThrows() {
+    void failedSearchKeepsThePointsFoundByMget() throws Exception {
+        final Map<String, Function<Search, SearchResponse>> failures = new LinkedHashMap<>();
+        final String timedOut = "sw_reader_cold_timed_out-20261218";
+        failures.put(timedOut, search -> searchResponse(true, 0, List.of(hit(timedOut, MISSING_SERIES))));
+        final String failedShard = "sw_reader_cold_shard-20261218";
+        failures.put(failedShard, search -> searchResponse(false, 1, List.of(hit(failedShard, MISSING_SERIES))));
+        failures.put("sw_reader_cold_request-20261218", search -> {
+            throw new IllegalStateException("search request failed");
+        });
+        for (final Map.Entry<String, Function<Search, SearchResponse>> failure : failures.entrySet()) {
+            final String index = failure.getKey();
+            appender.events.clear();
+            clearRequests();
+            searchAnswer = failure.getValue();
+            final Map<String, Map<String, Object>> result = read(threePoints(index), 10000);
+            assertEquals(Set.of(docId(SERIES_B), docId(SERIES_C)), result.keySet(), index);
+            assertEquals("mget", result.get(docId(SERIES_B)).get("read_by"), index);
+            assertEquals(1, searches.size(), index);
+            assertFailedSearchIsWarned(index);
+        }
+        assertTrue(appender.events.get(0).getMessage().getFormattedMessage().contains("search request failed"),
+                   appender.events::toString);
+
+        final String searchFailed = "sw_reader_search_failed-20261218";
+        searched(searchFailed);
+        appender.events.clear();
+        searchAnswer = search -> {
+            throw new IllegalStateException("search failed");
+        };
+        assertTrue(read(threePoints(searchFailed), 10000).isEmpty());
+        assertFailedSearchIsWarned(searchFailed);
+        assertTrue(appender.events.get(0).getMessage().getFormattedMessage().contains("search failed"),
+                   appender.events::toString);
+    }
+
+    private void assertFailedSearchIsWarned(final String index) {
+        assertEquals(1, warnings(), appender.events::toString);
+        final String message = appender.events.get(0).getMessage().getFormattedMessage();
+        assertTrue(message.contains("of metric " + METRIC), message);
+        assertTrue(message.contains(NAMESPACE + index), message);
+    }
+
+    @Test
+    void failedMgetRequestThrows() {
         final String mgetFailed = "sw_reader_mget_failed-20261218";
         known(mgetFailed);
         final IllegalStateException mgetFailure = new IllegalStateException("mget failed");
@@ -371,14 +479,6 @@ class TimeSeriesReaderTest {
             throw mgetFailure;
         };
         assertCausedBy(mgetFailure, assertThrows(Exception.class, () -> read(threePoints(mgetFailed), 10000)));
-
-        final String searchFailed = "sw_reader_search_failed-20261218";
-        searched(searchFailed);
-        final IllegalStateException searchFailure = new IllegalStateException("search failed");
-        searchAnswer = search -> {
-            throw searchFailure;
-        };
-        assertCausedBy(searchFailure, assertThrows(IOException.class, () -> read(threePoints(searchFailed), 10000)));
     }
 
     /**
@@ -463,7 +563,7 @@ class TimeSeriesReaderTest {
     }
 
     @Test
-    void partialFailureIsNotAMissingPoint() throws Exception {
+    void partialFailureLeavesOutThePointsOfTheFailure() throws Exception {
         final String mgetIndex = "sw_reader_partial_mget-20261218";
         known(mgetIndex);
         mgetAnswer = request -> {
@@ -479,12 +579,16 @@ class TimeSeriesReaderTest {
         final String timedOutIndex = "sw_reader_partial_timed_out-20261218";
         searched(timedOutIndex);
         searchAnswer = search -> searchResponse(true, 0, List.of(hit(timedOutIndex, SERIES_B)));
-        assertThrows(IOException.class, () -> read(threePoints(timedOutIndex), 10000));
+        appender.events.clear();
+        assertTrue(read(threePoints(timedOutIndex), 10000).isEmpty());
+        assertFailedSearchIsWarned(timedOutIndex);
 
         final String failedShardIndex = "sw_reader_partial_shard-20261218";
         searched(failedShardIndex);
         searchAnswer = search -> searchResponse(false, 1, List.of(hit(failedShardIndex, SERIES_B)));
-        assertThrows(IOException.class, () -> read(threePoints(failedShardIndex), 10000));
+        appender.events.clear();
+        assertTrue(read(threePoints(failedShardIndex), 10000).isEmpty());
+        assertFailedSearchIsWarned(failedShardIndex);
     }
 
     @Test
@@ -546,7 +650,7 @@ class TimeSeriesReaderTest {
     }
 
     @Test
-    void searchOfAClosedIndexThrows() {
+    void searchOfAClosedIndexSkipsItsPoints() throws Exception {
         final String closed = "sw_reader_search_closed-20261218";
         final String open = "sw_reader_search_open-20261218";
         searched(closed);
@@ -554,9 +658,13 @@ class TimeSeriesReaderTest {
         unavailable.put(closed, "index_closed_exception");
         searchAnswer = search -> searchResponse(false, 0, List.of(hit(open, SERIES_B)));
 
-        assertThrows(IOException.class, () -> read(List.of(
+        final Map<String, Map<String, Object>> result = read(List.of(
             new Point(closed, "closed_" + SERIES_B, SERIES_B, TIME_BUCKET + 1, TIMESTAMP + 60000L),
-            point(open, SERIES_B)), 10000));
+            point(open, SERIES_B)), 10000);
+        assertEquals(Set.of(docId(SERIES_B)), result.keySet());
+        assertFailedSearchIsWarned(closed);
+        assertTrue(appender.events.get(0).getMessage().getFormattedMessage().contains("index_closed_exception"),
+                   appender.events::toString);
         assertEquals(0, lenientSearches.get());
         assertEquals(SEARCH, verifier.layouts(NAMESPACE + closed));
     }
@@ -687,7 +795,8 @@ class TimeSeriesReaderTest {
 
     /**
      * Answers a search the way Elasticsearch does: a strict one fails when an index is {@link #unavailable}, the
-     * other one skips the index. A strict one fails as the client does, with the error response in the cause.
+     * other one skips the index. A strict one fails as the client does, with the error response in the cause. The
+     * hits are the ones the query matches, up to the size, and the total counts all of them.
      */
     private SearchResponse search(final InvocationOnMock invocation, final boolean strict) throws Exception {
         final Object argument = invocation.getArgument(0);
@@ -710,9 +819,11 @@ class TimeSeriesReaderTest {
             }
         }
         final SearchResponse response = searchAnswer.apply(search);
-        response.getHits().setHits(response.getHits().getHits().stream()
-                                           .filter(hit -> available.contains(hit.getIndex()))
-                                           .collect(Collectors.toList()));
+        final List<SearchHit> hits = matching(search, response.getHits().getHits().stream()
+                                                              .filter(hit -> available.contains(hit.getIndex()))
+                                                              .collect(Collectors.toList()));
+        response.getHits().setTotal(hits.size());
+        response.getHits().setHits(new ArrayList<>(hits.subList(0, Math.min(hits.size(), search.getSize()))));
         return response;
     }
 
@@ -870,5 +981,18 @@ class TimeSeriesReaderTest {
         hit.getSource().put(IndexController.TS_TIMESTAMP, timestamp);
         hit.getSource().put("time_bucket", TIME_BUCKET + minute);
         return hit;
+    }
+
+    private static final class CapturingAppender extends AbstractAppender {
+        private final List<LogEvent> events = Collections.synchronizedList(new ArrayList<>());
+
+        private CapturingAppender() {
+            super("time-series-reader-capture", null, null, true, Property.EMPTY_ARRAY);
+        }
+
+        @Override
+        public void append(final LogEvent event) {
+            events.add(event.toImmutable());
+        }
     }
 }

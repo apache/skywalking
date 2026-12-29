@@ -248,8 +248,8 @@ public class ElasticSearchClient implements Client, HealthCheckable {
     }
 
     /**
-     * Reads {@code index.mode} and {@code index.uuid} of the indices, which have the names OAP formats with its
-     * namespace. Every index has a UUID, so an index without a mode, a plain one, is also in the result.
+     * Reads {@code index.mode} and {@code index.uuid} of the indices, open and closed, which have the names OAP formats
+     * with its namespace. Every index has a UUID, so an index without a mode, a plain one, is also in the result.
      *
      * @param indexPatterns the formatted names or wildcard patterns of the indices
      * @return the settings of every matched index by its name
@@ -258,7 +258,8 @@ public class ElasticSearchClient implements Client, HealthCheckable {
     public Map<String, Index> getIndexModes(Collection<String> indexPatterns) {
         final ElasticSearch client = es.get();
         final AggregatedHttpResponse response = client.client().get(
-            "/" + String.join(",", indexPatterns) + "/_settings/index.mode,index.uuid").aggregate().join();
+            "/" + String.join(",", indexPatterns) + "/_settings/index.mode,index.uuid?expand_wildcards=open,closed")
+            .aggregate().join();
         if (response.status() != HttpStatus.OK) {
             throw new IllegalStateException(
                 "cannot read the settings of " + indexPatterns + ": " + response.contentUtf8());

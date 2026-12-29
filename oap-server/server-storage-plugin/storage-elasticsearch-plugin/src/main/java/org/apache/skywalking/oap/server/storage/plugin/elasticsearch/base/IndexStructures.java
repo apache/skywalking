@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -59,8 +60,7 @@ public class IndexStructures {
      */
     public void putStructure(String tableName, Mappings mapping, Map<String, Object> settings) {
         if (CollectionUtils.isNotEmpty(settings) && Objects.nonNull(settings.get("index"))) {
-            this.indexSettingStructures.putIfAbsent(tableName, new UpdatableIndexSettings(
-                (Map<String, Object>) settings.get("index")));
+            this.indexSettingStructures.putIfAbsent(tableName, new UpdatableIndexSettings(settings));
         }
         if (Objects.isNull(mapping)
             || Objects.isNull(mapping.getProperties())
@@ -134,19 +134,30 @@ public class IndexStructures {
         }
 
         return indexSettingStructures.containsKey(tableName)
-            && indexSettingStructures.get(tableName).
-                                     equals(new UpdatableIndexSettings((Map<String, Object>) settings.get("index")));
+            && indexSettingStructures.get(tableName).equals(new UpdatableIndexSettings(settings));
     }
 
     /**
-     * Replaces the cached index settings of the table with the given settings, which the next model of the same table
-     * is compared with.
+     * @return every value of the nested or dotted settings by its dotted key with the index. prefix, as Elasticsearch
+     * takes a key without the prefix for the one with it
      */
-    public void replaceIndexSetting(String tableName, Map<String, Object> settings) {
-        if (CollectionUtils.isNotEmpty(settings) && Objects.nonNull(settings.get("index"))) {
-            this.indexSettingStructures.put(tableName, new UpdatableIndexSettings(
-                (Map<String, Object>) settings.get("index")));
-        }
+    static Map<String, Object> flattenSettings(final Map<String, Object> settings) {
+        final Map<String, Object> flat = new LinkedHashMap<>();
+        flattenSettings("", settings, flat);
+        return flat;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void flattenSettings(final String prefix, final Map<String, Object> settings,
+                                        final Map<String, Object> flat) {
+        settings.forEach((key, value) -> {
+            final String path = prefix + key;
+            if (value instanceof Map) {
+                flattenSettings(path + ".", (Map<String, Object>) value, flat);
+            } else {
+                flat.put(path.startsWith("index.") ? path : "index." + path, value);
+            }
+        });
     }
 
     /**
@@ -243,17 +254,19 @@ public class IndexStructures {
         private final String routingPath;
         private final String syntheticId;
 
-        public UpdatableIndexSettings(Map<String, Object> indexSettings) {
-            this.replicas = String.valueOf(indexSettings.getOrDefault("number_of_replicas", Const.EMPTY_STRING));
-            this.shards = String.valueOf(indexSettings.getOrDefault("number_of_shards", Const.EMPTY_STRING));
+        /**
+         * @param settings the settings of a template or an index, of which a setting can be nested or dotted
+         */
+        public UpdatableIndexSettings(Map<String, Object> settings) {
+            final Map<String, Object> indexSettings = flattenSettings(settings);
+            this.replicas = String.valueOf(indexSettings.getOrDefault("index.number_of_replicas", Const.EMPTY_STRING));
+            this.shards = String.valueOf(indexSettings.getOrDefault("index.number_of_shards", Const.EMPTY_STRING));
             // With the switch off, the templates compare as they do without the time series indices.
             if (IndexController.INSTANCE.isEnableMetricsTimeSeries()) {
-                this.mode = String.valueOf(indexSettings.getOrDefault("mode", Const.EMPTY_STRING));
-                this.routingPath = String.valueOf(indexSettings.getOrDefault("routing_path", Const.EMPTY_STRING));
-                final Object mapping = indexSettings.get("mapping");
-                this.syntheticId = mapping instanceof Map
-                    ? String.valueOf(((Map<String, Object>) mapping).getOrDefault("synthetic_id", Const.EMPTY_STRING))
-                    : Const.EMPTY_STRING;
+                this.mode = String.valueOf(indexSettings.getOrDefault("index.mode", Const.EMPTY_STRING));
+                this.routingPath = String.valueOf(indexSettings.getOrDefault("index.routing_path", Const.EMPTY_STRING));
+                this.syntheticId = String.valueOf(
+                    indexSettings.getOrDefault("index.mapping.synthetic_id", Const.EMPTY_STRING));
             } else {
                 this.mode = Const.EMPTY_STRING;
                 this.routingPath = Const.EMPTY_STRING;

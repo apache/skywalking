@@ -171,9 +171,12 @@ public class StorageModuleElasticsearchConfig extends ModuleConfig {
     private boolean logicSharding = false;
 
     /**
-     * If enabled, the metrics whose model is marked {@code timeRelativeID} are stored in {@code index.mode: time_series} indices.
+     * Where the metrics whose model is marked {@code timeRelativeID} are stored: {@code true} in
+     * {@code index.mode: time_series} indices, {@code false} in plain indices, {@code auto} as the metrics indices and
+     * templates of the namespace are, case ignored, {@code auto} by default. An Object, not a String: the config loader turns {@code true} and
+     * {@code false} into a Boolean.
      */
-    private boolean enableMetricsTimeSeries = false;
+    private Object enableMetricsTimeSeries = "auto";
 
     /**
      * If disabled, OAP sets {@code index.mapping.synthetic_id: false} in the time series index templates on

@@ -357,9 +357,143 @@ abstract class TimeSeriesIndexITBase {
     }
 
     /**
+     * With enableMetricsTimeSeries auto, an OAP keeps the plain metrics indices of a namespace plain, so the indices
+     * created after them too, and keeps the time series ones time series.
+     */
+    @Test
+    public void autoFollowsTheMetricsIndicesOfTheNamespace() throws Exception {
+        final ElasticSearchQueryITSupport plain = ElasticSearchQueryITSupport.connect(
+            server, ElasticSearchQueryITSupport.Mode.DEFAULT, AutoNamespace.class);
+        supports.add(plain);
+        plain.installMetrics(OALTestMetrics.metricsClass(RESP_TIME));
+        try {
+            final ElasticSearchQueryITSupport auto = connectAuto(AutoNamespace.class, false);
+            final Model autoRespTime = auto.installMetrics(OALTestMetrics.metricsClass(RESP_TIME));
+            final long tomorrow = TimeBucket.getMinuteTimeBucket(
+                new DateTime(System.currentTimeMillis()).plusDays(1).getMillis());
+            persist(auto.getClient(), Collections.singletonList(
+                dao(auto).prepareBatchInsert(autoRespTime, respTime(SERVICE, tomorrow, 20L), null)));
+            assertNotEquals("time_series", settings(auto.getClient(), autoRespTime, tomorrow).get("index.mode"));
+        } finally {
+            deleteNamespace(plain.getClient());
+        }
+
+        connectAuto(getClass(), true);
+    }
+
+    /**
+     * With enableMetricsTimeSeries auto, metrics indices of both modes in the namespace fail the start.
+     */
+    @Test
+    public void autoFailsTheStartOnMetricsIndicesOfBothModes() throws Exception {
+        final ElasticSearchClient client = support.getClient();
+        final String plainIndex = "meter-avg-20000101";
+        assertTrue(client.createIndex(plainIndex));
+        try {
+            final IllegalStateException e = assertThrows(
+                IllegalStateException.class, () -> connectAuto(getClass(), true));
+            assertTrue(e.getMessage().contains("metrics indices of both modes"), e.getMessage());
+            assertTrue(e.getMessage().contains(client.formatIndexName(plainIndex)), e.getMessage());
+        } finally {
+            client.deleteByIndexName(client.formatIndexName(plainIndex));
+        }
+    }
+
+    /**
+     * With enableMetricsTimeSeries auto, a closed plain metrics index beside the open time series ones fails the start.
+     */
+    @Test
+    public void autoFailsTheStartOnAClosedMetricsIndexOfTheOtherMode() throws Exception {
+        final ElasticSearchClient client = support.getClient();
+        final String plainIndex = "meter-avg-20000101";
+        assertTrue(client.createIndex(plainIndex));
+        try {
+            support.closeIndex(client.formatIndexName(plainIndex));
+            final IllegalStateException e = assertThrows(
+                IllegalStateException.class, () -> connectAuto(getClass(), true));
+            assertTrue(e.getMessage().contains("metrics indices of both modes"), e.getMessage());
+            assertTrue(e.getMessage().contains(client.formatIndexName(plainIndex)), e.getMessage());
+        } finally {
+            client.deleteByIndexName(client.formatIndexName(plainIndex));
+        }
+    }
+
+    /**
+     * With enableMetricsTimeSeries auto, an OAP keeps a namespace with only a closed plain metrics index plain.
+     */
+    @Test
+    public void autoFollowsAClosedMetricsIndex() throws Exception {
+        final String plainIndex = "meter-avg-20000101";
+        final ElasticSearchQueryITSupport closed = ElasticSearchQueryITSupport.connect(
+            server, ElasticSearchQueryITSupport.Mode.DEFAULT, ClosedNamespace.class);
+        supports.add(closed);
+        final ElasticSearchClient closedClient = closed.getClient();
+        try {
+            assertTrue(closedClient.createIndex(plainIndex));
+            closed.closeIndex(closedClient.formatIndexName(plainIndex));
+            connectAuto(ClosedNamespace.class, false);
+        } finally {
+            deleteNamespace(closedClient);
+        }
+    }
+
+    /**
+     * With enableMetricsTimeSeries auto, an OAP stores the metrics of a new namespace in time series indices.
+     */
+    @Test
+    public void autoStoresTheMetricsOfANewNamespaceInTimeSeriesIndices() throws Exception {
+        final ElasticSearchQueryITSupport auto = connectAuto(NewNamespace.class, true);
+        try {
+            final Model autoRespTime = auto.installMetrics(OALTestMetrics.metricsClass(RESP_TIME));
+            assertEquals("time_series", settings(
+                auto.getClient(), autoRespTime, TimeBucket.getMinuteTimeBucket(System.currentTimeMillis()))
+                .get("index.mode"));
+        } finally {
+            deleteNamespace(auto.getClient());
+        }
+    }
+
+    /**
+     * Connects with enableMetricsTimeSeries auto, and asserts the connection decides the mode, starting from the other
+     * one.
+     */
+    private ElasticSearchQueryITSupport connectAuto(final Class<?> namespace,
+                                                    final boolean timeSeries) throws Exception {
+        IndexController.INSTANCE.setEnableMetricsTimeSeries(!timeSeries);
+        final ElasticSearchQueryITSupport connected = ElasticSearchQueryITSupport.connect(
+            server, mode, namespace, config -> config.setEnableMetricsTimeSeries("auto"));
+        supports.add(connected);
+        assertEquals(timeSeries, IndexController.INSTANCE.isEnableMetricsTimeSeries());
+        return connected;
+    }
+
+    private static void deleteNamespace(final ElasticSearchClient client) {
+        client.getIndexNames().forEach(name -> client.deleteByIndexName(client.formatIndexName(name)));
+        client.getTemplates().keySet().forEach(client::deleteTemplate);
+    }
+
+    /**
      * Names the namespace of the plain metrics indices.
      */
     private static final class PlainNamespace {
+    }
+
+    /**
+     * Names the namespace an auto OAP finds plain metrics indices in.
+     */
+    private static final class AutoNamespace {
+    }
+
+    /**
+     * Names the namespace an auto OAP finds empty.
+     */
+    private static final class NewNamespace {
+    }
+
+    /**
+     * Names the namespace an auto OAP finds only a closed plain metrics index in.
+     */
+    private static final class ClosedNamespace {
     }
 
     /**

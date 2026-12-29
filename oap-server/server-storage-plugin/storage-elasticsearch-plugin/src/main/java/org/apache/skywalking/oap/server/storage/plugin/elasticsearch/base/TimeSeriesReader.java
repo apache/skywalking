@@ -53,8 +53,8 @@ import org.apache.skywalking.oap.server.library.client.elasticsearch.ElasticSear
  * when it knows none, and searched by their dimensions and {@code @timestamp} when the index is read by search. The
  * points of an index of no known layout found by no {@code _id} are searched too; a search sees the documents of the
  * last refresh only. An index that doesn't exist, such as one of a day without data or one deleted by TTL, has no
- * points; a document that can't be got leaves its point out of the read, and an index that can't be searched fails
- * the read.
+ * partial the points it is for.
+ * points; a document that can't be got leaves its point out of the read, and so does a search that fails or is
  */
 @Slf4j
 public final class TimeSeriesReader {
@@ -90,14 +90,24 @@ public final class TimeSeriesReader {
         private final TimeSeriesIds.Layout layout;
     }
 
+    /**
+     * A search that fails or is partial, which leaves out the points it is for.
+     */
+    private static final class SearchFailure extends Exception {
+        private SearchFailure(final String message) {
+            super(message);
+        }
+    }
+
     private TimeSeriesReader() {
     }
 
     /**
      * @return the {@code _source} of every point found, by its OAP document ID, without the points whose document
-     * is answered with an error other than {@code index_not_found_exception} and found by no other {@code _id}
-     * @throws IOException when a request fails, the {@code _mget} response leaves out an ID, a search response is
-     * partial, or a point is found by two {@code _id}s
+     * is answered with an error other than {@code index_not_found_exception} and found by no other {@code _id}, and
+     * without the points of an index whose search fails or is partial
+     * @throws IOException when the {@code _mget} request fails or its response leaves out an ID, a search response
+     * has more hits than points asked for, or a point is found by two {@code _id}s
      */
     public static Map<String, Map<String, Object>> read(final ElasticSearchClient client,
                                                         final String metricName,
@@ -152,8 +162,8 @@ public final class TimeSeriesReader {
         final Set<String> deletedIndices = new HashSet<>();
         final Set<Point> failed = new HashSet<>();
         final Set<String> failedIndices = new LinkedHashSet<>();
-        int failures = 0;
-        Document firstFailure = null;
+        long failures = 0;
+        String firstFailure = null;
         if (!mgetIds.isEmpty()) {
             final List<Document> documents = mget(client, mgetIds);
             for (final Document document : documents) {
@@ -172,7 +182,7 @@ public final class TimeSeriesReader {
                         failedIndices.add(client.formatIndexName(candidate.point.getIndex()));
                     }
                     if (failures++ == 0) {
-                        firstFailure = document;
+                        firstFailure = "document " + document.getId() + ": " + document.getError();
                     }
                     continue;
                 }
@@ -188,11 +198,6 @@ public final class TimeSeriesReader {
                 result.put(candidate.point.getDocId(), document.getSource());
             }
         }
-        if (failures > 0) {
-            log.warn("Failed to get {} documents of metric {} from indices {}, their points found by no other _id"
-                         + " are left out; first error of document {}: {}",
-                     failures, metricName, failedIndices, firstFailure.getId(), firstFailure.getError());
-        }
         for (final Candidate candidate : found.values()) {
             if (candidate.layout != null) {
                 verifier.learn(
@@ -207,7 +212,23 @@ public final class TimeSeriesReader {
                        .forEach(toSearch::add);
         for (final Map.Entry<String, List<Point>> entry
             : toSearch.stream().collect(Collectors.groupingBy(Point::getIndex)).entrySet()) {
-            search(client, dimensions, entry.getKey(), entry.getValue(), resultWindowMaxSize, result);
+            try {
+                search(client, dimensions, entry.getKey(), entry.getValue(), resultWindowMaxSize, result);
+            } catch (SearchFailure e) {
+                // As for a document that can't be got: failing the read would lose the points read elsewhere.
+                final long leftOut = entry.getValue().stream().filter(point -> !result.containsKey(point.getDocId()))
+                                          .count();
+                failedIndices.add(client.formatIndexName(entry.getKey()));
+                if (failures == 0) {
+                    firstFailure = e.getMessage();
+                }
+                failures += leftOut;
+            }
+        }
+        if (failures > 0) {
+            log.warn("Failed to get {} documents of metric {} from indices {}, their points found by no other _id"
+                         + " are left out; first error: {}",
+                     failures, metricName, failedIndices, firstFailure);
         }
         return result;
     }
@@ -239,10 +260,11 @@ public final class TimeSeriesReader {
                                final String index,
                                final List<Point> points,
                                final int resultWindowMaxSize,
-                               final Map<String, Map<String, Object>> result) throws IOException {
+                               final Map<String, Map<String, Object>> result) throws IOException, SearchFailure {
         // 10000 is the default index.max_result_window of Elasticsearch.
         final int window = Math.min(resultWindowMaxSize, 10000);
         final Map<String, Point> keyPoints = new HashMap<>();
+        final Map<Point, String> foundIds = new HashMap<>();
         final Set<String> seriesIds = new LinkedHashSet<>();
         final Set<Long> timestamps = new LinkedHashSet<>();
         for (final Point point : points) {
@@ -257,19 +279,32 @@ public final class TimeSeriesReader {
                 dimensions.forEach((name, value) -> query.must(Query.term(name, value)));
                 query.must(Query.terms(IndexController.TS_SERIES_ID, seriesBatch));
                 query.must(Query.terms(IndexController.TS_TIMESTAMP, timestampBatch));
+                final int size = seriesBatch.size() * timestampBatch.size();
                 final Optional<SearchResponse> response = searchExisting(
-                    client, index,
-                    Search.builder().size(seriesBatch.size() * timestampBatch.size()).query(query).build());
+                    client, index, Search.builder().size(size).query(query).build());
                 if (response.isEmpty()) {
                     return;
+                }
+                // The search asks for at most one document of every series and timestamp, so more hits than that
+                // are of a point found by two _ids, which the hits returned may leave out.
+                if (response.get().getHits().getTotal() > size) {
+                    throw new IOException("Search of index " + client.formatIndexName(index) + " has "
+                                              + response.get().getHits().getTotal() + " hits for " + size
+                                              + " points, so a point is found by more than one _id");
                 }
                 for (final SearchHit hit : response.get().getHits()) {
                     final Map<String, Object> source = hit.getSource();
                     final Point point = keyPoints.get(key(source.get(IndexController.TS_SERIES_ID),
                                                           ((Number) source.get(Metrics.TIME_BUCKET)).longValue()));
-                    if (point != null) {
-                        result.putIfAbsent(point.getDocId(), source);
+                    if (point == null) {
+                        continue;
                     }
+                    final String other = foundIds.putIfAbsent(point, hit.getId());
+                    if (other != null && !other.equals(hit.getId())) {
+                        throw new IOException("Point " + point.getDocId() + " in index " + client.formatIndexName(index)
+                                                  + " is found by both _id " + other + " and " + hit.getId());
+                    }
+                    result.putIfAbsent(point.getDocId(), source);
                 }
             }
         }
@@ -283,22 +318,23 @@ public final class TimeSeriesReader {
      * Searches the index, forgetting its layout when the search finds it deleted.
      *
      * @return the response, empty when the index is deleted
+     * @throws SearchFailure when the search fails otherwise or its response is partial
      */
     private static Optional<SearchResponse> searchExisting(final ElasticSearchClient client,
                                                            final String index,
-                                                           final Search search) throws IOException {
+                                                           final Search search) throws SearchFailure {
         final SearchResponse response;
         try {
             response = client.search(index, search);
         } catch (Exception e) {
             if (!indexNotFound(e)) {
-                throw new IOException("Failed to search index " + client.formatIndexName(index), e);
+                throw new SearchFailure("Failed to search index " + client.formatIndexName(index) + ": " + e);
             }
             TimeSeriesIdVerifier.of(client).forget(client.formatIndexName(index));
             return Optional.empty();
         }
         if (response.isTimedOut() || response.getShards().getFailed() > 0) {
-            throw new IOException("Partial search response of index " + client.formatIndexName(index)
+            throw new SearchFailure("Partial search response of index " + client.formatIndexName(index)
                                       + ": timed out " + response.isTimedOut() + ", failed shards "
                                       + response.getShards().getFailed());
         }

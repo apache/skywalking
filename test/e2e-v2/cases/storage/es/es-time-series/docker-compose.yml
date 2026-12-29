@@ -26,7 +26,6 @@ services:
       file: ../docker-compose.yml
       service: oap
     environment:
-      SW_STORAGE_ES_ENABLE_METRICS_TIME_SERIES: "true"
       SW_STORAGE_ES_LOGIC_SHARDING: ${ES_LOGIC_SHARDING:-false}
     ports:
       - 12800

@@ -40,7 +40,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.Getter;
-import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.CoreModuleConfig;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.MetricsExtension;
@@ -55,7 +54,6 @@ import org.apache.skywalking.oap.server.core.storage.IMetricsDAO;
 import org.apache.skywalking.oap.server.core.storage.IRecordDAO;
 import org.apache.skywalking.oap.server.core.storage.StorageException;
 import org.apache.skywalking.oap.server.core.storage.annotation.Storage;
-import org.apache.skywalking.oap.server.core.storage.model.IModelManager;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
 import org.apache.skywalking.oap.server.core.storage.model.ModelInstaller;
 import org.apache.skywalking.oap.server.core.storage.model.StorageManipulationOpt;
@@ -64,8 +62,6 @@ import org.apache.skywalking.oap.server.core.storage.type.StorageBuilder;
 import org.apache.skywalking.oap.server.library.client.elasticsearch.ElasticSearchClient;
 import org.apache.skywalking.oap.server.library.client.request.PrepareRequest;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
-import org.apache.skywalking.oap.server.library.module.ModuleProviderHolder;
-import org.apache.skywalking.oap.server.library.module.ModuleServiceHolder;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.BatchProcessEsDAO;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.BatchProcessEsDAOITExt;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.ElasticSearchConverter;
@@ -199,6 +195,8 @@ public final class ElasticSearchQueryITSupport implements Closeable {
         if (mode == Mode.TIME_SERIES || mode == Mode.TIME_SERIES_SYNTHETIC_ID) {
             config.setEnableMetricsTimeSeries(true);
             config.setEnableTimeSeriesSyntheticId(mode == Mode.TIME_SERIES_SYNTHETIC_ID);
+        } else {
+            config.setEnableMetricsTimeSeries(false);
         }
         settings.accept(config);
 
@@ -228,16 +226,20 @@ public final class ElasticSearchQueryITSupport implements Closeable {
             config.getBatchOfBytes());
         IndexController.INSTANCE.setLogicSharding(config.isLogicSharding());
         IndexController.INSTANCE.setEnableCustomRouting(config.isEnableCustomRouting());
-        IndexController.INSTANCE.setEnableMetricsTimeSeries(config.isEnableMetricsTimeSeries());
-        if (config.isEnableMetricsTimeSeries()) {
-            IndexController.INSTANCE.setResultWindowMaxSize(config.getResultWindowMaxSize());
+        IndexController.INSTANCE.setResultWindowMaxSize(config.getResultWindowMaxSize());
+        if (!"false".equals(String.valueOf(config.getEnableMetricsTimeSeries()))) {
             // The tables registered by the IT class connected before belong to its mode.
             TimeSeriesFixture.clearRegister();
         }
         client.connect();
 
         final StorageModels models = new StorageModels();
-        models.addModelListener(installers.get());
+        try {
+            models.addModelListener(installers.get());
+        } catch (final StorageException | RuntimeException e) {
+            client.shutdown();
+            throw e;
+        }
         return new ElasticSearchQueryITSupport(
             server.getHttpHostAddress(), config, client, models, batchDAO, installers);
     }
@@ -391,6 +393,20 @@ public final class ElasticSearchQueryITSupport implements Closeable {
     }
 
     /**
+     * Closes the index, which keeps its settings.
+     */
+    public void closeIndex(final String index) throws IOException, InterruptedException {
+        final HttpResponse<String> response = http.send(
+            HttpRequest.newBuilder(URI.create("http://" + httpHostAddress + "/" + index + "/_close"))
+                       .POST(HttpRequest.BodyPublishers.noBody())
+                       .build(),
+            HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            throw new IOException("close " + index + ": " + response.statusCode() + " " + response.body());
+        }
+    }
+
+    /**
      * The scroll contexts open on the server, from its node stats. A context left open is held until its scroll's
      * keep-alive ends, and a node refuses every new scroll past {@code search.max_open_scroll_context}.
      */
@@ -483,12 +499,6 @@ public final class ElasticSearchQueryITSupport implements Closeable {
         final TelemetryModule telemetryModule = Mockito.spy(TelemetryModule.class);
         ReflectUtil.setInternalState(telemetryModule, "loadedProvider", telemetryProvider);
         when(moduleManager.find(TelemetryModule.NAME)).thenReturn(telemetryModule);
-        // The installer starts before the IT adds its models.
-        final ModuleServiceHolder coreServices = mock(ModuleServiceHolder.class);
-        when(coreServices.getService(IModelManager.class)).thenReturn(List::of);
-        final ModuleProviderHolder core = mock(ModuleProviderHolder.class);
-        when(core.provider()).thenReturn(coreServices);
-        when(moduleManager.find(CoreModule.NAME)).thenReturn(core);
         return moduleManager;
     }
 }

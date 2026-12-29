@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -26,12 +27,19 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.apache.skywalking.library.elasticsearch.ElasticSearchVersion;
 import org.apache.skywalking.library.elasticsearch.response.Index;
 import org.apache.skywalking.library.elasticsearch.response.IndexTemplate;
 import org.apache.skywalking.library.elasticsearch.response.Mappings;
-import org.apache.skywalking.oap.server.core.CoreModule;
+import org.apache.skywalking.oap.server.core.RunningMode;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.manual.relation.service.ServiceRelationServerSideMetrics;
 import org.apache.skywalking.oap.server.core.analysis.manual.service.ServiceTraffic;
@@ -41,14 +49,11 @@ import org.apache.skywalking.oap.server.core.storage.StorageException;
 import org.apache.skywalking.oap.server.core.storage.annotation.Column;
 import org.apache.skywalking.oap.server.core.storage.annotation.ElasticSearch;
 import org.apache.skywalking.oap.server.core.storage.annotation.Storage;
-import org.apache.skywalking.oap.server.core.storage.model.IModelManager;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
 import org.apache.skywalking.oap.server.core.storage.model.StorageManipulationOpt;
 import org.apache.skywalking.oap.server.core.storage.model.StorageModels;
 import org.apache.skywalking.oap.server.library.client.elasticsearch.ElasticSearchClient;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
-import org.apache.skywalking.oap.server.library.module.ModuleProviderHolder;
-import org.apache.skywalking.oap.server.library.module.ModuleServiceHolder;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -69,6 +74,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -98,17 +104,20 @@ class StorageEsInstallerTimeSeriesTest {
 
     private static MockedStatic<DefaultScopeDefine> DEFAULT_SCOPE_DEFINE_MOCKED_STATIC;
 
+    private static final List<String> LOGS = new CopyOnWriteArrayList<>();
+    private static final AbstractAppender APPENDER =
+        new AbstractAppender("es-ts-installer", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(final LogEvent event) {
+                LOGS.add(event.getLevel() + " " + event.getMessage().getFormattedMessage());
+            }
+        };
+
     @Mock
     private ElasticSearchClient client;
 
     @Mock
     private ModuleManager moduleManager;
-
-    @Mock
-    private ModuleProviderHolder core;
-
-    @Mock
-    private ModuleServiceHolder coreServices;
 
     /**
      * The models registered before the storage starts.
@@ -127,11 +136,19 @@ class StorageEsInstallerTimeSeriesTest {
     static void mockScopes() {
         DEFAULT_SCOPE_DEFINE_MOCKED_STATIC = mockStatic(DefaultScopeDefine.class);
         DEFAULT_SCOPE_DEFINE_MOCKED_STATIC.when(() -> DefaultScopeDefine.nameOf(-1)).thenReturn("any");
+        APPENDER.start();
+        installerLogger().addAppender(APPENDER);
     }
 
     @AfterAll
     static void closeScopes() {
         DEFAULT_SCOPE_DEFINE_MOCKED_STATIC.close();
+        installerLogger().removeAppender(APPENDER);
+        APPENDER.stop();
+    }
+
+    private static Logger installerLogger() {
+        return (Logger) LoggerContext.getContext(false).getLogger(StorageEsInstaller.class.getName());
     }
 
     @BeforeEach
@@ -144,9 +161,7 @@ class StorageEsInstallerTimeSeriesTest {
         when(client.createOrUpdateTemplate(anyString(), anyMap(), any(), anyInt())).thenReturn(true);
         when(client.createIndex(anyString())).thenReturn(true);
         registeredModels.clear();
-        when(moduleManager.find(CoreModule.NAME)).thenReturn(core);
-        when(core.provider()).thenReturn(coreServices);
-        when(coreServices.getService(IModelManager.class)).thenReturn(() -> registeredModels);
+        LOGS.clear();
     }
 
     @AfterEach
@@ -285,7 +300,8 @@ class StorageEsInstallerTimeSeriesTest {
         advancedToKey.put("{\"mapping.synthetic_id\":true}", "index.mapping.synthetic_id");
         advancedToKey.forEach((advanced, key) -> {
             config.setAdvanced(advanced);
-            final Exception e = assertThrows(IllegalStateException.class, installer()::start, advanced);
+            final Exception e = assertThrows(
+                IllegalStateException.class, () -> installer().preInstallCheck(registeredModels), advanced);
             assertTrue(e.getMessage().contains("[" + key + "]"), e.getMessage());
             assertTrue(e.getMessage().contains("remove them from advanced"), e.getMessage());
         });
@@ -293,7 +309,7 @@ class StorageEsInstallerTimeSeriesTest {
         switchTimeSeries(false);
         for (final String advanced : advancedToKey.keySet()) {
             config.setAdvanced(advanced);
-            assertDoesNotThrow(installer()::start, advanced);
+            assertDoesNotThrow(() -> installer().preInstallCheck(registeredModels), advanced);
         }
     }
 
@@ -324,7 +340,7 @@ class StorageEsInstallerTimeSeriesTest {
 
         clearInvocations(client);
         final StorageEsInstaller installer = installer();
-        installer.start();
+        installer.preInstallCheck(registeredModels);
         installer.whenCreating(first, StorageManipulationOpt.bootInstall());
         installer.whenCreating(second, StorageManipulationOpt.bootInstall());
         verify(client, never()).createOrUpdateTemplate(anyString(), anyMap(), any(), anyInt());
@@ -402,45 +418,73 @@ class StorageEsInstallerTimeSeriesTest {
 
     @Test
     void plainMetricsIndicesFailTheStartOfTimeSeries() {
-        when(client.getIndexModes(any())).thenReturn(Map.of(
+        indices(Map.of(
             "metrics-all-20261201", index(false),
-            "metrics-all-20261228", index(true),
             IndexController.METRICS_META_TABLE_NAME + "-20261228", index(false)
         ));
         final IllegalStateException e = assertStartFails();
         assertTrue(e.getMessage().contains("enableMetricsTimeSeries is true"), e.getMessage());
         assertTrue(e.getMessage().contains("1 plain metrics indices, metrics-all-20261201."), e.getMessage());
-        assertTrue(e.getMessage().contains("set it back to false, use another namespace, or delete"), e.getMessage());
+        assertTrue(e.getMessage().contains(
+            "Set enableMetricsTimeSeries to false or auto, use another namespace, or delete these indices."),
+                   e.getMessage());
     }
 
     @Test
     void timeSeriesMetricsIndicesFailTheStartOfPlain() {
         switchTimeSeries(false);
-        when(client.getIndexModes(any())).thenReturn(Map.of(
+        indices(Map.of(
             "metrics-all-20261227", index(true),
-            "metrics-all-20261101", index(true),
-            "metrics-all-20261228", index(false)
+            "metrics-all-20261101", index(true)
         ));
         final IllegalStateException e = assertStartFails();
         assertTrue(e.getMessage().contains("enableMetricsTimeSeries is false"), e.getMessage());
         assertTrue(
             e.getMessage().contains("2 time series metrics indices, metrics-all-20261101 and others."),
             e.getMessage());
-        assertTrue(e.getMessage().contains("set it back to true, use another namespace, or delete"), e.getMessage());
+        assertTrue(e.getMessage().contains(
+            "Set enableMetricsTimeSeries to true or auto, use another namespace, or delete these indices."),
+                   e.getMessage());
+    }
+
+    @Test
+    void metricsIndicesOfBothModesFailTheStartOfTrueAndFalse() {
+        indices(Map.of(
+            "metrics-all-20261201", index(true),
+            "meter-avg-20261201", index(false)
+        ));
+        for (final boolean on : List.of(true, false)) {
+            switchTimeSeries(on);
+            final IllegalStateException e = assertStartFails();
+            assertTrue(e.getMessage().contains(
+                "enableMetricsTimeSeries is " + on + ", but the namespace has metrics indices of both modes, "
+                    + "1 [metrics-all-20261201] time series and 1 [meter-avg-20261201] plain. Delete the metrics "
+                    + "indices of one mode, or use another namespace."), e.getMessage());
+        }
+    }
+
+    @Test
+    void rejectionsOfTrueTellTheWayOut() {
+        for (final ElasticSearchVersion version : List.of(
+            ElasticSearchVersion.of("OpenSearch", "2.11.0"), ElasticSearchVersion.of("ElasticSearch", "8.4.3"))) {
+            assertRejected(version, "the cluster is " + version + ". Set enableMetricsTimeSeries to false or auto.");
+        }
     }
 
     @Test
     void metricsIndicesOfTheSwitchKeepTheStart() throws Exception {
-        when(client.getIndexModes(any())).thenReturn(Map.of("metrics-all-20261228", index(true)));
+        indices(Map.of("metrics-all-20261228", index(true)));
         assertMetricsIndicesChecked();
         // The synthetic _id applies to the indices created from now on.
         config.setEnableTimeSeriesSyntheticId(true);
         assertMetricsIndicesChecked();
 
         switchTimeSeries(false);
-        when(client.getIndexModes(any())).thenReturn(Map.of("metrics-all-20261228", index(false)));
+        indices(Map.of("metrics-all-20261228", index(false)));
         assertMetricsIndicesChecked();
 
+        // The index listed is gone when its mode is read.
+        when(client.getIndexNames()).thenReturn(Set.of("metrics-all-20261228"));
         when(client.getIndexModes(any())).thenReturn(Map.of());
         assertMetricsIndicesChecked();
         switchTimeSeries(true);
@@ -468,7 +512,8 @@ class StorageEsInstallerTimeSeriesTest {
         registeredModels.add(new Model(
             "es_ts_installer_traffic", List.of(), 0, DownSampling.Minute, false, ServiceTraffic.class, false, null,
             null, null));
-        when(client.getIndexModes(any())).thenReturn(Map.of(
+        indices(Map.of(
+            "ns_metrics-all-20261228", index(true),
             "ns_metrics-meta-20261228", index(false),
             "ns_es_ts_installer_traffic-20261228", index(false),
             "ns_metrics-cpm", index(false),
@@ -479,9 +524,9 @@ class StorageEsInstallerTimeSeriesTest {
         verify(client).getIndexModes(argThat(patterns -> new ArrayList<>(patterns).equals(
             List.of("ns_metrics-*", "ns_meter-*", "ns_es_ts_installer_relation-*"))));
 
-        when(client.getIndexModes(any())).thenReturn(Map.of("ns_es_ts_installer_relation-20261201", index(false)));
+        indices(Map.of("ns_es_ts_installer_relation-20261201", index(false)));
         assertTrue(assertStartFails().getMessage().contains("ns_es_ts_installer_relation-20261201"));
-        when(client.getIndexModes(any())).thenReturn(Map.of("ns_meter-avg-20261201", index(false)));
+        indices(Map.of("ns_meter-avg-20261201", index(false)));
         assertTrue(assertStartFails().getMessage().contains("ns_meter-avg-20261201"));
     }
 
@@ -510,6 +555,334 @@ class StorageEsInstallerTimeSeriesTest {
         assertEquals(List.of("series_id", "granularity", "metric_table"), stored(templates).get("routing_path"));
     }
 
+    @Test
+    void falseReadsTheModesOfTheListedMetricsIndicesOnly() throws Exception {
+        switchTimeSeries(false);
+        when(client.version()).thenReturn(ElasticSearchVersion.of("OpenSearch", "2.4.0"));
+        indices(Map.of(
+            "records-all-20261228", index(true),
+            IndexController.METRICS_META_TABLE_NAME + "-20261228", index(true),
+            "metrics-all", index(true)
+        ));
+        assertMode(false);
+        verify(client, never()).getIndexModes(any());
+        verify(client, never()).version();
+
+        indices(Map.of("metrics-all-20261228", index(false)));
+        assertMode(false);
+        verify(client, times(1)).getIndexModes(any());
+        verify(client, never()).version();
+    }
+
+    @Test
+    void trueWithoutPlainMetricsIndicesIsTimeSeries() throws Exception {
+        assertMode(true);
+        verify(client, never()).getIndexModes(any());
+
+        indices(Map.of("metrics-all-20261228", index(true)));
+        assertMode(true);
+        verify(client, times(1)).getIndexModes(any());
+    }
+
+    @Test
+    void autoOnAClusterWithoutTimeSeriesIndicesIsPlain() throws Exception {
+        config.setEnableMetricsTimeSeries("auto");
+        when(client.getIndexNames()).thenReturn(Set.of("metrics-all-20261228"));
+        templates(Map.of(IndexController.METRICS_LOGIC_TABLE_NAME, true));
+        for (final ElasticSearchVersion version : List.of(
+            ElasticSearchVersion.of("OpenSearch", "3.1.0"), ElasticSearchVersion.of("ElasticSearch", "8.4.3"))) {
+            when(client.version()).thenReturn(version);
+            assertMode(false);
+            verify(client, never()).getIndexModes(any());
+        }
+    }
+
+    @Test
+    void autoFollowsTheMetricsIndices() throws Exception {
+        config.setEnableMetricsTimeSeries("auto");
+        templates(Map.of(IndexController.METRICS_LOGIC_TABLE_NAME, false));
+        indices(Map.of("metrics-all-20261228", index(true), "records-all-20261228", index(false)));
+        assertMode(true);
+
+        templates(Map.of(IndexController.METRICS_LOGIC_TABLE_NAME, true));
+        indices(Map.of("meter-avg-20261228", index(false), "records-all-20261228", index(true)));
+        assertMode(false);
+        assertTrue(LOGS.contains("INFO enableMetricsTimeSeries is auto: the metrics indices of the namespace are "
+                                     + "plain, so metrics are stored in plain indices"), LOGS::toString);
+    }
+
+    @Test
+    void autoFailsTheStartOnMetricsIndicesOfBothModes() {
+        config.setEnableMetricsTimeSeries("auto");
+        indices(Map.of(
+            "metrics-all-20261201", index(true),
+            "metrics-all-20261202", index(true),
+            "metrics-all-20261203", index(true),
+            "metrics-all-20261204", index(true),
+            "meter-avg-20261201", index(false)
+        ));
+        final IllegalStateException e = assertStartFails();
+        assertTrue(e.getMessage().contains(
+            "metrics indices of both modes, 4 [metrics-all-20261201, metrics-all-20261202, metrics-all-20261203] and "
+                + "others time series and 1 [meter-avg-20261201] plain."), e.getMessage());
+    }
+
+    @Test
+    void autoWithoutMetricsIndicesFollowsTheMetricsTemplates() throws Exception {
+        config.setEnableMetricsTimeSeries("auto");
+        final Map<String, Boolean> timeSeries = new HashMap<>();
+        timeSeries.put(IndexController.METRICS_LOGIC_TABLE_NAME, true);
+        timeSeries.put(IndexController.METRICS_META_TABLE_NAME, false);
+        timeSeries.put("records-all", false);
+        timeSeries.put("metrics-mappings", false);
+        templates(timeSeries);
+        assertMode(true);
+
+        templates(Map.of(IndexController.METRICS_LOGIC_TABLE_NAME, false, "metrics-mappings", true));
+        assertMode(false);
+
+        switchLogicSharding(true);
+        templates(Map.of(IndexController.METRICS_LOGIC_TABLE_NAME, true, "metrics-cpm", false));
+        final IllegalStateException e = assertStartFails();
+        assertTrue(e.getMessage().contains(
+            "templates of both modes, 1 [metrics-all] time series and 1 [metrics-cpm] plain."), e.getMessage());
+    }
+
+    @Test
+    void autoInACleanNamespaceIsTimeSeries() throws Exception {
+        config.setEnableMetricsTimeSeries("auto");
+        templates(Map.of("records-all", false));
+        assertMode(true);
+        assertTrue(LOGS.contains("INFO enableMetricsTimeSeries is auto: the namespace has no metrics index and "
+                                     + "the cluster is " + ES_9_6 + ", so metrics are stored in time series indices"),
+                   LOGS::toString);
+    }
+
+    @Test
+    void autoOfANoInitOapInACleanNamespaceIsTimeSeriesWithoutWaiting() {
+        config.setEnableMetricsTimeSeries("auto");
+        assertNoInitMode(true);
+    }
+
+    @Test
+    void autoOfANoInitOapFollowsThePlainMetricsTemplate() {
+        config.setEnableMetricsTimeSeries("auto");
+        templates(Map.of(IndexController.METRICS_LOGIC_TABLE_NAME, false));
+        assertNoInitMode(false);
+    }
+
+    @Test
+    void autoOfANoInitOapTakesANamespaceOfOnlyMetricsMetaForAClean() {
+        config.setEnableMetricsTimeSeries("auto");
+        templates(Map.of(IndexController.METRICS_META_TABLE_NAME, false));
+        assertNoInitMode(true);
+
+        templates(Map.of());
+        indices(Map.of(IndexController.METRICS_META_TABLE_NAME + "-20261228", index(false)));
+        assertNoInitMode(true);
+    }
+
+    /**
+     * advanced applies to the templates of the plain indices too, so a no-init OAP checks it before any table.
+     */
+    @Test
+    void noInitFailsOnTimeSeriesSettingsOfAdvanced() throws Exception {
+        final Model model = installedTimeSeriesModel();
+        config.setAdvanced("{\"index.mode\":\"standard\"}");
+        RunningMode.setMode("no-init");
+        try {
+            final IllegalStateException e = assertThrows(IllegalStateException.class, () -> boot(installer(), model));
+            assertTrue(e.getMessage().contains("[index.mode]"), e.getMessage());
+        } finally {
+            RunningMode.setMode("default");
+        }
+    }
+
+    /**
+     * A no-init OAP doesn't check the settings of the tables, the specific settings included.
+     */
+    @Test
+    void noInitDoesNotCheckTimeSeriesSettingsOfTheSpecificSettings() throws Exception {
+        final Model model = installedTimeSeriesModel();
+        config.setSpecificIndexSettings("{\"metrics-all\":{\"mode\":\"standard\"}}");
+        clearInvocations(client);
+        RunningMode.setMode("no-init");
+        try {
+            boot(installer(), model);
+        } finally {
+            RunningMode.setMode("default");
+        }
+        assertTrue(IndexController.INSTANCE.isEnableMetricsTimeSeries());
+        verify(client, never()).createOrUpdateTemplate(anyString(), anyMap(), any(), anyInt());
+    }
+
+    /**
+     * A template of one mode can have every field name of the other, so a no-init OAP of the other mode waits for the
+     * init OAP to put the template of its mode, instead of writing to the indices created from the template left.
+     */
+    @Test
+    void plainNoInitWaitsForThePlainMetricsTemplate() throws Exception {
+        switchLogicSharding(true);
+        final Map<String, IndexTemplate> templates = storeTemplates();
+        final Model model = metricModel("es_ts_installer_no_init_plain");
+        boot(installer(), model);
+        assertTrue(isTimeSeriesTemplate(templates, model));
+        assertTrue(isReadyForNoInit(model));
+
+        switchTimeSeries(false);
+        assertFalse(isReadyForNoInit(model));
+    }
+
+    /**
+     * The plain template put over a time series one keeps the time series fields.
+     */
+    @Test
+    void timeSeriesNoInitWaitsForTheTimeSeriesMetricsTemplate() throws Exception {
+        switchLogicSharding(true);
+        final Map<String, IndexTemplate> templates = storeTemplates();
+        final Model model = metricModel("es_ts_installer_no_init_time_series");
+        boot(installer(), model);
+        switchTimeSeries(false);
+        TimeSeriesFixture.clearRegister();
+        boot(installer(), model);
+        assertFalse(isTimeSeriesTemplate(templates, model));
+        assertTrue(isReadyForNoInit(model));
+
+        switchTimeSeries(true);
+        assertFalse(isReadyForNoInit(model));
+    }
+
+    /**
+     * The time series template of a table whose columns all have doc values has the fields of the plain one, and the
+     * plain settings don't compare the mode, so the template is put by its mode.
+     */
+    @Test
+    void plainOapPutsItsTemplateOverTheTimeSeriesOneOfTheSameFields() throws Exception {
+        switchLogicSharding(true);
+        final Map<String, IndexTemplate> templates = storeTemplates();
+        final Model model = new StorageModels().add(
+            DocValuesTestMetrics.class, -1, new Storage("es_ts_installer_doc_values", true, DownSampling.Minute),
+            StorageManipulationOpt.bootInstall()
+        );
+        boot(installer(), model);
+        assertTrue(isTimeSeriesTemplate(templates, model));
+
+        switchTimeSeries(false);
+        TimeSeriesFixture.clearRegister();
+        assertPutOnce(model);
+        assertFalse(isTimeSeriesTemplate(templates, model));
+    }
+
+    private boolean isReadyForNoInit(final Model model) throws Exception {
+        TimeSeriesFixture.clearRegister();
+        final StorageEsInstaller installer = installer();
+        RunningMode.setMode("no-init");
+        try {
+            installer.preInstallCheck(registeredModels);
+            return installer.checkCompatible(model, StorageManipulationOpt.bootInstall()).isAllExist();
+        } finally {
+            RunningMode.setMode("default");
+        }
+    }
+
+    private static boolean isTimeSeriesTemplate(final Map<String, IndexTemplate> templates, final Model model) {
+        final IndexTemplate template = templates.get(IndexController.INSTANCE.getTableName(model));
+        return "time_series".equals(castMap(template.getSettings().get("index")).get("mode"));
+    }
+
+    /**
+     * Installs the time series template of a model, which an auto OAP then lists in the namespace.
+     */
+    private Model installedTimeSeriesModel() throws Exception {
+        final Model model = metricModel("es_ts_installer_no_init_settings");
+        registeredModels.add(model);
+        final Map<String, IndexTemplate> stored = storeTemplates();
+        boot(installer(), model);
+        when(client.getTemplates()).thenReturn(new HashMap<>(stored));
+        config.setEnableMetricsTimeSeries("auto");
+        return model;
+    }
+
+    @Test
+    void flatSyntheticIdIsComparedWithTheNestedOneOfTheTemplate() throws Exception {
+        config.setEnableTimeSeriesSyntheticId(true);
+        final Map<String, IndexTemplate> templates = storeTemplates();
+        final Model model = metricModel("es_ts_installer_flat_synthetic_id");
+        boot(installer(), model);
+        assertFalse(stored(templates).containsKey("mapping"), stored(templates)::toString);
+
+        config.setSpecificIndexSettings("{\"metrics-all\":{\"mapping.synthetic_id\":false}}");
+        assertPutOnce(model);
+        assertEquals("false", castMap(stored(templates).get("mapping")).get("synthetic_id"));
+        assertPutNever(model);
+
+        config.setSpecificIndexSettings("");
+        config.setAdvanced("{\"index.mapping.synthetic_id\":true}");
+        assertPutOnce(model);
+        assertEquals("true", castMap(stored(templates).get("mapping")).get("synthetic_id"));
+        assertPutNever(model);
+    }
+
+    @Test
+    void valuesOtherThanAutoTrueAndFalseFailTheStart() throws Exception {
+        config.setEnableMetricsTimeSeries("yes");
+        final IllegalStateException e = assertThrows(
+            IllegalStateException.class, () -> installer().preInstallCheck(registeredModels));
+        assertTrue(e.getMessage().contains("enableMetricsTimeSeries is yes, which is none of auto, true and false"),
+                   e.getMessage());
+
+        config.setEnableMetricsTimeSeries("AUTO");
+        assertMode(true);
+        config.setEnableMetricsTimeSeries("False");
+        assertMode(false);
+    }
+
+    @Test
+    void autoFailsTheStartWhenTheNamespaceCantBeRead() {
+        config.setEnableMetricsTimeSeries("auto");
+        indices(Map.of("metrics-all-20261228", index(true)));
+        when(client.getIndexModes(any())).thenThrow(new IllegalStateException("refused"));
+        final String settings = assertStartFails().getMessage();
+        assertTrue(settings.contains("OAP can't read the settings of its metrics indices [metrics-*, meter-*]: refused. "
+                                         + "Grant OAP the permission to do so."), settings);
+        assertTrue(settings.contains("check first which mode the existing metrics indices are"), settings);
+
+        when(client.getIndexNames()).thenThrow(new IllegalStateException("refused"));
+        final String list = assertStartFails().getMessage();
+        assertTrue(list.contains("OAP can't list its index templates and indices: refused. Grant OAP the permission "
+                                     + "to do so."), list);
+        assertTrue(list.contains("check first which mode the existing metrics indices are"), list);
+    }
+
+    @Test
+    void trueAndFalseGoOnWhenTheNamespaceCantBeRead() throws Exception {
+        indices(Map.of("metrics-all-20261228", index(false)));
+        when(client.getIndexModes(any())).thenThrow(new IllegalStateException("refused"));
+        assertMode(true);
+        switchTimeSeries(false);
+        assertMode(false);
+        assertTrue(LOGS.contains("WARN enableMetricsTimeSeries is false: can't read the modes of the metrics "
+                                     + "indices of namespace [null]."), LOGS::toString);
+
+        when(client.getIndexNames()).thenThrow(new IllegalStateException("refused"));
+        assertMode(false);
+        switchTimeSeries(true);
+        assertMode(true);
+    }
+
+    @Test
+    void theModeIsDecidedBeforeTheModelsAreGroupedIntoTables() throws Exception {
+        config.setEnableMetricsTimeSeries("auto");
+        registeredModels.add(new StorageModels().add(
+            ServiceTraffic.class, -1, new Storage("es_ts_installer_grouped_traffic", false, DownSampling.Minute),
+            StorageManipulationOpt.bootInstall()
+        ));
+        assertMode(true);
+        assertTrue(LOGS.stream().anyMatch(log -> log.contains("clean install, none of the 1 planned tables exists: ["
+                                                                  + IndexController.METRICS_META_TABLE_NAME + "]")),
+                   LOGS::toString);
+    }
+
     private StorageException assertBootFails(final Model model, final String configured) {
         clearInvocations(client);
         final StorageException e = assertThrows(StorageException.class, () -> boot(installer(), model), configured);
@@ -524,11 +897,17 @@ class StorageEsInstallerTimeSeriesTest {
     private void assertPutOnce(final Model... models) throws Exception {
         clearInvocations(client);
         final StorageEsInstaller installer = installer();
-        installer.start();
+        installer.preInstallCheck(registeredModels);
         for (final Model model : models) {
             installer.whenCreating(model, StorageManipulationOpt.bootInstall());
         }
         verify(client, times(1)).createOrUpdateTemplate(anyString(), anyMap(), any(), anyInt());
+    }
+
+    private void assertPutNever(final Model model) throws Exception {
+        clearInvocations(client);
+        boot(installer(), model);
+        verify(client, never()).createOrUpdateTemplate(anyString(), anyMap(), any(), anyInt());
     }
 
     private static Map<String, Object> stored(final Map<String, IndexTemplate> templates) {
@@ -552,6 +931,65 @@ class StorageEsInstallerTimeSeriesTest {
         verify(client, times(1)).getIndexModes(any());
     }
 
+    /**
+     * Asserts the boot decides the mode, starting from the other one.
+     */
+    private void assertMode(final boolean timeSeries) throws StorageException {
+        clearInvocations(client);
+        LOGS.clear();
+        IndexController.INSTANCE.setEnableMetricsTimeSeries(!timeSeries);
+        installer().preInstallCheck(registeredModels);
+        assertEquals(timeSeries, IndexController.INSTANCE.isEnableMetricsTimeSeries());
+    }
+
+    /**
+     * Runs the start of a no-init OAP, and asserts it decides the mode, starting from the other one, on one read of
+     * the namespace.
+     */
+    private void assertNoInitMode(final boolean timeSeries) {
+        clearInvocations(client);
+        IndexController.INSTANCE.setEnableMetricsTimeSeries(!timeSeries);
+        RunningMode.setMode("no-init");
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(1), () -> installer().preInstallCheck(registeredModels));
+        } finally {
+            RunningMode.setMode("default");
+        }
+        assertEquals(timeSeries, IndexController.INSTANCE.isEnableMetricsTimeSeries());
+        verify(client, times(1)).getTemplates();
+        verify(client, times(1)).getIndexNames();
+    }
+
+    /**
+     * Lists the templates of the namespace, a time series one or a plain one by name.
+     */
+    private void templates(final Map<String, Boolean> timeSeries) {
+        when(client.getTemplates()).thenReturn(templatesOf(timeSeries));
+    }
+
+    private static Map<String, IndexTemplate> templatesOf(final Map<String, Boolean> timeSeries) {
+        final Map<String, IndexTemplate> templates = new HashMap<>();
+        timeSeries.forEach((name, on) -> {
+            final IndexTemplate template = new IndexTemplate();
+            template.setName(name);
+            template.setSettings(index(on).getSettings());
+            template.setMappings(new Mappings());
+            templates.put(name, template);
+        });
+        return templates;
+    }
+
+    /**
+     * Lists the indices of the namespace, and returns the modes of them on a read, as Elasticsearch does.
+     */
+    private void indices(final Map<String, Index> modes) {
+        final String prefix = client.formatIndexName("");
+        when(client.getIndexNames()).thenReturn(
+            modes.keySet().stream().filter(name -> name.startsWith(prefix))
+                 .map(name -> name.substring(prefix.length())).collect(Collectors.toSet()));
+        when(client.getIndexModes(any())).thenReturn(modes);
+    }
+
     private static Index index(final boolean timeSeries) {
         final Index index = new Index();
         index.setSettings(Map.of(
@@ -563,7 +1001,8 @@ class StorageEsInstallerTimeSeriesTest {
         when(client.version()).thenReturn(version);
         clearInvocations(client);
         final StorageEsInstaller installer = installer();
-        final Exception e = assertThrows(IllegalStateException.class, installer::start, version::toString);
+        final Exception e = assertThrows(
+            IllegalStateException.class, () -> installer.preInstallCheck(registeredModels), version::toString);
         assertTrue(e.getMessage().contains(reason), e.getMessage());
         verify(client, never()).createOrUpdateTemplate(anyString(), anyMap(), any(), anyInt());
     }
@@ -582,8 +1021,8 @@ class StorageEsInstallerTimeSeriesTest {
         return new StorageEsInstaller(client, moduleManager, config);
     }
 
-    private static void boot(final StorageEsInstaller installer, final Model model) throws Exception {
-        installer.start();
+    private void boot(final StorageEsInstaller installer, final Model model) throws Exception {
+        installer.preInstallCheck(registeredModels);
         installer.whenCreating(model, StorageManipulationOpt.bootInstall());
     }
 
@@ -745,6 +1184,12 @@ class StorageEsInstallerTimeSeriesTest {
 
         @Column(name = BINARY, storageOnly = true)
         private byte[] binary;
+    }
+
+    private abstract static class DocValuesTestMetrics extends Metrics {
+        @Column(name = VALUE)
+        @ElasticSearch.EnableDocValues
+        private long value;
     }
 
     private abstract static class ExcludingTestMetrics extends Metrics {
