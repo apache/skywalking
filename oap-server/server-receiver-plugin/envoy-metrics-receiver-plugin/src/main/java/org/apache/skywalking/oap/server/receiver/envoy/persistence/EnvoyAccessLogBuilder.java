@@ -31,21 +31,17 @@ import org.apache.skywalking.oap.server.receiver.envoy.als.mx.EnvoyAlsJsonUtils;
  * LAL output builder for envoy access logs (both HTTP and TCP).
  *
  * <p>Extends {@link LogBuilder} to serialize the raw protobuf access log entry
- * as JSON content. The serialization is converted once on {@link #init} into
- * a cached string so the production sink path ({@link #toLog()}) and the
- * dsl-debugging dump path ({@link #appendBodyContent}) both read it without
- * re-walking the proto descriptor.
+ * as JSON content. A LAL rule reads the fields of the proto object directly, so
+ * the JSON is only needed as the content of a saved log ({@link #toLog()}) and
+ * in the captures of a dsl-debugging session ({@link #appendBodyContent}).
  */
 public class EnvoyAccessLogBuilder extends LogBuilder {
     public static final String NAME = "EnvoyAccessLog";
 
+    private Message accessLogEntry;
+
     /**
-     * Proto-as-JSON form of the access log entry passed to {@link #init},
-     * computed once and reused by {@link #toLog()} (production path) and
-     * {@link #appendBodyContent} (debug path). The cache means
-     * dsl-debugging captures fired on every probe stage don't re-run
-     * {@code JsonFormat} per sample — the proto's descriptor walk
-     * happens at most once per log.
+     * Read it through {@link #accessLogEntryJson()}, which renders it on the first call.
      */
     private String accessLogEntryJson;
 
@@ -56,14 +52,11 @@ public class EnvoyAccessLogBuilder extends LogBuilder {
 
     @Override
     public void bindInput(final LogMetadata metadata, final Object input) {
-        if (input != null) {
-            // Robust, peer-aware ALS serialization: decodes the Istio
-            // metadata-exchange peer in filter_state_objects and degrades any
-            // unregistered Any to a placeholder. Must not throw — bindInput
-            // runs eagerly in the generated execute() (before any debug
-            // capture), so a throw here would abort the whole rule and drop
-            // the log.
-            this.accessLogEntryJson = EnvoyAlsJsonUtils.toJSON((Message) input);
+        // Runs for every access log, before the rule decides whether to keep it, so don't render the entry here.
+        // The sink binds the same entry again through init(): keep the JSON that a debug capture has rendered.
+        if (input != null && input != accessLogEntry) {
+            this.accessLogEntry = (Message) input;
+            this.accessLogEntryJson = null;
         }
         // Envoy ALS doesn't deliver LogData, so skip super.bindInput's LogData
         // cast branch and just run the metadata-derived field population.
@@ -80,9 +73,9 @@ public class EnvoyAccessLogBuilder extends LogBuilder {
     @Override
     public Log toLog() {
         final Log log = super.toLog();
-        if (log.getContent() == null && accessLogEntryJson != null) {
+        if (log.getContent() == null && accessLogEntry != null) {
             log.setContentType(ContentType.JSON);
-            log.setContent(accessLogEntryJson);
+            log.setContent(accessLogEntryJson());
         }
         return log;
     }
@@ -91,15 +84,26 @@ public class EnvoyAccessLogBuilder extends LogBuilder {
      * Mirrors {@link #toLog()}'s content substitution: when the base
      * {@code logData} body is empty (the envoy ALS path, where the proto
      * is the only payload), the DB-bound {@code content} field is the
-     * proto JSON with {@code contentType=JSON}. Reads from the cache —
-     * no per-call descriptor walk.
+     * proto JSON with {@code contentType=JSON}.
      */
     @Override
     protected void appendBodyContent(final JsonObject obj) {
         super.appendBodyContent(obj);
-        if (!obj.has("content") && accessLogEntryJson != null) {
+        if (!obj.has("content") && accessLogEntry != null) {
             obj.addProperty("contentType", ContentType.JSON.name());
-            obj.addProperty("content", accessLogEntryJson);
+            obj.addProperty("content", accessLogEntryJson());
         }
+    }
+
+    /**
+     * Rendered at most once per log, however many debug captures read it. It must not throw, as that would drop the
+     * log: {@link EnvoyAlsJsonUtils} degrades what it can't render, such as an unregistered {@code Any}, to a
+     * placeholder.
+     */
+    private String accessLogEntryJson() {
+        if (accessLogEntryJson == null) {
+            accessLogEntryJson = EnvoyAlsJsonUtils.toJSON(accessLogEntry);
+        }
+        return accessLogEntryJson;
     }
 }

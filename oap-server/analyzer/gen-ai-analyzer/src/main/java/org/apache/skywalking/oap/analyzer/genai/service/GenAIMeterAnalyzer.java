@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.apm.network.common.v3.KeyStringValuePair;
 import org.apache.skywalking.apm.network.language.agent.v3.SegmentObject;
 import org.apache.skywalking.apm.network.language.agent.v3.SpanObject;
+import org.apache.skywalking.apm.network.language.agent.v3.SpanType;
 import org.apache.skywalking.oap.analyzer.genai.config.GenAIConfig;
 import org.apache.skywalking.oap.analyzer.genai.matcher.GenAIProviderPrefixMatcher;
 import org.apache.skywalking.oap.server.core.analysis.IDManager;
@@ -91,7 +92,11 @@ public class GenAIMeterAnalyzer implements IGenAIMeterAnalyzerService {
                         (v1, v2) -> v1
                 ));
 
-        final String modelName = tags.get(GenAISemanticAttributes.RESPONSE_MODEL);
+        String modelName = tags.get(GenAISemanticAttributes.RESPONSE_MODEL);
+        if (StringUtil.isBlank(modelName) && span.getIsError() && span.getSpanType() == SpanType.Exit
+            && "chat".equals(tags.get(GenAISemanticAttributes.OPERATION_NAME))) {
+            modelName = tags.get(GenAISemanticAttributes.REQUEST_MODEL);
+        }
         if (StringUtil.isBlank(modelName)) {
             if (log.isDebugEnabled()) {
                 log.debug("Model name is missing in span [{}], skipping GenAI analysis", span.getOperationName());
