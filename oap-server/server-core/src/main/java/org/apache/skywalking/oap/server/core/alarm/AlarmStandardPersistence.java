@@ -123,9 +123,10 @@ public class AlarmStandardPersistence implements AlarmCallback {
         final ConfigService configService = manager.find(CoreModule.NAME)
                 .provider()
                 .getService(ConfigService.class);
+        final List<String> searchableTagKeys = ConfigService.splitTagKeys(configService.getSearchableAlarmTags());
         HashSet<Tag> alarmTags = new HashSet<>();
         tags.forEach(tag -> {
-            if (configService.getSearchableAlarmTags().contains(tag.getKey())) {
+            if (searchableTagKeys.contains(tag.getKey())) {
                 final Tag alarmTag = new Tag(tag.getKey(), tag.getValue());
 
                 if (tag.getValue().length() > Tag.TAG_LENGTH || alarmTag.toString().length() > Tag.TAG_LENGTH) {

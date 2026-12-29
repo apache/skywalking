@@ -21,11 +21,11 @@ package org.apache.skywalking.oap.server.receiver.zipkin.trace;
 import com.google.common.util.concurrent.RateLimiter;
 import com.google.gson.JsonObject;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.skywalking.oap.server.core.Const;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.TagType;
+import org.apache.skywalking.oap.server.core.config.ConfigService;
 import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.trace.SpanListenerManager;
 import org.apache.skywalking.oap.server.core.trace.SpanListenerResult;
@@ -49,7 +49,6 @@ import zipkin2.Span;
 import zipkin2.internal.HexCodec;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -68,7 +67,7 @@ public class SpanForward implements SpanForwardService {
     public SpanForward(final ZipkinReceiverConfig config, final ModuleManager manager) {
         this.config = config;
         this.moduleManager = manager;
-        this.searchTagKeys = Arrays.asList(config.getSearchableTracesTags().split(Const.COMMA));
+        this.searchTagKeys = ConfigService.splitTagKeys(config.getSearchableTracesTags());
         float sampleRate = (float) config.getSampleRate() / 10000;
         samplerBoundary = (long) (Long.MAX_VALUE * sampleRate);
         if (config.getMaxSpansPerSecond() > 0) {
