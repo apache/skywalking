@@ -69,6 +69,27 @@ public class ServerStatusServiceTest {
                            .containsKey("storage.banyandb.global.targets"));
     }
 
+    @Test
+    public void shouldMaskByAKeywordAfterASpace() throws Exception {
+        final ServerStatusService service = new ServerStatusService(mock(ModuleManager.class));
+        seedBootingConfigurations(service);
+        service.registerConfigDumpExtension(() -> Map.of("storage.banyandb.global.password", "s3cret"));
+
+        final ConfigList dump = service.dumpBootingConfigurations("user, password");
+
+        assertEquals("******", dump.get("storage.banyandb.global.password"));
+        assertEquals("12800", dump.get("core.default.restPort"));
+    }
+
+    @Test
+    public void shouldMaskEveryValueWithoutAKeyword() throws Exception {
+        final ServerStatusService service = new ServerStatusService(mock(ModuleManager.class));
+        seedBootingConfigurations(service);
+
+        assertEquals("******", service.dumpBootingConfigurations("").get("core.default.restPort"));
+        assertEquals("******", service.dumpBootingConfigurations(" ").get("core.default.restPort"));
+    }
+
     private void seedBootingConfigurations(ServerStatusService service) throws Exception {
         ApplicationConfiguration appConfig = new ApplicationConfiguration();
         Properties props = new Properties();

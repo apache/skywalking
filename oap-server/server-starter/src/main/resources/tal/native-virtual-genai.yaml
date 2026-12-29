@@ -37,6 +37,11 @@ rules:
           // is kept
           def genAITags = tagMap()
           def modelName = genAITags.get("gen_ai.response.model") as String
+          // A failed Spring AI chat may have no response. Retrieval spans can also carry a requested model.
+          if (isBlank(modelName) && span.isError && span.spanType == "Exit"
+              && (genAITags.get("gen_ai.operation.name") as String) == "chat") {
+            modelName = genAITags.get("gen_ai.request.model") as String
+          }
           if (isBlank(modelName)) {
             log debug "Model name is missing in span [{}], skipping GenAI analysis", span.operationName
             abort {}
