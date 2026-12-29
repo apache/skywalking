@@ -23,7 +23,6 @@ import com.google.common.base.Strings;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.skywalking.oap.server.core.Const;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.alarm.AlarmRecord;
 import org.apache.skywalking.oap.server.core.alarm.AlarmRecoveryRecord;
@@ -48,7 +47,6 @@ import org.apache.skywalking.oap.server.storage.plugin.jdbc.common.TableHelper;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -80,7 +78,7 @@ public class JDBCAlarmQueryDAO implements IAlarmQueryDAO {
             final ConfigService configService = manager.find(CoreModule.NAME)
                     .provider()
                     .getService(ConfigService.class);
-            searchableTagKeys = new HashSet<>(Arrays.asList(configService.getSearchableAlarmTags().split(Const.COMMA)));
+            searchableTagKeys = new HashSet<>(ConfigService.splitTagKeys(configService.getSearchableAlarmTags()));
         }
         // If the tag is not searchable, but is required, then we don't need to run the real query.
         if (tags != null && !searchableTagKeys.containsAll(tags.stream().map(Tag::getKey).collect(toSet()))) {
@@ -134,7 +132,7 @@ public class JDBCAlarmQueryDAO implements IAlarmQueryDAO {
             final ConfigService configService = manager.find(CoreModule.NAME)
                     .provider()
                     .getService(ConfigService.class);
-            searchableTagKeys = new HashSet<>(Arrays.asList(configService.getSearchableAlarmTags().split(Const.COMMA)));
+            searchableTagKeys = new HashSet<>(ConfigService.splitTagKeys(configService.getSearchableAlarmTags()));
         }
         final List<Tag> tags = condition.getTags();
         if (tags != null && !searchableTagKeys.containsAll(tags.stream().map(Tag::getKey).collect(toSet()))) {

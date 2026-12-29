@@ -18,11 +18,17 @@
 
 package org.apache.skywalking.oap.server.storage.plugin.jdbc.common.dao;
 
+import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.alarm.AlarmRecord;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
+import org.apache.skywalking.oap.server.core.config.ConfigService;
+import org.apache.skywalking.oap.server.core.query.enumeration.Step;
+import org.apache.skywalking.oap.server.core.query.input.AlarmQueryCondition;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
 import org.apache.skywalking.oap.server.library.client.jdbc.hikaricp.JDBCClient;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
+import org.apache.skywalking.oap.server.library.module.ModuleProviderHolder;
+import org.apache.skywalking.oap.server.library.module.ModuleServiceHolder;
 import org.apache.skywalking.oap.server.storage.plugin.jdbc.common.JDBCTableInstaller;
 import org.apache.skywalking.oap.server.storage.plugin.jdbc.common.SQLAndParameters;
 import org.apache.skywalking.oap.server.storage.plugin.jdbc.common.TableHelper;
@@ -39,6 +45,9 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -148,6 +157,49 @@ class JDBCAlarmQueryDAOTest {
 
         // JDBC uses offset+limit as the database LIMIT, then skips in application
         assertThat(sql).contains("limit 25");
+    }
+
+    @Test
+    void getAlarm_withATagKeyAfterASpace_shouldRunTheQuery() {
+        searchableAlarmTags("level, env");
+        final Duration duration = oneDay();
+
+        dao.getAlarm(null, null, 10, 0, duration, Collections.singletonList(new Tag("env", "prod")));
+
+        verify(tableHelper).getTablesForRead(
+            AlarmRecord.INDEX_NAME, duration.getStartTimeBucket(), duration.getEndTimeBucket());
+    }
+
+    @Test
+    void queryAlarms_withATagKeyAfterASpace_shouldRunTheQuery() {
+        searchableAlarmTags("level, env");
+        final Duration duration = oneDay();
+        final AlarmQueryCondition condition = new AlarmQueryCondition();
+        condition.setDuration(duration);
+        condition.setTags(Collections.singletonList(new Tag("env", "prod")));
+
+        dao.queryAlarms(condition, 10, 0);
+
+        verify(tableHelper).getTablesForRead(
+            AlarmRecord.INDEX_NAME, duration.getStartTimeBucket(), duration.getEndTimeBucket());
+    }
+
+    private void searchableAlarmTags(final String tagKeys) {
+        final ConfigService configService = mock(ConfigService.class);
+        when(configService.getSearchableAlarmTags()).thenReturn(tagKeys);
+        final ModuleServiceHolder services = mock(ModuleServiceHolder.class);
+        when(services.getService(ConfigService.class)).thenReturn(configService);
+        final ModuleProviderHolder provider = mock(ModuleProviderHolder.class);
+        when(provider.provider()).thenReturn(services);
+        when(moduleManager.find(CoreModule.NAME)).thenReturn(provider);
+    }
+
+    private static Duration oneDay() {
+        final Duration duration = new Duration();
+        duration.setStart("2026-04-06 0000");
+        duration.setEnd("2026-04-06 2359");
+        duration.setStep(Step.MINUTE);
+        return duration;
     }
 
     private long countOccurrences(final String text, final String pattern) {

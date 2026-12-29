@@ -29,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Arrays;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @ExtendWith(MockitoExtension.class)
@@ -89,4 +90,14 @@ public class SearchableTracesTagsWatcherTest {
                 Arrays.stream(moduleConfig.getSearchableTracesTags().split(",")).collect(Collectors.toSet()));
     }
 
+    @Test
+    public void shouldTrimTagKeys() {
+        final SearchableTracesTagsWatcher watcher =
+            new SearchableTracesTagsWatcher("http.method, http.status_code", provider);
+        Assertions.assertEquals(Set.of("http.method", "http.status_code"), watcher.getSearchableTags());
+
+        watcher.notify(new ConfigChangeWatcher.ConfigChangeEvent(
+            "userId, orderId\n", ConfigChangeWatcher.EventType.MODIFY));
+        Assertions.assertEquals(Set.of("userId", "orderId"), watcher.getSearchableTags());
+    }
 }
