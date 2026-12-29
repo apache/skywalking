@@ -49,7 +49,15 @@ import java.util.stream.Collectors;
 
 @Slf4j
 public class BaselineQueryServiceImpl implements BaselineQueryService {
+    private static final int DEADLINE_SECONDS = 30;
+    private static final int PAUSE_SECONDS = 60;
+
     private AlarmBaselineServiceGrpc.AlarmBaselineServiceBlockingStub stub;
+    /**
+     * Set by a failed request, to not ask the server before this time. The alarm check waits for the answers, and it
+     * asks for the baseline of every service and every minute of the period separately.
+     */
+    private volatile long nextRequestTime;
     private final Cache<String/*timeBucket,serviceName*/, Map<String/*metricName*/, PredictServiceMetrics.PredictMetricsValue>> baselineCache;
 
     public BaselineQueryServiceImpl(String addr, int port) {
@@ -72,10 +80,16 @@ public class BaselineQueryServiceImpl implements BaselineQueryService {
             return Collections.emptyList();
         }
 
-        final AlarmBaselineMetricsNames names = stub.querySupportedMetricsNames(Empty.newBuilder().build());
-        return Optional.ofNullable(names)
-            .map(AlarmBaselineMetricsNames::getMetricNamesList)
-            .map(ArrayList::new).orElse(new ArrayList<>(0));
+        try {
+            final AlarmBaselineMetricsNames names = stub.withDeadlineAfter(DEADLINE_SECONDS, TimeUnit.SECONDS)
+                                                        .querySupportedMetricsNames(Empty.newBuilder().build());
+            return Optional.ofNullable(names)
+                .map(AlarmBaselineMetricsNames::getMetricNamesList)
+                .map(ArrayList::new).orElse(new ArrayList<>(0));
+        } catch (Exception e) {
+            pauseRequests(e);
+        }
+        return Collections.emptyList();
     }
 
     public List<PredictServiceMetrics> queryPredictMetrics(List<ServiceMetrics> serviceMetrics, long startTimeBucket, long endTimeBucket) {
@@ -87,7 +101,7 @@ public class BaselineQueryServiceImpl implements BaselineQueryService {
         try {
             return queryPredictMetrics0(serviceMetrics, startTimeBucket, endTimeBucket);
         } catch (Exception e) {
-            log.warn("Query baseline failure", e);
+            pauseRequests(e);
         }
         return Collections.emptyList();
     }
@@ -104,8 +118,14 @@ public class BaselineQueryServiceImpl implements BaselineQueryService {
         if (CollectionUtils.isNotEmpty(baselineValues)) {
             return baselineValues;
         }
+        if (System.currentTimeMillis() < nextRequestTime) {
+            return Collections.emptyMap();
+        }
         //reload all metrics and timeBucket baseline values for this service
         List<String> metrics = querySupportedMetrics();
+        if (CollectionUtils.isEmpty(metrics)) {
+            return Collections.emptyMap();
+        }
         ServiceMetrics serviceMetrics = ServiceMetrics.builder()
                                                       .serviceName(serviceName)
                                                       .metricsNames(metrics)
@@ -144,6 +164,11 @@ public class BaselineQueryServiceImpl implements BaselineQueryService {
         return this.baselineCache.asMap().getOrDefault(key, Collections.emptyMap());
     }
 
+    private void pauseRequests(Exception e) {
+        nextRequestTime = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(PAUSE_SECONDS);
+        log.warn("Query baseline failure, pause the requests for {} seconds", PAUSE_SECONDS, e);
+    }
+
     private List<PredictServiceMetrics> queryPredictMetrics0(List<ServiceMetrics> serviceMetrics, long startTimeBucket, long endTimeBucket) {
         // building request
         final AlarmBaselineRequest.Builder request = AlarmBaselineRequest.newBuilder();
@@ -159,7 +184,8 @@ public class BaselineQueryServiceImpl implements BaselineQueryService {
         request.setStep(TimeBucketStep.HOUR);
 
         // send request and convert response
-        final AlarmBaselineResponse response = stub.queryPredictedMetrics(request.build());
+        final AlarmBaselineResponse response = stub.withDeadlineAfter(DEADLINE_SECONDS, TimeUnit.SECONDS)
+                                                   .queryPredictedMetrics(request.build());
         return response.getServiceMetricsList().stream().map(s -> {
             final PredictServiceMetrics.PredictServiceMetricsBuilder builder = PredictServiceMetrics.builder();
             builder.serviceName(s.getServiceName());
