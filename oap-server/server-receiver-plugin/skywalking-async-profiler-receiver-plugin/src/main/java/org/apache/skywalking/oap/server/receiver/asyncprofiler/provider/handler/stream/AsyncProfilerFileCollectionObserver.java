@@ -198,22 +198,30 @@ public class AsyncProfilerFileCollectionObserver implements StreamObserver<Async
 
     @Override
     public void onCompleted() {
-        if (!responseTerminated) {
-            responseObserver.onCompleted();
-        }
         Path fileToParse = tempFile;
-        if (Objects.isNull(fileToParse)) {
-            return;
-        }
         try {
-            if (closeFileStream()) {
-                parseAndStorageData(taskMetaData, fileToParse.toAbsolutePath().toString());
+            if (Objects.nonNull(fileToParse)) {
+                if (closeFileStream()) {
+                    parseAndStorageData(taskMetaData, fileToParse.toAbsolutePath().toString());
+                } else {
+                    sendStatus(AsyncProfilingStatus.EXECUTION_TASK_ERROR);
+                }
             }
         } catch (Exception e) {
             log.error("Failed to parse and store async profiler data", e);
+            sendStatus(AsyncProfilingStatus.EXECUTION_TASK_ERROR);
         } finally {
-            deleteTempFile(fileToParse);
-            tempFile = null;
+            try {
+                if (Objects.nonNull(fileToParse)) {
+                    deleteTempFile(fileToParse);
+                    tempFile = null;
+                }
+            } finally {
+                if (!responseTerminated) {
+                    responseTerminated = true;
+                    responseObserver.onCompleted();
+                }
+            }
         }
     }
 
