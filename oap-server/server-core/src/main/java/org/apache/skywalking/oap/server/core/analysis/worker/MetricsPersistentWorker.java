@@ -20,8 +20,10 @@ package org.apache.skywalking.oap.server.core.analysis.worker;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -55,6 +57,11 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
     private final Model model;
     private final long storageSessionTimeout;
     private final MetricsSessionCache sessionCache;
+    /**
+     * The metrics whose previous value could not be read from the storage, waiting for the next flush. They are not
+     * put back into {@link #getCache()}, because everything read from there is sent to the down sampling workers.
+     */
+    private final MergableBufferedData<Metrics> unreadMetrics = new MergableBufferedData<>();
     @Getter(AccessLevel.PROTECTED)
     private final IMetricsDAO metricsDAO;
     private final Optional<AbstractWorker<Metrics>> nextAlarmWorker;
@@ -199,7 +206,11 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
      * dropped — regardless of whether this tick would otherwise be a skip-tick.
      */
     private List<PrepareRequest> buildBatchRequestsUnconditionally() {
-        final List<Metrics> lastCollection = getCache().read();
+        final List<Metrics> newMetrics = getCache().read();
+        // Before merging into the unread metrics, which have been sent already.
+        transWorker.ifPresent(metricsTransWorker -> newMetrics.forEach(metricsTransWorker::in));
+        newMetrics.forEach(unreadMetrics::accept);
+        final List<Metrics> lastCollection = unreadMetrics.read();
 
         long start = System.currentTimeMillis();
         if (lastCollection.size() == 0) {
@@ -215,8 +226,6 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
         List<Metrics> metricsList = new ArrayList<>();
         List<PrepareRequest> prepareRequests = new ArrayList<>(lastCollection.size());
         for (Metrics data : lastCollection) {
-            transWorker.ifPresent(metricsTransWorker -> metricsTransWorker.in(data));
-
             metricsList.add(data);
 
             if (metricsList.size() == batchSize) {
@@ -246,10 +255,13 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
     private void prepareFlushDataToStorage(List<Metrics> metricsList,
                                            List<PrepareRequest> prepareRequests) {
         try {
-            loadFromStorage(metricsList);
+            final Set<Metrics> failedToRead = loadFromStorage(metricsList);
 
             long timestamp = System.currentTimeMillis();
             for (Metrics metrics : metricsList) {
+                if (failedToRead.contains(metrics)) {
+                    continue;
+                }
                 Metrics cachedMetrics = sessionCache.get(metrics);
                 if (cachedMetrics != null) {
                     cachedMetrics.setLastUpdateTimestamp(timestamp);
@@ -308,48 +320,78 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
 
     /**
      * Load data from the storage, only load data when the id doesn't exist.
+     *
+     * @param metrics the metrics to flush.
+     * @return the metrics that must not be flushed in this round, because it is unknown whether the storage has them.
      */
-    private void loadFromStorage(List<Metrics> metrics) {
+    private Set<Metrics> loadFromStorage(List<Metrics> metrics) {
         final long currentTimeMillis = System.currentTimeMillis();
-        try {
-            List<Metrics> notInCacheMetrics =
-                metrics.stream()
-                       .filter(m -> {
-                           final Metrics cachedValue = requireInitialization(m);
-                           // the metric is tagged `not in cache`.
-                           if (cachedValue == null) {
+        List<Metrics> notInCacheMetrics =
+            metrics.stream()
+                   .filter(m -> {
+                       final Metrics cachedValue = requireInitialization(m);
+                       // the metric is tagged `not in cache`.
+                       if (cachedValue == null) {
+                           return true;
+                       }
+                       // The metric is in the cache, but still we have to check
+                       // whether the cache is expired due to TTL.
+                       // This is a cache-DB inconsistent case:
+                       // Metrics keep coming due to traffic, but the entity in the
+                       // database has been removed due to TTL.
+                       if (!model.isTimeRelativeID()) {
+                           // Mostly all updatable metadata level metrics are required to do this check.
+
+                           if (metricsDAO.isExpiredCache(model, cachedValue, currentTimeMillis, metricsDataTTL)) {
+                               // The expired metrics should be removed from the context and tagged `not in cache` directly.
+                               sessionCache.remove(m);
                                return true;
                            }
-                           // The metric is in the cache, but still we have to check
-                           // whether the cache is expired due to TTL.
-                           // This is a cache-DB inconsistent case:
-                           // Metrics keep coming due to traffic, but the entity in the
-                           // database has been removed due to TTL.
-                           if (!model.isTimeRelativeID()) {
-                               // Mostly all updatable metadata level metrics are required to do this check.
+                       }
 
-                               if (metricsDAO.isExpiredCache(model, cachedValue, currentTimeMillis, metricsDataTTL)) {
-                                   // The expired metrics should be removed from the context and tagged `not in cache` directly.
-                                   sessionCache.remove(m);
-                                   return true;
-                               }
-                           }
+                       return false;
+                   })
+                   .collect(Collectors.toList());
 
-                           return false;
-                       })
-                       .collect(Collectors.toList());
-
-            readMetricsCounter.inc(notInCacheMetrics.size());
-            cachedMetricsCounter.inc(metrics.size() - notInCacheMetrics.size());
-            if (notInCacheMetrics.isEmpty()) {
-                return;
-            }
+        readMetricsCounter.inc(notInCacheMetrics.size());
+        cachedMetricsCounter.inc(metrics.size() - notInCacheMetrics.size());
+        if (notInCacheMetrics.isEmpty()) {
+            return Collections.emptySet();
+        }
+        try {
             metricsDAO.multiGet(model, notInCacheMetrics).forEach(m -> {
                 m.setLastUpdateTimestamp(currentTimeMillis);
                 sessionCache.put(m);
             });
         } catch (final Exception e) {
-            log.error("Failed to load metrics for merging", e);
+            log.error("Failed to load metrics of {} for merging", model.getName(), e);
+            keepForNextFlush(notInCacheMetrics, currentTimeMillis);
+            return new HashSet<>(notInCacheMetrics);
+        }
+        return Collections.emptySet();
+    }
+
+    /**
+     * Keep the metrics for the next flush, instead of writing them as new ones over the values in the storage.
+     * They are dropped once they have waited longer than the session timeout, to limit the memory they take when the
+     * storage stays unavailable.
+     */
+    private void keepForNextFlush(final List<Metrics> metrics, final long currentTimeMillis) {
+        int dropped = 0;
+        for (final Metrics each : metrics) {
+            // Not set before the first flush. Later metrics are merged into the kept one, which has the time of its
+            // first failure.
+            if (each.getLastUpdateTimestamp() == 0) {
+                each.setLastUpdateTimestamp(currentTimeMillis);
+            } else if (sessionCache.isExpired(each, currentTimeMillis)) {
+                dropped++;
+                continue;
+            }
+            unreadMetrics.accept(each);
+        }
+        if (dropped > 0) {
+            log.error("Dropped {} metrics of {}, the storage could not be read before the session timeout",
+                      dropped, model.getName());
         }
     }
 
@@ -366,7 +408,8 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
      * <p>Used for runtime-rule hot-remove: callers execute the returned requests synchronously
      * via {@code IBatchDAO.flush} and then retire the worker. Any samples still in-flight through
      * the L2 queue partition for this metric class after deregistration hit the null-handler path
-     * and are dropped by design (structural window).
+     * and are dropped by design (structural window). So are the metrics whose previous value can't be
+     * read from the storage, as there is no next flush for them.
      *
      * @return the list of prepare requests, possibly empty
      */

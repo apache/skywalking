@@ -94,13 +94,17 @@ public class MetricsSessionCache {
         // Don't add into the cache. Rely on multiGet from Database.
     }
 
+    boolean isExpired(Metrics metrics, long timestamp) {
+        return metrics.isExpired(timestamp, timeoutThreshold);
+    }
+
     void removeExpired() {
         Iterator<Metrics> iterator = sessionCache.values().iterator();
         long timestamp = System.currentTimeMillis();
         while (iterator.hasNext()) {
             Metrics metrics = iterator.next();
 
-            if (metrics.isExpired(timestamp, timeoutThreshold)) {
+            if (isExpired(metrics, timestamp)) {
                 iterator.remove();
             }
         }
