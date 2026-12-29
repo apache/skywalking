@@ -18,6 +18,7 @@
 
 package org.apache.skywalking.oap.query.promql.rt;
 
+import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -58,6 +59,7 @@ public class PromOpUtils {
         MetricsRangeResult result = new MetricsRangeResult();
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrix.isRangeExpression());
+        result.setCalculated(true);
         matrix.getMetricDataList().forEach(metricData -> {
             MetricRangeData newData = new MetricRangeData();
             result.getMetricDataList().add(newData);
@@ -65,7 +67,7 @@ public class PromOpUtils {
             List<TimeValuePair> newValues = metricData.getValues().stream().map(value -> {
                 double v = Double.parseDouble(value.getValue());
                 return new TimeValuePair(
-                    value.getTime(), formatDoubleValue(rangeValueOp.apply(v))
+                    value.getTime(), formatIntermediateValue(rangeValueOp.apply(v))
                 );
 
             }).collect(Collectors.toList());
@@ -80,6 +82,7 @@ public class PromOpUtils {
         MetricsRangeResult result = new MetricsRangeResult();
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrixLeft.isRangeExpression());
+        result.setCalculated(true);
         for (int i = 0; i < matrixLeft.getMetricDataList().size(); i++) {
             MetricRangeData dataLeft = matrixLeft.getMetricDataList().get(i);
             MetricRangeData dataRight = matrixRight.getMetricDataList().get(i);
@@ -101,7 +104,7 @@ public class PromOpUtils {
                 double rv = Double.parseDouble(dataRight.getValues().get(j).getValue());
                 newValues.add(new TimeValuePair(
                     dataLeft.getValues().get(j).getTime(),
-                    formatDoubleValue(scalarBinaryOp(lv, rv, opType))
+                    formatIntermediateValue(scalarBinaryOp(lv, rv, opType))
                 ));
             }
         }
@@ -343,6 +346,16 @@ public class PromOpUtils {
     public static String formatDoubleValue(double v) {
         DecimalFormat format = new DecimalFormat("#.##");
         return format.format(v);
+    }
+
+    static String formatIntermediateValue(double value) {
+        if (!Double.isFinite(value)) {
+            return Double.toString(value);
+        }
+        if (value == 0 && Double.doubleToRawLongBits(value) == Double.doubleToRawLongBits(-0.0d)) {
+            return "-0";
+        }
+        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
     }
 
     /**
