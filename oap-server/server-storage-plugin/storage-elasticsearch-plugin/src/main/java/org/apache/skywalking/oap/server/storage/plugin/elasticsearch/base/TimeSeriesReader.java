@@ -53,8 +53,8 @@ import org.apache.skywalking.oap.server.library.client.elasticsearch.ElasticSear
  * when it knows none, and searched by their dimensions and {@code @timestamp} when the index is read by search. The
  * points of an index of no known layout found by no {@code _id} are searched too; a search sees the documents of the
  * last refresh only. An index that doesn't exist, such as one of a day without data or one deleted by TTL, has no
- * partial the points it is for.
- * points; a document that can't be got leaves its point out of the read, and so does a search that fails or is
+ * points. A document that can't be got leaves its point out of the read, and a search that fails or is partial leaves
+ * out the points it is for.
  */
 @Slf4j
 public final class TimeSeriesReader {

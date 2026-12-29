@@ -40,8 +40,9 @@ SkyWalking rebuilds the ElasticSearch client on top of ElasticSearch REST API an
 correct request formats according to the server-side version, hence you don't need to download different binaries
 and don't need to configure different storage selectors for different ElasticSearch server-side versions anymore.
 
-For now, SkyWalking supports ElasticSearch 7.x, ElasticSearch 8.x, ElasticSearch 9.x, and OpenSearch 1.x, their
-configurations are as follows:
+For now, SkyWalking supports ElasticSearch 7.x, ElasticSearch 8.x, ElasticSearch 9.x, and OpenSearch 1.x. On
+Elasticsearch 8.5 and later, a new environment stores the metrics in
+[time series indices](#metrics-in-time-series-indices) by default. The configurations are as follows:
 
 _Notice, ElasticSearch 6 worked and is not promised due to end of life officially._
 
@@ -84,7 +85,8 @@ storage:
     # Set it to `true` could shard metrics indices into multi-physical indices
     # as same as the versions(one index template per metric/meter aggregation function) before 9.2.0.
     logicSharding: ${SW_STORAGE_ES_LOGIC_SHARDING:false}
-    # Store the metrics whose model is marked timeRelativeID in plain (false) or time series (true, index.mode: time_series) indices, or follow the metrics indices and templates of the namespace (auto, the default: a new environment uses time series indices on Elasticsearch 8.5+, an existing one keeps its kind; set true or false to fix the kind). true requires Elasticsearch 8.5+, not supported on OpenSearch. With true or false, OAP fails to boot when the namespace has metrics indices of the other kind. Quoted, so that a JVM system property can also set it to auto.
+    # Store the metrics in time series indices, which take less storage. auto: a new environment uses them on Elasticsearch 8.5 and later,
+    # an existing one keeps its indices; plain indices on older Elasticsearch and on OpenSearch. true: always, needs Elasticsearch 8.5 or later. false: never.
     enableMetricsTimeSeries: ${SW_STORAGE_ES_ENABLE_METRICS_TIME_SERIES:"auto"}
     # Takes effect only when enableMetricsTimeSeries is on and Elasticsearch is 9.4+. false: OAP sets index.mapping.synthetic_id to false in the time series index templates. true: OAP doesn't set it, so a configured value or the Elasticsearch default applies.
     enableTimeSeriesSyntheticId: ${SW_STORAGE_ES_ENABLE_TIME_SERIES_SYNTHETIC_ID:false}
@@ -276,12 +278,28 @@ We strongly recommend that you read more about these configurations from Elastic
 
 ### Metrics In Time Series Indices
 OAP can store metrics in Elasticsearch [time series indices](https://www.elastic.co/guide/en/elasticsearch/reference/current/tsds.html)
-(`index.mode: time_series`) to save storage. `enableMetricsTimeSeries` takes `false`, `true` or `auto` (the default),
-case-insensitive; OAP fails to boot on any other value, except the YAML booleans such as `yes` and `off` in
-`application.yml` or in the environment variable, which the configuration loader reads as `true` and `false`. `false` stores the metrics in plain indices, `true` in time
-series indices, and `auto` follows the indices in the namespace, see
-[Choosing The Kind Of Indices](#choosing-the-kind-of-indices). By default, a new environment uses time series indices
-on Elasticsearch 8.5+ and an existing environment keeps its kind of indices; set `true` or `false` to fix the kind.
+(`index.mode: time_series`) to save storage. `enableMetricsTimeSeries` chooses the kind of the metrics indices. With the
+default, `auto`, OAP chooses by the server and the environment:
+
+| Server | New environment | Existing environment |
+|---|---|---|
+| Elasticsearch 8.5 and later, including 9.x | time series indices | keeps the kind it has |
+| Elasticsearch 7.x and 8.0 to 8.4 | plain indices | plain indices |
+| OpenSearch, all versions | plain indices | plain indices |
+
+An environment is new when its namespace has no metrics index and no metrics index template. OAP never converts existing
+indices, also not after an upgrade of OAP or Elasticsearch.
+
+| Value | Metrics indices | OAP fails to boot when |
+|---|---|---|
+| `auto` (default) | as in the table above | on Elasticsearch 8.5 and later, the namespace has metrics indices of both kinds, or OAP can't read them |
+| `true` | time series | the server is OpenSearch or Elasticsearch before 8.5, or the namespace has plain metrics indices |
+| `false` | plain | the namespace has time series metrics indices |
+
+The value is case-insensitive. OAP fails to boot on any other value, except the YAML booleans such as `yes` and `off` in
+`application.yml` or in the environment variable, which the configuration loader reads as `true` and `false`. The details
+are in [Choosing The Kind Of Indices](#choosing-the-kind-of-indices).
+
 ```yaml
 storage:
   elasticsearch:
@@ -302,9 +320,8 @@ The `@timestamp` of a point is its time bucket read as a UTC time, whatever the 
 the `@timestamp` is not the real time of the point but differs from it by the UTC offset of OAP, which matters when you
 read these indices directly, e.g. in Kibana.
 
-Elasticsearch accepts time series indices from 8.5 on: OAP fails to boot on an earlier version when `enableMetricsTimeSeries` is `true`. OAP is tested on 8.5.0, 8.6.2, 8.7.1, 8.8.2, 8.9.2, 8.12.2, 8.13.4, 8.18.8 and 9.6.0.
-OpenSearch has no time series index mode: OAP fails to boot when `enableMetricsTimeSeries` is `true` with OpenSearch.
-With `auto`, OAP uses plain indices on OpenSearch and on Elasticsearch before 8.5.
+OAP is tested with time series indices on Elasticsearch 8.5.0, 8.6.2, 8.7.1, 8.8.2, 8.9.2, 8.12.2, 8.13.4, 8.18.8, 9.3.0 and 9.6.0.
+Elasticsearch before 8.5 and OpenSearch have no time series index mode.
 
 The saving depends on the license. From Elasticsearch 8.17 on, the synthetic `_source` needs an Enterprise subscription;
 without it the `_source` is stored in full, and a time series index is still smaller through a smaller `_id` and the
@@ -363,9 +380,6 @@ from any day, open or closed:
     kinds, OAP fails to boot.
   - When there is neither, as in a new environment, OAP uses time series indices.
 
-So `auto` doesn't convert an existing environment: a namespace that has plain metrics indices keeps them. `auto` suits a
-new deployment.
-
 An OAP in the [no-init mode](../backend-start-up-mode.md#no-init-mode) decides by the same rules by itself, then waits
 as usual until the OAP in the init mode has installed the tables. All the OAP nodes must use the same value: otherwise
 a no-init OAP keeps waiting for tables that the init OAP doesn't install, and logs that not all required resources of
@@ -373,11 +387,10 @@ a model exist, `OAP is running in 'no-init' mode, waiting create or update... re
 
 On Elasticsearch 8.5+, `auto` needs OAP to list the templates and the indices of the namespace, and to read the index
 mode of its metrics indices (the settings of the indices): when Elasticsearch, or a proxy in front of it, refuses, OAP
-fails to boot, and the error names the request that failed. Grant OAP the permission of that request. Setting
-`enableMetricsTimeSeries` to `true` or `false` instead skips the check of the metrics indices: check first which kind
-the existing metrics indices are, and set that one. With `true` or `false`, when OAP
-can't read the index mode of the metrics indices, it logs a warning and starts without checking them, as in the
-[pre-install check](#pre-install-check).
+fails to boot, and the error names the request that failed. Grant OAP the permission of that request. If you can't, check
+which kind the existing metrics indices are, and set `enableMetricsTimeSeries` to `true` or `false` to match. With these
+values, OAP still checks the metrics indices and fails to boot on the other kind. Only when it can't read them, it logs a
+warning and starts without checking them, as in the [pre-install check](#pre-install-check).
 
 The kind of indices is only for a new environment: choose it before OAP stores metrics in the namespace, and don't
 switch it afterwards, as OAP wouldn't show the metrics stored before. When OAP fails to boot because the namespace has

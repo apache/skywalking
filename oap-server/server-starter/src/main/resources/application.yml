@@ -213,7 +213,8 @@ storage:
     advanced: ${SW_STORAGE_ES_ADVANCED:""}
     # Enable shard metrics and records indices into multi-physical indices, one index template per metric/meter aggregation function or record.
     logicSharding: ${SW_STORAGE_ES_LOGIC_SHARDING:false}
-    # Where to store the metrics whose model is marked timeRelativeID: false (plain indices), true (Elasticsearch time series indices, requires Elasticsearch 8.5+, not supported on OpenSearch), or auto (the default; follow the metrics indices and templates in the namespace, so an existing namespace keeps its kind; in a new namespace, time series indices on Elasticsearch 8.5+ and plain indices otherwise). Set true or false to fix the kind. OAP fails to boot when the namespace has metrics indices of both kinds, or of the other kind with true or false.
+    # Store the metrics in time series indices, which take less storage. auto: a new environment uses them on Elasticsearch 8.5 and later,
+    # an existing one keeps its indices; plain indices on older Elasticsearch and on OpenSearch. true: always, needs Elasticsearch 8.5 or later. false: never.
     enableMetricsTimeSeries: ${SW_STORAGE_ES_ENABLE_METRICS_TIME_SERIES:"auto"}
     # Off: OAP sets index.mapping.synthetic_id to false in the time series index templates on Elasticsearch 9.4+. On: OAP doesn't set it, so a configured value or the Elasticsearch default applies.
     enableTimeSeriesSyntheticId: ${SW_STORAGE_ES_ENABLE_TIME_SERIES_SYNTHETIC_ID:false}
