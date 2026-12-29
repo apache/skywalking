@@ -36,6 +36,10 @@ import io.grpc.stub.StreamObserver;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.cluster.ClusterCoordinator;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
@@ -54,6 +58,8 @@ import org.apache.skywalking.oap.server.telemetry.api.MetricsTag;
 @Slf4j
 public class EtcdCoordinator extends ClusterCoordinator {
     private static final Gson GSON = new Gson().newBuilder().create();
+    private static final long LEASE_TTL_SECONDS = 30;
+    private static final long REGISTER_RETRY_SECONDS = 5;
     private final ModuleDefineHolder manager;
     private final ClusterModuleEtcdConfig config;
     private volatile Address selfAddress;
@@ -62,6 +68,11 @@ public class EtcdCoordinator extends ClusterCoordinator {
     private final Client client;
     private final String serviceName;
     private final ByteSequence serviceNameBS;
+    private final ScheduledExecutorService registerExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+        final Thread thread = new Thread(r, "EtcdRegister");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     public EtcdCoordinator(final ModuleDefineHolder manager,
                            final ClusterModuleEtcdConfig config) throws ModuleStartException {
@@ -139,43 +150,67 @@ public class EtcdCoordinator extends ClusterCoordinator {
                                                                 .host(selfAddress.getHost())
                                                                 .port(selfAddress.getPort())
                                                                 .build();
+        // Every registration of this node uses this key, so it replaces the previous one.
+        final ByteSequence key = buildKey(serviceName, selfAddress, remoteInstance);
+        final ByteSequence instance = ByteSequence.from(GSON.toJson(endpoint), Charset.defaultCharset());
         try {
-            final Lease leaseClient = client.getLeaseClient();
-            final long leaseID = leaseClient.grant(30L).get().getID();
-
-            ByteSequence instance = ByteSequence.from(GSON.toJson(endpoint), Charset.defaultCharset());
-            client.getKVClient()
-                  .put(
-                      buildKey(serviceName, selfAddress, remoteInstance),
-                      instance,
-                      PutOption.newBuilder().withLeaseId(leaseID).build()
-                  )
-                  .get();
-            healthChecker.health();
-
-            client.getLeaseClient().keepAlive(leaseID, new StreamObserver<LeaseKeepAliveResponse>() {
-                @Override
-                public void onNext(final LeaseKeepAliveResponse response) {
-                    if (log.isDebugEnabled()) {
-                        log.debug("Refresh lease id = {}, ttl = {}", response.getID(), response.getTTL());
-                    }
-                }
-
-                @Override
-                public void onError(final Throwable throwable) {
-                    log.error("Failed to keep alive in Etcd coordinator", throwable);
-                    healthChecker.unHealth(throwable);
-                }
-
-                @Override
-                public void onCompleted() {
-
-                }
-            });
+            register(key, instance);
         } catch (Throwable e) {
             healthChecker.unHealth(e);
             throw new ServiceRegisterException(e);
         }
+    }
+
+    private void register(final ByteSequence key,
+                          final ByteSequence instance) throws ExecutionException, InterruptedException {
+        final Lease leaseClient = client.getLeaseClient();
+        final long leaseID = leaseClient.grant(LEASE_TTL_SECONDS).get().getID();
+        client.getKVClient()
+              .put(key, instance, PutOption.newBuilder().withLeaseId(leaseID).build())
+              .get();
+        healthChecker.health();
+
+        // The etcd client renews the lease until it calls onError or onCompleted, and etcd deletes the registration
+        // when the lease runs out.
+        leaseClient.keepAlive(leaseID, new StreamObserver<LeaseKeepAliveResponse>() {
+            @Override
+            public void onNext(final LeaseKeepAliveResponse response) {
+                if (log.isDebugEnabled()) {
+                    log.debug("Refresh lease id = {}, ttl = {}", response.getID(), response.getTTL());
+                }
+            }
+
+            @Override
+            public void onError(final Throwable throwable) {
+                log.error("Failed to keep alive in Etcd coordinator, register {} again", selfAddress, throwable);
+                healthChecker.unHealth(throwable);
+                registerAgain(key, instance, 0);
+            }
+
+            @Override
+            public void onCompleted() {
+                log.warn("The lease of {} was not renewed in time in Etcd coordinator, register it again", selfAddress);
+                registerAgain(key, instance, 0);
+            }
+        });
+    }
+
+    /**
+     * Registers this node in another thread, as the etcd client calls the observer of a lease in the thread that renews
+     * the leases, and repeats it until it succeeds.
+     */
+    private void registerAgain(final ByteSequence key, final ByteSequence instance, final long delaySeconds) {
+        registerExecutor.schedule(() -> {
+            try {
+                register(key, instance);
+                log.info("Registered {} again in Etcd coordinator", selfAddress);
+            } catch (Throwable e) {
+                log.error("Failed to register {} again in Etcd coordinator, retry in {} seconds",
+                          selfAddress, REGISTER_RETRY_SECONDS, e);
+                healthChecker.unHealth(e);
+                registerAgain(key, instance, REGISTER_RETRY_SECONDS);
+            }
+        }, delaySeconds, TimeUnit.SECONDS);
     }
 
     private static ByteSequence buildKey(String serviceName, Address address, RemoteInstance instance) {

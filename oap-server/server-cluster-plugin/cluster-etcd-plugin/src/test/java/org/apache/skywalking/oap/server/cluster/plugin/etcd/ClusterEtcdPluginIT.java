@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.server.cluster.plugin.etcd;
 
 import io.etcd.jetcd.ByteSequence;
 import io.etcd.jetcd.Client;
+import io.etcd.jetcd.KeyValue;
 import io.etcd.jetcd.kv.GetResponse;
 import io.etcd.jetcd.options.GetOption;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +42,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
@@ -123,6 +125,33 @@ public class ClusterEtcdPluginIT {
         RemoteInstance selfInstance = remoteInstances.get(0);
         velidate(selfRemoteAddress, selfInstance);
         clear();
+    }
+
+    /**
+     * etcd deletes the registration with its lease, which it also loses when it restarts without its data.
+     */
+    @Test
+    public void registersAgainWhenTheLeaseIsLost() throws Throwable {
+        registerRemote(selfRemoteAddress);
+        final long lostLease = registration().get(0).getLease();
+        client.getLeaseClient().revoke(lostLease).get();
+
+        // The etcd client learns that the lease is lost when it renews it the next time, within 10 seconds.
+        List<KeyValue> registration = registration();
+        for (int i = 0; i < 30 && registration.isEmpty(); i++) {
+            Thread.sleep(1000);
+            registration = registration();
+        }
+
+        assertEquals(1, registration.size());
+        assertNotEquals(lostLease, registration.get(0).getLease());
+        verifyRegistration(selfRemoteAddress, afterRegister());
+        clear();
+    }
+
+    private List<KeyValue> registration() throws Exception {
+        final ByteSequence prefix = ByteSequence.from(SERVICE_NAME + "/", Charset.defaultCharset());
+        return client.getKVClient().get(prefix, GetOption.newBuilder().withPrefix(prefix).build()).get().getKvs();
     }
 
     private void velidate(Address originArress, RemoteInstance instance) {
