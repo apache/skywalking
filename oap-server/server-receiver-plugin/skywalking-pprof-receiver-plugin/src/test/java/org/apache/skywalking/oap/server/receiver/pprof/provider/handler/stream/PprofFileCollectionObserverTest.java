@@ -43,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -51,6 +52,30 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 public class PprofFileCollectionObserverTest {
+
+    @Test
+    public void createTempFileWithLongTaskIdAndPathSensitiveInstanceId() throws Exception {
+        String taskId = "task-" + "x".repeat(250);
+        IPprofTaskQueryDAO taskDAO = mock(IPprofTaskQueryDAO.class);
+        StreamObserver<PprofCollectionResponse> responseObserver = mock(StreamObserver.class);
+        SourceReceiver sourceReceiver = mock(SourceReceiver.class);
+        when(taskDAO.getById(taskId)).thenReturn(PprofTask.builder().id(taskId).events(PprofEventType.CPU).build());
+        PprofFileCollectionObserver observer = new PprofFileCollectionObserver(
+            taskDAO, responseObserver, sourceReceiver, 1024);
+
+        observer.onNext(metadata(taskId, "instance/with/path-sensitive-characters", 10));
+        Path tempFile = getTempFile(observer);
+
+        assertNotNull(tempFile);
+        assertTrue(Files.exists(tempFile));
+        assertTrue(tempFile.getFileName().toString().startsWith("pprof-"));
+        ArgumentCaptor<PprofCollectionResponse> captor = ArgumentCaptor.forClass(PprofCollectionResponse.class);
+        verify(responseObserver).onNext(captor.capture());
+        assertEquals(PprofProfilingStatus.PPROF_PROFILING_SUCCESS, captor.getValue().getStatus());
+
+        observer.onError(Status.CANCELLED.asRuntimeException());
+        assertFalse(Files.exists(tempFile));
+    }
 
     @Test
     public void parseValidProfileAndDeleteTempFile() throws Exception {
@@ -168,10 +193,14 @@ public class PprofFileCollectionObserverTest {
     }
 
     private static PprofData metadata(String taskId, int contentSize) {
+        return metadata(taskId, "instance", contentSize);
+    }
+
+    private static PprofData metadata(String taskId, String instanceId, int contentSize) {
         return PprofData.newBuilder()
                         .setMetadata(PprofMetaData.newBuilder()
                                                   .setService("service")
-                                                  .setServiceInstance("instance")
+                                                  .setServiceInstance(instanceId)
                                                   .setTaskId(taskId)
                                                   .setType(PprofProfilingStatus.PPROF_PROFILING_SUCCESS)
                                                   .setContentSize(contentSize)
