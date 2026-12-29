@@ -462,12 +462,14 @@ public class PromQLExprQueryVisitor extends PromQLParserBaseVisitor<ParseResult>
         } else if (left.getResultType() == ParseResultType.METRICS_RANGE && right.getResultType() == ParseResultType.SCALAR) {
             return matrixScalarBinaryOp(
                 (MetricsRangeResult) left,
-                rangeValue -> scalarBinaryOp(rangeValue, ((ScalarResult) right).getValue(), opType)
+                rangeValue -> scalarBinaryOp(rangeValue, ((ScalarResult) right).getValue(), opType),
+                opType == PromQLParser.DIV
             );
         } else if (left.getResultType() == ParseResultType.SCALAR && right.getResultType() == ParseResultType.METRICS_RANGE) {
             return matrixScalarBinaryOp(
                 (MetricsRangeResult) right,
-                rangeValue -> scalarBinaryOp(((ScalarResult) left).getValue(), rangeValue, opType)
+                rangeValue -> scalarBinaryOp(((ScalarResult) left).getValue(), rangeValue, opType),
+                opType == PromQLParser.DIV
             );
         } else if (left.getResultType() == ParseResultType.METRICS_RANGE && right.getResultType() == ParseResultType.METRICS_RANGE) {
             try {

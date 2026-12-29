@@ -228,6 +228,7 @@
 * Envoy ALS: stop the `persistence` analyzer from rendering every access log as JSON before its LAL rule decides whether to save it, a regression since 11.0.0. The rule reads the access log itself, so the JSON is now rendered only for a saved log, once instead of twice, and for a live debugger session. In a test with 5,000 HTTP access logs per second, 2% of them saved, OAP used 37% less CPU and allocated about half as much memory.
 * Fix the Zabbix receiver sending a wrong length for a response with non-ASCII text, such as in an item key, and leaking the buffer of every response. The length was the number of characters instead of the number of UTF-8 bytes. Every response was also marked as failed with an `EncoderException` after it had been sent.
 * Count failed native GenAI chat calls in provider and model traffic and success rates when the agent reports only the requested model.
+* Fix PromQL arithmetic intermediate precision being lost when comparisons or aggregations follow arithmetic operations. Preserve decimal provenance through chained operations and apply final two-decimal formatting to calculated API results.
 
 #### UI
 

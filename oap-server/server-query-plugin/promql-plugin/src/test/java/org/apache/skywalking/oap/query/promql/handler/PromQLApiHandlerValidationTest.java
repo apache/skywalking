@@ -31,9 +31,18 @@ import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.query.MetadataQueryService;
 import org.apache.skywalking.oap.server.core.query.MetricDefinition;
 import org.apache.skywalking.oap.server.core.query.MetricsMetadataQueryService;
+import org.apache.skywalking.oap.server.core.query.MetricsQueryService;
+import org.apache.skywalking.oap.server.core.query.PointOfTime;
 import org.apache.skywalking.oap.server.core.query.enumeration.MetricsType;
 import org.apache.skywalking.oap.server.core.query.enumeration.Scope;
+import org.apache.skywalking.oap.server.core.query.input.Duration;
+import org.apache.skywalking.oap.server.core.query.input.MetricsCondition;
+import org.apache.skywalking.oap.server.core.query.type.KVInt;
+import org.apache.skywalking.oap.server.core.query.type.MetricsValues;
 import org.apache.skywalking.oap.server.core.query.type.Service;
+import org.apache.skywalking.oap.server.core.source.DefaultScopeDefine;
+import org.apache.skywalking.oap.server.core.storage.annotation.Column;
+import org.apache.skywalking.oap.server.core.storage.annotation.ValueColumnMetadata;
 import org.apache.skywalking.oap.server.library.module.ModuleDefine;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
 import org.apache.skywalking.oap.server.library.module.ModuleProvider;
@@ -42,6 +51,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -50,6 +61,7 @@ class PromQLApiHandlerValidationTest {
     private ModuleManager moduleManager;
     private ModuleProvider moduleProvider;
     private MetadataQueryService metadataQueryService;
+    private MetricsQueryService metricsQueryService;
     private PromQLApiHandler handler;
 
     @BeforeEach
@@ -58,11 +70,17 @@ class PromQLApiHandlerValidationTest {
         ModuleDefine moduleDefine = mock(ModuleDefine.class);
         moduleProvider = mock(ModuleProvider.class);
         metadataQueryService = mock(MetadataQueryService.class);
+        metricsQueryService = mock(MetricsQueryService.class);
         when(moduleManager.find(CoreModule.NAME)).thenReturn(moduleDefine);
         when(moduleDefine.provider()).thenReturn(moduleProvider);
         when(moduleProvider.getService(MetricsMetadataQueryService.class))
             .thenReturn(new MetricsMetadataQueryService());
         when(moduleProvider.getService(MetadataQueryService.class)).thenReturn(metadataQueryService);
+        when(moduleProvider.getService(MetricsQueryService.class)).thenReturn(metricsQueryService);
+        ValueColumnMetadata.INSTANCE.putIfAbsent("service_cpm", "value", Column.ValueDataType.COMMON_VALUE,
+                                                0, DefaultScopeDefine.SERVICE);
+        ValueColumnMetadata.INSTANCE.putIfAbsent("http_requests_total", "value", Column.ValueDataType.LABELED_VALUE,
+                                                0, DefaultScopeDefine.SERVICE);
         handler = new PromQLApiHandler(moduleManager, new PromQLConfig());
     }
 
@@ -175,6 +193,63 @@ class PromQLApiHandlerValidationTest {
     void queryRejectsInvalidTimestamp() throws Exception {
         assertBadData(handler.query("up", Optional.of("NaN"), Optional.empty()));
         assertBadData(handler.query_range("up", "bad", "200", Optional.empty(), Optional.empty()));
+    }
+
+    @Test
+    void comparisonAfterArithmeticKeepsFinalResponseFormatting() throws Exception {
+        when(metricsQueryService.readMetricsValues(any(MetricsCondition.class), any(Duration.class)))
+            .thenAnswer(invocation -> metricValues(invocation.getArgument(1), 1));
+
+        JsonNode response = body(handler.query(
+            "service_cpm{service='serviceA', layer='GENERAL'} / 3 > 0.1",
+            Optional.of("2023-02-20T12:00:00Z"), Optional.empty()));
+
+        assertEquals("success", response.path("status").asText());
+        assertEquals("0.33", response.path("data").path("result").get(0).path("value").get(1).asText());
+    }
+
+    @Test
+    void aggregationAfterArithmeticKeepsFinalResponseFormatting() throws Exception {
+        when(metricsQueryService.readLabeledMetricsValues(
+            any(MetricsCondition.class), anyList(), any(Duration.class)))
+            .thenAnswer(invocation -> {
+                MetricsValues first = metricValues(invocation.getArgument(2), 1);
+                first.setLabel("{service_instance_id=instance-a}");
+                MetricsValues second = metricValues(invocation.getArgument(2), 1);
+                second.setLabel("{service_instance_id=instance-b}");
+                return List.of(first, second);
+            });
+
+        JsonNode response = body(handler.query(
+            "sum(http_requests_total{service='serviceA', layer='GENERAL'} / 3)",
+            Optional.of("2023-02-20T12:00:00Z"), Optional.empty()));
+
+        assertEquals("success", response.path("status").asText());
+        assertEquals("0.67", response.path("data").path("result").get(0).path("value").get(1).asText());
+    }
+
+    @Test
+    void ordinaryAggregationKeepsExistingResponseFormatting() throws Exception {
+        when(metricsQueryService.readMetricsValues(any(MetricsCondition.class), any(Duration.class)))
+            .thenAnswer(invocation -> metricValues(invocation.getArgument(1), 1));
+
+        JsonNode response = body(handler.query(
+            "avg(service_cpm{service='serviceA', layer='GENERAL'})",
+            Optional.of("2023-02-20T12:00:00Z"), Optional.empty()));
+
+        assertEquals("success", response.path("status").asText());
+        assertEquals("1.0", response.path("data").path("result").get(0).path("value").get(1).asText());
+    }
+
+    private static MetricsValues metricValues(Duration duration, int value) {
+        MetricsValues metricsValues = new MetricsValues();
+        for (PointOfTime pointOfTime : duration.assembleDurationPoints()) {
+            KVInt kvInt = new KVInt();
+            kvInt.setId(String.valueOf(pointOfTime.getPoint()));
+            kvInt.setValue(value);
+            metricsValues.getValues().addKVInt(kvInt);
+        }
+        return metricsValues;
     }
 
     private int seriesDataSize(String match, Optional<String> limit) throws Exception {

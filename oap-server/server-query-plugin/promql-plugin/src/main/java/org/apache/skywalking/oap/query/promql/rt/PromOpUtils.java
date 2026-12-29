@@ -55,11 +55,14 @@ import static java.util.stream.Collectors.toList;
 
 public class PromOpUtils {
 
-    static MetricsRangeResult matrixScalarBinaryOp(MetricsRangeResult matrix, Function<Double, Double> rangeValueOp) {
+    static MetricsRangeResult matrixScalarBinaryOp(MetricsRangeResult matrix,
+                                                   Function<Double, Double> rangeValueOp,
+                                                   boolean preserveDecimalScale) {
         MetricsRangeResult result = new MetricsRangeResult();
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrix.isRangeExpression());
         result.setCalculated(true);
+        result.setPreserveDecimalScale(matrix.isPreserveDecimalScale() || preserveDecimalScale);
         matrix.getMetricDataList().forEach(metricData -> {
             MetricRangeData newData = new MetricRangeData();
             result.getMetricDataList().add(newData);
@@ -67,7 +70,7 @@ public class PromOpUtils {
             List<TimeValuePair> newValues = metricData.getValues().stream().map(value -> {
                 double v = Double.parseDouble(value.getValue());
                 return new TimeValuePair(
-                    value.getTime(), formatIntermediateValue(rangeValueOp.apply(v))
+                    value.getTime(), formatIntermediateValue(rangeValueOp.apply(v), result.isPreserveDecimalScale())
                 );
 
             }).collect(Collectors.toList());
@@ -83,6 +86,9 @@ public class PromOpUtils {
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrixLeft.isRangeExpression());
         result.setCalculated(true);
+        result.setPreserveDecimalScale(opType == PromQLParser.DIV
+                                           || matrixLeft.isPreserveDecimalScale()
+                                           || matrixRight.isPreserveDecimalScale());
         for (int i = 0; i < matrixLeft.getMetricDataList().size(); i++) {
             MetricRangeData dataLeft = matrixLeft.getMetricDataList().get(i);
             MetricRangeData dataRight = matrixRight.getMetricDataList().get(i);
@@ -104,7 +110,7 @@ public class PromOpUtils {
                 double rv = Double.parseDouble(dataRight.getValues().get(j).getValue());
                 newValues.add(new TimeValuePair(
                     dataLeft.getValues().get(j).getTime(),
-                    formatIntermediateValue(scalarBinaryOp(lv, rv, opType))
+                    formatIntermediateValue(scalarBinaryOp(lv, rv, opType), result.isPreserveDecimalScale())
                 ));
             }
         }
@@ -119,6 +125,8 @@ public class PromOpUtils {
         MetricsRangeResult rangeResult = new MetricsRangeResult();
         rangeResult.setResultType(ParseResultType.METRICS_RANGE);
         rangeResult.setRangeExpression(result.isRangeExpression());
+        rangeResult.setCalculated(result.isCalculated());
+        rangeResult.setPreserveDecimalScale(result.isPreserveDecimalScale());
         AggregateLabelsFuncFactory factory = getAggregateFuncFactory(funcType);
         groupedResult.forEach((labels, dataList) -> {
             if (dataList.isEmpty()) {
@@ -232,6 +240,10 @@ public class PromOpUtils {
         MetricsRangeResult result = new MetricsRangeResult();
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrix.isRangeExpression());
+        if (!boolModifier) {
+            result.setCalculated(matrix.isCalculated());
+            result.setPreserveDecimalScale(matrix.isPreserveDecimalScale());
+        }
         matrix.getMetricDataList().forEach(metricData -> {
             MetricRangeData newData = new MetricRangeData();
             result.getMetricDataList().add(newData);
@@ -273,6 +285,10 @@ public class PromOpUtils {
         MetricsRangeResult result = new MetricsRangeResult();
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrixLeft.isRangeExpression());
+        if (!boolModifier) {
+            result.setCalculated(matrixLeft.isCalculated());
+            result.setPreserveDecimalScale(matrixLeft.isPreserveDecimalScale());
+        }
         for (int i = 0; i < matrixLeft.getMetricDataList().size(); i++) {
             MetricRangeData dataLeft = matrixLeft.getMetricDataList().get(i);
             MetricRangeData dataRight = matrixRight.getMetricDataList().get(i);
@@ -348,14 +364,15 @@ public class PromOpUtils {
         return format.format(v);
     }
 
-    static String formatIntermediateValue(double value) {
+    static String formatIntermediateValue(double value, boolean preserveDecimalScale) {
         if (!Double.isFinite(value)) {
             return Double.toString(value);
         }
         if (value == 0 && Double.doubleToRawLongBits(value) == Double.doubleToRawLongBits(-0.0d)) {
-            return "-0";
+            return preserveDecimalScale ? "-0.0" : "-0";
         }
-        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
+        String formatted = BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
+        return preserveDecimalScale && formatted.indexOf('.') < 0 ? formatted + ".0" : formatted;
     }
 
     /**
