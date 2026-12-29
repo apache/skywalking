@@ -95,4 +95,46 @@ public class NacosConfigWatcherRegisterTest {
         when(configService.getConfig(item, group, 1000)).thenThrow(refused);
         assertThrows(IllegalStateException.class, () -> register.readGroupConfig(Set.of(key)));
     }
+
+    @Test
+    public void skipsTheBlankLinesOfAGroup() throws Exception {
+        assertEquals(
+            Map.of("customerAPI-v1", "customers", "productAPI-v1", "products"),
+            readGroup("customerAPI-v1\n\n  \r\nproductAPI-v1\n")
+        );
+    }
+
+    @Test
+    public void readsTheOtherItemsOfAGroupWhenTheClientRefusesAName() throws Exception {
+        final Map<String, String> expected = new HashMap<>();
+        expected.put("customerAPI-v1", "customers");
+        expected.put("my shop", null);
+        expected.put("productAPI-v1", "products");
+
+        assertEquals(expected, readGroup("customerAPI-v1\nmy shop\nproductAPI-v1"));
+    }
+
+    /**
+     * Only the names stubbed here are answered. Any other name reaches the check of the real Nacos client.
+     */
+    private Map<String, String> readGroup(final String itemNames) throws Exception {
+        final String group = "skywalking";
+        final String key = "core.default.endpoint-name-grouping-openapi";
+        final NacosServerSettings settings = mock(NacosServerSettings.class);
+        when(settings.getGroup()).thenReturn(group);
+        when(settings.getNamespace()).thenReturn("");
+        final NacosConfigWatcherRegister register = new NacosConfigWatcherRegister(settings);
+        final Field configServiceField = NacosConfigWatcherRegister.class.getDeclaredField("configService");
+        configServiceField.setAccessible(true);
+        final ConfigService configService = spy((ConfigService) configServiceField.get(register));
+        doReturn(itemNames).when(configService).getConfig(key, group, 1000);
+        doReturn("customers").when(configService).getConfig("customerAPI-v1", group, 1000);
+        doReturn("products").when(configService).getConfig("productAPI-v1", group, 1000);
+        configServiceField.set(register, configService);
+
+        final Map<String, String> values = new HashMap<>();
+        register.readGroupConfig(Set.of(key)).orElseThrow().getGroupItems().get(0).getItems()
+                .forEach((name, item) -> values.put(name, item.getValue()));
+        return values;
+    }
 }
