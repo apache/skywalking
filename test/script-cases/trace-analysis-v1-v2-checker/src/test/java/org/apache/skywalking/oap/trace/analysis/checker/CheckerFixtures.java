@@ -529,6 +529,11 @@ final class CheckerFixtures {
     private static List<CheckerFixture> genAI() {
         final String longName = "p".repeat(120);
         return List.of(
+            fixture("genai-failed-chat", segment("assistant", "assistant-1", "trace-113", "seg-113",
+                entry(0, -1, "/ask", SpanLayer.Http, 1),
+                exit(1, 0, "Spring-ai/openai/call", SpanLayer.GenAI, 0, "api.openai.com:443").setIsError(true)
+                    .addAllTags(tags("gen_ai.operation.name", "chat", "gen_ai.provider.name", "openai",
+                        "gen_ai.request.model", "gpt-4o-mini")))).positive("native-virtual-genai"),
             fixture("genai-repeated-tags", genAISegment("trace-100", "seg-100", 1,
                 tags("gen_ai.response.model", "gpt-5.4", "gen_ai.response.model", "gpt-5.4-pro",
                     "gen_ai.provider.name", "openai", "gen_ai.usage.input_tokens", "5"))),
