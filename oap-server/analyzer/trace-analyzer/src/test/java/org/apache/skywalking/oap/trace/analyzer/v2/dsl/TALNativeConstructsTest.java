@@ -607,6 +607,58 @@ class TALNativeConstructsTest {
         assertEquals(1000, model.getTotalEstimatedCost());
     }
 
+    @Test
+    void countsFailedNativeChatByRequestedModelWhenTheProviderDidNotAnswer() throws Exception {
+        final SpanObject failed = span(0, "Spring-ai/openai/call").toBuilder()
+            .setSpanType(SpanType.Exit).setSpanLayer(SpanLayer.GenAI).setIsError(true)
+            .addTags(KeyStringValuePair.newBuilder().setKey("gen_ai.operation.name").setValue("chat"))
+            .addTags(KeyStringValuePair.newBuilder().setKey("gen_ai.provider.name").setValue("openai"))
+            .addTags(KeyStringValuePair.newBuilder().setKey("gen_ai.request.model").setValue("gpt-4o-mini")).build();
+        runVirtualGenAI(failed);
+
+        final GenAIProviderAccess provider = sent.stream().filter(GenAIProviderAccess.class::isInstance)
+            .map(GenAIProviderAccess.class::cast).findFirst().orElseThrow();
+        final GenAIModelAccess model = sent.stream().filter(GenAIModelAccess.class::isInstance)
+            .map(GenAIModelAccess.class::cast).findFirst().orElseThrow();
+        assertEquals("openai", provider.getName());
+        assertFalse(provider.isStatus());
+        assertEquals("gpt-4o-mini", model.getModelName());
+        assertFalse(model.isStatus());
+
+        sent.clear();
+        runVirtualGenAI(failed.toBuilder().addTags(KeyStringValuePair.newBuilder()
+            .setKey("gen_ai.response.model").setValue("gpt-4o-mini-2024-07-18")).build());
+        assertEquals("gpt-4o-mini-2024-07-18", sent.stream().filter(GenAIModelAccess.class::isInstance)
+            .map(GenAIModelAccess.class::cast).findFirst().orElseThrow().getModelName());
+    }
+
+    @Test
+    void aRequestedModelAloneDoesNotCountRetrievalOrSuccessfulChat() throws Exception {
+        final SpanObject.Builder request = span(0, "request").toBuilder()
+            .setSpanType(SpanType.Exit).setSpanLayer(SpanLayer.GenAI)
+            .addTags(KeyStringValuePair.newBuilder().setKey("gen_ai.request.model").setValue("gpt-4o-mini"));
+        runVirtualGenAI(request.clone().setIsError(true)
+            .addTags(KeyStringValuePair.newBuilder().setKey("gen_ai.operation.name").setValue("retrieval")).build());
+        runVirtualGenAI(request.addTags(KeyStringValuePair.newBuilder()
+            .setKey("gen_ai.operation.name").setValue("chat")).build());
+        assertTrue(sent.isEmpty());
+    }
+
+    private void runVirtualGenAI(final SpanObject span) throws Exception {
+        for (final Class<?> source : List.of(ServiceInstance.class, GenAIProviderAccess.class, GenAIModelAccess.class)) {
+            if (DefaultScopeDefine.classOf(source.getSimpleName()) == null) {
+                new DefaultScopeDefine.Listener().notify(source);
+            }
+        }
+        final TalExpression rule = compile(ShippedRules.configs("native-virtual-genai").getRules().get(0).getDsl());
+        segment(span);
+        final ExecutionContext ctx = run(span, new Object[0]);
+        rule.execute(filterSpec, ctx);
+        for (final QueuedBuild build : ctx.getQueuedBuilds()) {
+            rule.executeBuild(build.getIndex(), filterSpec, run(span, new Object[0]), build.getCaptured());
+        }
+    }
+
     // ==================== Harness ====================
 
     private static List<String> names(final List<ISource> sources) {
