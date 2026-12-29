@@ -33,12 +33,14 @@ import org.apache.skywalking.oap.server.core.source.SourceReceiver;
 import org.apache.skywalking.oap.server.core.storage.profiling.asyncprofiler.IAsyncProfilerTaskQueryDAO;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -136,6 +138,13 @@ public class AsyncProfilerFileCollectionObserverTest {
         observer.onNext(content(new byte[]{1, 2, 3, 4, 5}));
         observer.onCompleted();
 
+        ArgumentCaptor<AsyncProfilerCollectionResponse> captor =
+            ArgumentCaptor.forClass(AsyncProfilerCollectionResponse.class);
+        InOrder inOrder = inOrder(responseObserver);
+        inOrder.verify(responseObserver, times(2)).onNext(captor.capture());
+        inOrder.verify(responseObserver).onCompleted();
+        assertEquals(AsyncProfilingStatus.PROFILING_SUCCESS, captor.getAllValues().get(0).getType());
+        assertEquals(AsyncProfilingStatus.EXECUTION_TASK_ERROR, captor.getAllValues().get(1).getType());
         assertFalse(Files.exists(tempFile));
         verify(sourceReceiver, never()).receive(any());
     }
