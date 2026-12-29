@@ -146,7 +146,7 @@ import org.apache.skywalking.oap.server.telemetry.api.TelemetryRelatedContext;
  *   engine.compile                 (compile classes + register handlers; NO commit yet)
  *   engine.fireSchemaChanges       (drive listener chain; no-op for MAL since fused into
  *                                   compile, no-op for LAL since no backend schema)
- *   engine.verify                  (post-DDL probe; MAL: isExists; LAL: no-op)
+ *   engine.verify                  (post-DDL probe; MAL: checkCompatible; LAL: no-op)
  *           │
  *           ├─ verify failed →  engine.rollback (drop just-registered)
  *           └─ verify ok      →  engine.commit  (atomic in-memory swap, retire CL,

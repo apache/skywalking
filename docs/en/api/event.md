@@ -88,7 +88,8 @@ Example of a JSON event record:
         "message": "App reboot.",
         "parameters": {},
         "startTime": 1628044330000,
-        "endTime": 1628044331000
+        "endTime": 1628044331000,
+        "layer": "GENERAL"
     }
 ]
 ```

@@ -58,6 +58,7 @@ import org.apache.skywalking.oap.server.telemetry.none.MetricsCreatorNoop;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -109,6 +110,24 @@ public class HttpAlarmCallbackTest {
 
         String send(final URI uri) throws IOException, InterruptedException {
             return post(uri, "{}", Map.of());
+        }
+
+        String send(final String hookName, final String url) throws IOException, InterruptedException {
+            return post(hookName, url, "{}", Map.of());
+        }
+
+        String postWithHeaders(final String hookName, final String url, final Map<String, String> headers)
+                throws IOException, InterruptedException {
+            return post(hookName, url, "{}", headers);
+        }
+
+        String sendUnrecorded(final String url) throws IOException, InterruptedException {
+            return send(url, "{}", Map.of()).body();
+        }
+
+        String sendUnrecorded(final String url, final Map<String, String> headers)
+                throws IOException, InterruptedException {
+            return send(url, "{}", headers).body();
         }
 
         String sendUnrecorded(final int status) throws IOException, InterruptedException {
@@ -223,6 +242,96 @@ public class HttpAlarmCallbackTest {
         assertEquals(1, APPENDER.events.size());
         assertEquals(Level.ERROR, APPENDER.events.get(0).getLevel());
         assertTrue(APPENDER.events.get(0).getMessage().getFormattedMessage().contains("500"));
+    }
+
+    @Test
+    public void failedDeliveryLogIncludesHookNameAndOriginOnly() throws Exception {
+        final int port = SERVER.getAddress().getPort();
+        new Callback().send(
+            "dingtalk.default",
+            "http://127.0.0.1:" + port
+                + "/status/403?access_token=SECRET-ACCESS-TOKEN&pwd=SECRET-PWD&foo=bar");
+        assertEquals(1, APPENDER.events.size());
+        String message = APPENDER.events.get(0).getMessage().getFormattedMessage();
+        assertTrue(message.contains("dingtalk.default"));
+        assertTrue(message.contains("http://127.0.0.1:" + port));
+        assertTrue(message.contains("403"));
+        assertFalse(message.contains("/status/403"));
+        assertFalse(message.contains("SECRET-ACCESS-TOKEN"));
+        assertFalse(message.contains("SECRET-PWD"));
+        assertFalse(message.contains("access_token"));
+        assertFalse(message.contains("foo=bar"));
+    }
+
+    @Test
+    public void urlWithTrailingSpaceThrowsWithoutLeakingUrl() {
+        final String url = "https://hooks.slack.com/services/T123/B456/SECRET-TOKEN ";
+        final IllegalArgumentException ex = assertThrows(
+            IllegalArgumentException.class,
+            () -> new Callback().send("slack.default", url));
+        assertNull(ex.getCause());
+        assertFalse(ex.getMessage().contains("hooks.slack.com"));
+        assertFalse(ex.getMessage().contains("T123"));
+        assertFalse(ex.getMessage().contains("SECRET-TOKEN"));
+
+        final IllegalArgumentException sendEx = assertThrows(
+            IllegalArgumentException.class,
+            () -> new Callback().sendUnrecorded(url));
+        assertNull(sendEx.getCause());
+        assertFalse(sendEx.getMessage().contains("SECRET-TOKEN"));
+    }
+
+    @Test
+    public void urlWithUnderscoreInHostThrowsWithoutLeakingUrl() {
+        final String url = "https://my_hook.internal/services/T123/B456/SECRET-TOKEN?pwd=TOPSECRET";
+        final IllegalArgumentException ex = assertThrows(
+            IllegalArgumentException.class,
+            () -> new Callback().send("webhook.default", url));
+        assertNull(ex.getCause());
+        assertFalse(ex.getMessage().contains("my_hook"));
+        assertFalse(ex.getMessage().contains("SECRET-TOKEN"));
+        assertFalse(ex.getMessage().contains("TOPSECRET"));
+
+        // Direct URI callers (where URI.create succeeds with host == null) must also not leak via HttpRequest.Builder.
+        final IllegalArgumentException uriEx = assertThrows(
+            IllegalArgumentException.class,
+            () -> new Callback().send(URI.create(url)));
+        assertNull(uriEx.getCause());
+        assertFalse(uriEx.getMessage().contains("my_hook"));
+        assertFalse(uriEx.getMessage().contains("SECRET-TOKEN"));
+        assertFalse(uriEx.getMessage().contains("TOPSECRET"));
+    }
+
+    @Test
+    public void urlWithUnsupportedSchemeThrowsWithoutLeakingUrl() {
+        final String url = "ftp://hooks.example.com/services/SECRET-TOKEN?pwd=TOPSECRET";
+        final IllegalArgumentException ex = assertThrows(
+            IllegalArgumentException.class,
+            () -> new Callback().send("webhook.default", url));
+        assertNull(ex.getCause());
+        assertFalse(ex.getMessage().contains("hooks.example.com"));
+        assertFalse(ex.getMessage().contains("SECRET-TOKEN"));
+        assertFalse(ex.getMessage().contains("TOPSECRET"));
+    }
+
+    @Test
+    public void invalidHeaderValueThrowsWithHeaderNameOnly() {
+        final String url = "http://127.0.0.1:" + SERVER.getAddress().getPort() + "/status/200";
+        final IllegalArgumentException ex = assertThrows(
+            IllegalArgumentException.class,
+            () -> new Callback().postWithHeaders(
+                "webhook.default", url, Map.of("Authorization", "Bearer SECRET-HEADER-TOKEN\n")));
+        assertNull(ex.getCause());
+        assertTrue(ex.getMessage().contains("Authorization"));
+        assertFalse(ex.getMessage().contains("Bearer"));
+        assertFalse(ex.getMessage().contains("SECRET-HEADER-TOKEN"));
+
+        final IllegalArgumentException sendEx = assertThrows(
+            IllegalArgumentException.class,
+            () -> new Callback().sendUnrecorded(url, Map.of("X-Api-Key", "SECRET-API-KEY\r\n")));
+        assertNull(sendEx.getCause());
+        assertTrue(sendEx.getMessage().contains("X-Api-Key"));
+        assertFalse(sendEx.getMessage().contains("SECRET-API-KEY"));
     }
 
     @Test
