@@ -104,7 +104,7 @@ public final class EnvoyAlsJsonUtils {
 
     /**
      * Dispatch overload for callers holding only a {@link Message} (e.g. the
-     * LAL output builder's {@code bindInput}). Routes ALS entries to the
+     * LAL output builder). Routes ALS entries to the
      * peer-decoding overloads above; any other message is rendered by the
      * framework's robust printer so an unregistered {@code Any} still cannot
      * throw.
