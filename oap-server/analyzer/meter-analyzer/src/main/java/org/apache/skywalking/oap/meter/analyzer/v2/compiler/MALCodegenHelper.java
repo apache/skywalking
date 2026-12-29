@@ -135,6 +135,12 @@ final class MALCodegenHelper {
         "valueGreaterEqual", "valueLess", "valueLessEqual"
     );
 
+    /**
+     * Methods on SampleFamily that compare a counter with its own earlier value. The generated code
+     * passes them the number of the call in the rule as the last argument, which a rule can't write.
+     */
+    static final Set<String> COUNTER_METHODS = Set.of("increase", "rate", "irate");
+
     // ---- Static utility methods ----
 
     static String opMethodName(final MALExpressionModel.ArithmeticOp op) {

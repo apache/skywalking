@@ -53,6 +53,7 @@ final class MALExprCodegen {
     private final String ruleName;
     private int closureFieldIndex;
     private int varCounter;
+    private int counterCallIndex;
     private final Set<String> declaredVars = new HashSet<>();
 
     MALExprCodegen(final List<String> closureFieldNames) {
@@ -95,6 +96,14 @@ final class MALExprCodegen {
         return closureFieldNames.get(closureFieldIndex++);
     }
 
+    /**
+     * Returns the number of the next {@code increase()}, {@code rate()} or {@code irate()} call in the rule.
+     * Called by {@link MALMethodChainCodegen}, which passes it to the call.
+     */
+    int nextCounterCall() {
+        return counterCallIndex++;
+    }
+
     // ==================== Variable naming ====================
 
     /**
@@ -131,6 +140,7 @@ final class MALExprCodegen {
     String generateRunMethod(final MALExpressionModel.Expr ast) {
         varCounter = 0;
         closureFieldIndex = 0;
+        counterCallIndex = 0;
         declaredVars.clear();
         if (exactConstant(ast) != null) {
             throw new IllegalArgumentException("An expression of constants only has no sample family to produce");
@@ -193,7 +203,7 @@ final class MALExprCodegen {
      * <pre>
      *   SampleFamily _metric = ((SF) samples.getOrDefault("metric", SF.EMPTY));
      *   _metric = _metric.sum(...);
-     *   _metric = _metric.rate("PT1M");
+     *   _metric = _metric.rate("PT1M", 0);
      * </pre>
      * Returns {@code "_metric"}.
      */

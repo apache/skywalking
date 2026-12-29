@@ -229,6 +229,7 @@
 * Count failed native GenAI chat calls in provider and model traffic and success rates when the agent reports only the requested model.
 * Fix the configuration dump (`/debugging/config/dump`) showing a secret in clear text when its masking keyword has a space before it, such as `password` in `user, password`. The spaces around the keywords of `SW_DEBUGGING_QUERY_KEYWORDS_FOR_MASKING_SECRETS` are now ignored.
 * Fix the searchable tag settings ignoring a key that has a space before it, such as `http.status_code` in `http.method, http.status_code`. A span tag listed that way in `searchableTracesTags` could not be searched, a Zipkin one was missing from the tag autocomplete, and searching by an alarm tag listed that way in `searchableAlarmTags` found nothing on MySQL and PostgreSQL. An alarm tag is now searchable only if its whole key is listed: with `env_name` in `searchableAlarmTags`, a tag `env` was stored as searchable too.
+* Fix MAL `increase()`, `rate()` and `irate()` returning wrong values in a rule that reads one metric more than once, when the aggregation drops the label that tells the reads apart. An error rate such as `m.tagEqual('status','500').sum(['service']).rate('PT1M') / m.sum(['service']).rate('PT1M')` compared the total with an earlier value of the errors, so a steady 10% read 4% after one minute and 1.64% after five. Each call in a rule now keeps its own history.
 
 #### UI
 

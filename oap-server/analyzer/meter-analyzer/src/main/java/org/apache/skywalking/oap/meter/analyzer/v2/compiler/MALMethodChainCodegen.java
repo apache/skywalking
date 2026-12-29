@@ -61,8 +61,10 @@ final class MALMethodChainCodegen {
      * <p>For {@code _metric} with chain {@code .sum(['svc']).rate("PT1M")}, generates:
      * <pre>
      *   _metric = _metric.sum(java.util.Arrays.asList(new String[]{"svc"}));
-     *   _metric = _metric.rate("PT1M");
+     *   _metric = _metric.rate("PT1M", 0);
      * </pre>
+     * where {@code 0} is the number of the call among the rule's {@code increase()}, {@code rate()} and
+     * {@code irate()} calls.
      *
      * <p>For extension calls like {@code .test::scale(2.0)}, generates:
      * <pre>
@@ -96,6 +98,12 @@ final class MALMethodChainCodegen {
             sb.append("  ").append(var).append(" = ")
               .append(var).append('.').append(mc.getName()).append('(');
             emitBuiltinArgs(sb, var, mc);
+            if (MALCodegenHelper.COUNTER_METHODS.contains(mc.getName())) {
+                if (!mc.getArguments().isEmpty()) {
+                    sb.append(", ");
+                }
+                sb.append(exprCodegen.nextCounterCall());
+            }
             sb.append(");\n");
             preComputedArgs = null;
             // Capture the SampleFamily after this chain stage runs.

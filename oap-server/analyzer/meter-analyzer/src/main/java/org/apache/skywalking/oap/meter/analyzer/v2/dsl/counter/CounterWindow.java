@@ -46,8 +46,8 @@ public class CounterWindow {
     private final Map<ID, AtomicReference<Tuple2<Long, Double>>> lastElementMap = new ConcurrentHashMap<>();
     private final Map<ID, Queue<Tuple2<Long, Double>>> windows = new ConcurrentHashMap<>();
 
-    public Tuple2<Long, Double> increase(String owner, String name, ImmutableMap<String, String> labels, Double value, long windowSize, long now) {
-        ID id = new ID(owner, name, labels);
+    public Tuple2<Long, Double> increase(String owner, int call, String name, ImmutableMap<String, String> labels, Double value, long windowSize, long now) {
+        ID id = new ID(owner, call, name, labels);
         Queue<Tuple2<Long, Double>> window = windows.computeIfAbsent(id, unused -> new PriorityQueue<>());
         synchronized (window) {
             window.offer(Tuple.of(now, value));
@@ -72,8 +72,8 @@ public class CounterWindow {
         }
     }
 
-    public Tuple2<Long, Double> pop(String owner, String name, ImmutableMap<String, String> labels, Double value, long now) {
-        final ID id = new ID(owner, name, labels);
+    public Tuple2<Long, Double> pop(String owner, int call, String name, ImmutableMap<String, String> labels, Double value, long now) {
+        final ID id = new ID(owner, call, name, labels);
         final Tuple2<Long, Double> element = Tuple.of(now, value);
         // A late sample yields zero in irate(), but must not move the next sample's baseline backwards.
         final Tuple2<Long, Double> previous = lastElementMap.computeIfAbsent(id, unused -> new AtomicReference<>())

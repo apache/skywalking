@@ -421,7 +421,24 @@ public class SampleFamily {
     }
 
     /* Function */
+
+    /**
+     * The call number of {@code increase()}, {@code rate()} and {@code irate()} when Java code calls them, such as
+     * a MAL extension function. The compiler numbers the calls of a rule from 0, so that each one compares a counter
+     * with the values it saw itself, also when the rule reads one family more than once.
+     */
+    private static final int UNNUMBERED_CALL = -1;
+
     public SampleFamily increase(String range) {
+        return increase(range, UNNUMBERED_CALL);
+    }
+
+    /**
+     * What a compiled rule runs for {@code increase(range)}.
+     *
+     * @param call the number of this call in the rule, see {@link #UNNUMBERED_CALL}
+     */
+    public SampleFamily increase(String range, int call) {
         Preconditions.checkArgument(!Strings.isNullOrEmpty(range));
         if (this == EMPTY) {
             return EMPTY;
@@ -432,6 +449,7 @@ public class SampleFamily {
                   .map(sample -> sample.increase(
                       range,
                       this.context.getMetricName(),
+                      call,
                       sample.getName(),
                       (lowerBoundValue, unused) -> sample.value - lowerBoundValue
                   ))
@@ -440,6 +458,15 @@ public class SampleFamily {
     }
 
     public SampleFamily rate(String range) {
+        return rate(range, UNNUMBERED_CALL);
+    }
+
+    /**
+     * What a compiled rule runs for {@code rate(range)}.
+     *
+     * @param call the number of this call in the rule, see {@link #UNNUMBERED_CALL}
+     */
+    public SampleFamily rate(String range, int call) {
         Preconditions.checkArgument(!Strings.isNullOrEmpty(range));
         if (this == EMPTY) {
             return EMPTY;
@@ -450,6 +477,7 @@ public class SampleFamily {
                   .map(sample -> sample.increase(
                       range,
                       this.context.getMetricName(),
+                      call,
                       sample.getName(),
                       (lowerBoundValue, lowerBoundTime) -> {
                           final long timeDiff = (sample.timestamp - lowerBoundTime) / 1000;
@@ -461,6 +489,15 @@ public class SampleFamily {
     }
 
     public SampleFamily irate() {
+        return irate(UNNUMBERED_CALL);
+    }
+
+    /**
+     * What a compiled rule runs for {@code irate()}.
+     *
+     * @param call the number of this call in the rule, see {@link #UNNUMBERED_CALL}
+     */
+    public SampleFamily irate(int call) {
         if (this == EMPTY) {
             return EMPTY;
         }
@@ -469,6 +506,7 @@ public class SampleFamily {
             Arrays.stream(samples)
                   .map(sample -> sample.increase(
                       this.context.getMetricName(),
+                      call,
                       sample.getName(),
                       (lowerBoundValue, lowerBoundTime) -> {
                           final long timeDiff = (sample.timestamp - lowerBoundTime) / 1000;
