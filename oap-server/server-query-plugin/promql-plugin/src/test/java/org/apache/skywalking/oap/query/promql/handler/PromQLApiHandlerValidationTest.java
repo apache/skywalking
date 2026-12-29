@@ -201,6 +201,18 @@ class PromQLApiHandlerValidationTest {
         assertEquals("metric{label=\"value with spaces\"}", body.path("data").asText());
     }
 
+    @Test
+    void formatQueryPreservesWhitespaceBetweenWordCharactersInAggregation() throws Exception {
+        JsonNode body = body(handler.format_query("sum by (service) (service_cpm)"));
+        assertEquals("sum by(service)(service_cpm)", body.path("data").asText());
+    }
+
+    @Test
+    void formatQueryPreservesWhitespaceBetweenWordCharactersInBooleanModifier() throws Exception {
+        JsonNode body = body(handler.format_query("service_cpm > bool 1"));
+        assertEquals("service_cpm>bool 1", body.path("data").asText());
+    }
+
     private int seriesDataSize(String match, Optional<String> limit) throws Exception {
         JsonNode body = body(handler.series(match, "100", "200", limit));
         assertEquals("success", body.path("status").asText());

@@ -642,11 +642,26 @@ public class PromQLApiHandler {
             } else if (current == '\'' || current == '"' || current == '`') {
                 quote = current;
                 formattedQuery.append(current);
-            } else if (!Character.isWhitespace(current)) {
+            } else if (Character.isWhitespace(current)) {
+                int nextIndex = i + 1;
+                while (nextIndex < query.length() && Character.isWhitespace(query.charAt(nextIndex))) {
+                    nextIndex++;
+                }
+                if (i > 0 && nextIndex < query.length()
+                    && isQueryWordCharacter(query.charAt(i - 1))
+                    && isQueryWordCharacter(query.charAt(nextIndex))) {
+                    formattedQuery.append(' ');
+                }
+                i = nextIndex - 1;
+            } else {
                 formattedQuery.append(current);
             }
         }
         return formattedQuery.toString();
+    }
+
+    private boolean isQueryWordCharacter(char character) {
+        return Character.isLetterOrDigit(character) || character == '_' || character == ':';
     }
 
     @Get
