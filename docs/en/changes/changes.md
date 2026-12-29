@@ -229,6 +229,7 @@
 * Count failed native GenAI chat calls in provider and model traffic and success rates when the agent reports only the requested model.
 * Fix the configuration dump (`/debugging/config/dump`) showing a secret in clear text when its masking keyword has a space before it, such as `password` in `user, password`. The spaces around the keywords of `SW_DEBUGGING_QUERY_KEYWORDS_FOR_MASKING_SECRETS` are now ignored.
 * Fix the searchable tag settings ignoring a key that has a space before it, such as `http.status_code` in `http.method, http.status_code`. A span tag listed that way in `searchableTracesTags` could not be searched, a Zipkin one was missing from the tag autocomplete, and searching by an alarm tag listed that way in `searchableAlarmTags` found nothing on MySQL and PostgreSQL. An alarm tag is now searchable only if its whole key is listed: with `env_name` in `searchableAlarmTags`, a tag `env` was stored as searchable too.
+* Fix the browser receiver storing far more error logs than `SW_RECEIVER_BROWSER_SAMPLE_RATE` allows. About half of the logs were always stored, so a rate of 1000 (10%) stored about 55% of them, and 0 about 50%. With a rate below 10000, OAP now stores fewer error logs than before. The error metrics still count all of them.
 
 #### UI
 
