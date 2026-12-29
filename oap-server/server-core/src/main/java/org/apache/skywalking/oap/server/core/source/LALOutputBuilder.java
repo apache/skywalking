@@ -55,6 +55,10 @@ public interface LALOutputBuilder {
      * so the builder is fully populated before the extractor runs and
      * before any debug probe fires.
      *
+     * <p>Runs for every log, including the ones the rule then aborts, so it
+     * must stay cheap: keep the input object, and convert it only when
+     * {@link #complete} or {@link #outputToJson} needs the result.
+     *
      * <p>Does NOT require {@link ModuleManager}: this is the lightweight
      * lifecycle step. The {@code moduleManager}-dependent setup
      * (e.g. {@code NamingControl} resolution) happens at sink time via
@@ -100,8 +104,8 @@ public interface LALOutputBuilder {
      * <p>Called from {@code ExecutionContext.outputPayloadJson} on every
      * non-input sample (block / statement / function / output) — must be
      * cheap; do not allocate the final entity (no {@code toLog()}). For
-     * envoy ALS, {@code EnvoyAccessLogBuilder} caches the proto-as-JSON
-     * on init so this method is a constant-time field read.
+     * envoy ALS, {@code EnvoyAccessLogBuilder} renders the proto as JSON
+     * on the first call and reuses it for the later ones.
      *
      * <p>The framework renders the raw input directly off
      * {@code ctx.input()} on the first (input-type) sample using its

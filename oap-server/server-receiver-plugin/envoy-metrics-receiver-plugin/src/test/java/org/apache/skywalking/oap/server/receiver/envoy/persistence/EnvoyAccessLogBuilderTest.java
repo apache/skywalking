@@ -18,14 +18,18 @@
 
 package org.apache.skywalking.oap.server.receiver.envoy.persistence;
 
+import com.google.gson.JsonParser;
 import com.google.protobuf.Any;
 import com.google.protobuf.ByteString;
+import com.google.protobuf.Message;
 import com.google.protobuf.Struct;
 import com.google.protobuf.UInt32Value;
 import com.google.protobuf.Value;
 import io.envoyproxy.envoy.data.accesslog.v3.AccessLogCommon;
 import io.envoyproxy.envoy.data.accesslog.v3.HTTPAccessLogEntry;
 import io.envoyproxy.envoy.data.accesslog.v3.HTTPResponseProperties;
+import io.envoyproxy.envoy.data.accesslog.v3.ResponseFlags;
+import io.envoyproxy.envoy.data.accesslog.v3.TCPAccessLogEntry;
 import java.util.Collections;
 import org.apache.skywalking.oap.server.core.source.LogMetadata;
 import org.apache.skywalking.oap.log.analyzer.v2.compiler.LALClassGenerator;
@@ -42,19 +46,25 @@ import org.apache.skywalking.oap.server.core.config.group.EndpointNameGrouping;
 import org.apache.skywalking.oap.server.core.query.type.ContentType;
 import org.apache.skywalking.oap.server.core.source.Log;
 import org.apache.skywalking.oap.server.core.source.SourceReceiver;
+import org.apache.skywalking.oap.server.receiver.envoy.als.mx.EnvoyAlsJsonUtils;
 import org.apache.skywalking.oap.server.receiver.envoy.als.mx.MetaExchangeALSHTTPAnalyzer;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
 import org.apache.skywalking.oap.server.library.module.ModuleProviderHolder;
 import org.apache.skywalking.oap.server.library.module.ModuleServiceHolder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 class EnvoyAccessLogBuilderTest {
@@ -136,10 +146,9 @@ class EnvoyAccessLogBuilderTest {
     }
 
     /**
-     * {@code bindInput} runs eagerly in the generated {@code execute()} (before
-     * any debug capture), so it must not throw on an unregistered {@code Any}
-     * in {@code filter_state_objects} — otherwise the whole rule aborts and the
-     * log is dropped. Regression for the all-or-nothing serialization failure.
+     * Rendering the entry must not throw on an unregistered {@code Any} in
+     * {@code filter_state_objects} — otherwise the log is dropped. Regression
+     * for the all-or-nothing serialization failure.
      */
     @Test
     void unregisteredFilterStateAnyDoesNotAbortExecution() {
@@ -274,6 +283,116 @@ class EnvoyAccessLogBuilderTest {
         assertTrue(log.getTags().stream().anyMatch(
                 t -> "svc".equals(t.getKey()) && "envoy-test-svc".equals(t.getValue())),
             "Expected tag svc=envoy-test-svc from log.service, got: " + log.getTags());
+    }
+
+    /**
+     * The conditions of the rules in {@code lal/envoy-als.yaml}. They read the proto entry itself, so an entry
+     * they abort, which is nearly every access log, must not cost a JSON rendering.
+     */
+    private static final String HTTP_RULE =
+        "filter {\n"
+            + "  if (parsed?.response?.responseCode?.value as Integer < 400"
+            + " && !parsed?.commonProperties?.responseFlags?.toString()?.trim()) {\n"
+            + "    abort {}\n"
+            + "  }\n"
+            + "  sink {}\n"
+            + "}";
+
+    private static final String TCP_RULE =
+        "filter {\n"
+            + "  if (!parsed?.commonProperties?.responseFlags?.toString()?.trim()) {\n"
+            + "    abort {}\n"
+            + "  }\n"
+            + "  sink {}\n"
+            + "}";
+
+    @Test
+    void entryAbortedByTheRuleIsNotRendered() throws Exception {
+        final Message http = HTTPAccessLogEntry.newBuilder()
+            .setResponse(HTTPResponseProperties.newBuilder().setResponseCode(UInt32Value.of(200)))
+            .build();
+        final Message tcp = TCPAccessLogEntry.newBuilder()
+            .setCommonProperties(AccessLogCommon.newBuilder().setUpstreamCluster("outbound|80||backend.default.svc"))
+            .build();
+
+        try (MockedStatic<EnvoyAlsJsonUtils> rendering = mockStatic(EnvoyAlsJsonUtils.class, CALLS_REAL_METHODS)) {
+            assertTrue(execute(HTTP_RULE, http).shouldAbort(), "The HTTP rule must abort this entry");
+            assertTrue(execute(TCP_RULE, tcp).shouldAbort(), "The TCP rule must abort this entry");
+            rendering.verify(() -> EnvoyAlsJsonUtils.toJSON(any(Message.class)), never());
+        }
+    }
+
+    @Test
+    void savedEntryIsRenderedOnce() throws Exception {
+        final Message http = HTTPAccessLogEntry.newBuilder()
+            .setResponse(HTTPResponseProperties.newBuilder().setResponseCode(UInt32Value.of(503)))
+            .build();
+        final Message tcp = TCPAccessLogEntry.newBuilder()
+            .setCommonProperties(AccessLogCommon.newBuilder()
+                .setResponseFlags(ResponseFlags.newBuilder().setUpstreamConnectionFailure(true)))
+            .build();
+
+        assertSavedEntryIsRenderedOnce(HTTP_RULE, http);
+        assertSavedEntryIsRenderedOnce(TCP_RULE, tcp);
+    }
+
+    private void assertSavedEntryIsRenderedOnce(final String rule, final Message entry) throws Exception {
+        final String expected = EnvoyAlsJsonUtils.toJSON(entry);
+        try (MockedStatic<EnvoyAlsJsonUtils> rendering = mockStatic(EnvoyAlsJsonUtils.class, CALLS_REAL_METHODS)) {
+            final ExecutionContext ctx = execute(rule, entry);
+            assertFalse(ctx.shouldAbort());
+            final EnvoyAccessLogBuilder builder = (EnvoyAccessLogBuilder) ctx.output();
+            // As RecordSinkListener does for a log that the rule kept.
+            builder.init(ctx.metadata(), entry, moduleManager);
+            final Log log = builder.toLog();
+
+            assertEquals(ContentType.JSON, log.getContentType());
+            assertEquals(expected, log.getContent());
+            rendering.verify(() -> EnvoyAlsJsonUtils.toJSON(any(Message.class)));
+        }
+    }
+
+    /**
+     * A dsl-debugging session captures the output at every step of the rule, before and after the sink binds the
+     * entry again.
+     */
+    @Test
+    void debugCapturesAndTheSavedLogShareOneRendering() {
+        final HTTPAccessLogEntry entry = HTTPAccessLogEntry.newBuilder()
+            .setResponse(HTTPResponseProperties.newBuilder().setResponseCode(UInt32Value.of(503)))
+            .build();
+        final LogMetadata metadata = LogMetadata.builder().service("mesh-svc").timestamp(1L).build();
+        final EnvoyAccessLogBuilder builder = new EnvoyAccessLogBuilder();
+
+        try (MockedStatic<EnvoyAlsJsonUtils> rendering = mockStatic(EnvoyAlsJsonUtils.class, CALLS_REAL_METHODS)) {
+            builder.bindInput(metadata, entry);
+            final String capturedInTheRule = builder.outputToJson();
+            builder.init(metadata, entry, moduleManager);
+            final String capturedAtTheSink = builder.outputToJson();
+            final Log log = builder.toLog();
+
+            assertEquals(log.getContent(), contentOf(capturedInTheRule));
+            assertEquals(log.getContent(), contentOf(capturedAtTheSink));
+            rendering.verify(() -> EnvoyAlsJsonUtils.toJSON(any(Message.class)));
+        }
+    }
+
+    private static String contentOf(final String capture) {
+        return JsonParser.parseString(capture).getAsJsonObject().get("content").getAsString();
+    }
+
+    private ExecutionContext execute(final String rule, final Message entry) throws Exception {
+        final LALClassGenerator generator = new LALClassGenerator();
+        generator.setInputType(entry.getClass());
+        generator.setOutputType(EnvoyAccessLogBuilder.class);
+        final LogMetadata metadata = LogMetadata.builder()
+            .service("mesh-svc")
+            .timestamp(1609459200000L)
+            .layer("MESH")
+            .build();
+        final ExecutionContext ctx = new ExecutionContext().init(metadata, entry);
+        generator.compile(rule).execute(buildFilterSpec(), ctx);
+        return ctx;
     }
 
     private FilterSpec buildFilterSpec() throws Exception {
