@@ -29,10 +29,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.library.elasticsearch.requests.search.Query;
@@ -262,6 +264,34 @@ public class ElasticSearchClient implements Client, HealthCheckable {
         indexName = indexNameConverter.apply(indexName);
 
         return es.get().index().exists(indexName);
+    }
+
+    /**
+     * Reads all the index templates of this client's namespace in one request.
+     *
+     * @return the templates by their names without the namespace
+     */
+    public Map<String, IndexTemplate> getTemplates() {
+        final String prefix = indexNameConverter.apply("");
+        final Map<String, IndexTemplate> templates = new HashMap<>();
+        for (final IndexTemplate template : es.get().templates().list(prefix + "*")) {
+            templates.put(template.getName().substring(prefix.length()), template);
+        }
+        return templates;
+    }
+
+    /**
+     * Lists all the indices of this client's namespace, open and closed, in one request.
+     *
+     * @return the names of the indices without the namespace
+     */
+    public Set<String> getIndexNames() {
+        final String prefix = indexNameConverter.apply("");
+        return es.get().index().list(prefix + "*").stream()
+                 // The pattern also finds the index of another namespace by an alias that starts with the prefix.
+                 .filter(name -> name.startsWith(prefix))
+                 .map(name -> name.substring(prefix.length()))
+                 .collect(Collectors.toSet());
     }
 
     public Optional<IndexTemplate> getTemplate(String name) {

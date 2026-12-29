@@ -18,6 +18,7 @@
 
 package org.apache.skywalking.oap.server.core.status;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import java.util.TreeMap;
@@ -105,7 +106,10 @@ public class ServerStatusService implements Service {
         if (configurations == null || configurations.isEmpty()) {
             return configList;
         }
-        final String[] keywords = keywords4MaskingSecretsOfConfig.split(",");
+        // An empty keyword is a part of every key. Keep it, so that a blank setting masks every value instead of none.
+        final String[] keywords = Arrays.stream(keywords4MaskingSecretsOfConfig.split(","))
+                                        .map(String::trim)
+                                        .toArray(String[]::new);
         for (ApplicationConfiguration.ModuleConfiguration configuration : configurations) {
             final String moduleName = configuration.getModuleName();
             if (configuration.getProviders().size() == 1) {
