@@ -57,6 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -117,12 +118,8 @@ public class ContinuousProfilingServiceHandlerTest {
      */
     @Test
     public void sendsACachedPolicyToEveryRoverWithoutIt() throws IOException {
-        final ContinuousProfilingPolicy policy = new ContinuousProfilingPolicy();
-        policy.setServiceId(SERVICE_ID);
-        policy.setUuid("v1");
-        policy.setConfigurationJson("{}");
         final List<List<String>> storageQueries = new ArrayList<>();
-        final ContinuousProfilingServiceHandler handler = handlerWithStoredPolicies(List.of(policy), storageQueries);
+        final ContinuousProfilingServiceHandler handler = handlerWithStoredPolicies(List.of(policy("v1")), storageQueries);
 
         assertEquals(Map.of(SERVICE, "v1"), queryPolicyUpdates(handler, ""));
         assertEquals(Map.of(SERVICE, "v1"), queryPolicyUpdates(handler, ""));
@@ -147,6 +144,31 @@ public class ContinuousProfilingServiceHandlerTest {
         assertEquals(List.of(List.of(SERVICE_ID)), storageQueries);
     }
 
+    /**
+     * A failed read doesn't tell whether the service has a policy, so it must be neither sent nor cached as "no policy".
+     */
+    @Test
+    public void keepsThePolicyOfARoverWhenTheReadFails() throws IOException {
+        final IContinuousProfilingPolicyDAO policyDAO = mock(IContinuousProfilingPolicyDAO.class);
+        when(policyDAO.queryPolicies(anyList())).thenThrow(new IOException("the storage is down"))
+                                                .thenReturn(List.of(policy("v1")));
+        final ContinuousProfilingServiceHandler handler = handlerWithStorage(policyDAO);
+
+        assertEquals(Map.of(), queryPolicyUpdates(handler, "v1"));
+
+        assertEquals(Map.of(SERVICE, "v1"), queryPolicyUpdates(handler, ""));
+        assertEquals(Map.of(), queryPolicyUpdates(handler, "v1"));
+        verify(policyDAO, times(2)).queryPolicies(anyList());
+    }
+
+    private static ContinuousProfilingPolicy policy(final String uuid) {
+        final ContinuousProfilingPolicy policy = new ContinuousProfilingPolicy();
+        policy.setServiceId(SERVICE_ID);
+        policy.setUuid(uuid);
+        policy.setConfigurationJson("{}");
+        return policy;
+    }
+
     private static ContinuousProfilingServiceHandler handlerWithStoredPolicies(
         final List<ContinuousProfilingPolicy> policies, final List<List<String>> storageQueries) throws IOException {
         final IContinuousProfilingPolicyDAO policyDAO = mock(IContinuousProfilingPolicyDAO.class);
@@ -155,6 +177,10 @@ public class ContinuousProfilingServiceHandlerTest {
             storageQueries.add(new ArrayList<>(invocation.<List<String>>getArgument(0)));
             return policies;
         });
+        return handlerWithStorage(policyDAO);
+    }
+
+    private static ContinuousProfilingServiceHandler handlerWithStorage(final IContinuousProfilingPolicyDAO policyDAO) {
         final ModuleManager moduleManager = mock(ModuleManager.class);
         final ModuleProviderHolder storage = mock(ModuleProviderHolder.class);
         final ModuleServiceHolder storageServices = mock(ModuleServiceHolder.class);
