@@ -25,6 +25,7 @@ import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
 import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.source.ISource;
 import org.apache.skywalking.oap.server.core.source.SourceReceiver;
+import org.apache.skywalking.oap.server.core.source.TagAutocomplete;
 import org.apache.skywalking.oap.server.core.trace.SpanListenerManager;
 import org.apache.skywalking.oap.server.core.trace.SpanListenerResult;
 import org.apache.skywalking.oap.server.core.trace.TraceSpansDropped;
@@ -69,6 +70,7 @@ class SpanForwardTest {
     private static final String SAMPLED_OUT_TRACE_ID = "00000000000000007fffffffffffffff";
 
     private final List<String> received = new ArrayList<>();
+    private final List<String> autocompleteTags = new ArrayList<>();
     private final TraceSpansDropped droppedSpans = mock(TraceSpansDropped.class);
     private final HistogramMetrics latency = mock(HistogramMetrics.class);
     private final ZipkinReceiverConfig config = new ZipkinReceiverConfig();
@@ -84,6 +86,8 @@ class SpanForwardTest {
         doAnswer(inv -> {
             if (inv.getArgument(0) instanceof ZipkinSpan) {
                 received.add(((ZipkinSpan) inv.getArgument(0)).getName());
+            } else if (inv.getArgument(0) instanceof TagAutocomplete) {
+                autocompleteTags.add(((TagAutocomplete) inv.getArgument(0)).getEntityId());
             }
             return null;
         }).when(receiver).receive(any());
@@ -169,6 +173,16 @@ class SpanForwardTest {
         assertEquals(List.of("error", "http.method", "http.method=GET"), stored.getQuery());
         assertEquals(longError, stored.getTags().get("error").getAsString());
         assertEquals("v", stored.getTags().get(longKey).getAsString());
+    }
+
+    @Test
+    void aTagKeyAfterASpaceIsOfferedForAutocomplete() {
+        config.setSearchableTracesTags("http.method, http.status_code");
+
+        new SpanForward(config, manager).send(
+            List.of(builder("get", KEPT_TRACE_ID).putTag("http.status_code", "500").build()), latency, droppedSpans);
+
+        assertEquals(List.of("http.status_code=500"), autocompleteTags);
     }
 
     private static Span span(final String name, final String traceId) {
