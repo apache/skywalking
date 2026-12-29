@@ -42,13 +42,7 @@ public class SearchableTracesTagsWatcher extends ConfigChangeWatcher {
     }
 
     private void activeSetting(String config) {
-        Set<String> tags = new HashSet<>();
-        String[] settings = config.split(",");
-        for (String setting : settings) {
-            tags.add(setting);
-        }
-
-        searchableTags.set(tags);
+        searchableTags.set(new HashSet<>(ConfigService.splitTagKeys(config)));
     }
 
     public Set<String> getSearchableTags() {

@@ -114,7 +114,7 @@ alarm rules and dashboards that name an old metric. Data stored under the old na
 ### Customizations
 You can customize your own metrics/expression/dashboard panel.
 
-The metrics definition and expression rules are found in `/config/otel-rules/nginx-service.yaml, /config/otel-rules/nginx-instance.yaml, /config/otel-rules/nginx-endpoint.yaml`.
+The metrics definition and expression rules are found in `/config/otel-rules/nginx/nginx-service.yaml, /config/otel-rules/nginx/nginx-instance.yaml, /config/otel-rules/nginx/nginx-endpoint.yaml`.
 
 The Nginx dashboard panel configurations ship from the SkyWalking Horizon UI bundle (apache/skywalking-horizon-ui); the OAP backend no longer hosts UI dashboard JSONs.
 

@@ -33,14 +33,16 @@ import org.apache.skywalking.oap.server.library.util.ResourceUtils;
 @Slf4j
 public class EndpointNameGroupingRuleWatcher extends ConfigChangeWatcher {
     private final EndpointNameGrouping grouping;
+    /**
+     * The rules set by the dynamic configuration, null when it has none. With any other initial value, a configuration
+     * center without this key would look like a deletion and clear the rules of the static file.
+     */
     private volatile String ruleSetting;
 
     public EndpointNameGroupingRuleWatcher(ModuleProvider provider,
                                            EndpointNameGrouping grouping) throws FileNotFoundException {
         super(CoreModule.NAME, provider, "endpoint-name-grouping");
         this.grouping = grouping;
-        // This is just a place holder text representing the original text.
-        ruleSetting = "SkyWalking endpoint rule";
         grouping.setEndpointGroupingRule(new EndpointGroupingRuleReader(
             ResourceUtils.read("endpoint-name-grouping.yml")).read());
     }
