@@ -22,6 +22,7 @@ import com.google.gson.JsonObject;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.alarm.AlarmHttpDeliveryMetrics;
 import org.apache.skywalking.oap.server.core.alarm.AlarmMessage;
+import org.apache.skywalking.oap.server.core.alarm.AlarmLogRedactor;
 import org.apache.skywalking.oap.server.core.alarm.HttpAlarmCallback;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmHooksType;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmRulesWatcher;
@@ -31,7 +32,6 @@ import org.apache.skywalking.oap.server.library.util.StringUtil;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.UnsupportedEncodingException;
-import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
@@ -122,9 +122,12 @@ public class DingtalkHookCallback extends HttpAlarmCallback {
                 for (final var alarmMessage : messages) {
                     final var requestBody = String.format(template, alarmMessage.getAlarmMessage());
                     try {
-                        post(URI.create(url), requestBody, Map.of());
+                        post(hookName, url, requestBody, Map.of());
                     } catch (Exception e) {
-                        log.error("Failed to send alarm message to DingTalk: {}", url, e);
+                        log.error(
+                            "Failed to send alarm message for hook {} to DingTalk ({})",
+                            hookName, AlarmLogRedactor.redactUrl(url), e
+                        );
                     }
                 }
             }
