@@ -7,7 +7,8 @@ argument-hint: "<PR number>"
 # Review a pull request
 
 For reviewers and maintainers. The first four sections apply to every review. [Fix small things yourself](#fix-small-things-yourself),
-[Take over a pull request](#take-over-a-pull-request), [Merge on a local run](#merge-on-a-local-run) and [Finish the merge](#finish-the-merge) are for maintainers only.
+[Take over a pull request](#take-over-a-pull-request), [Merge on a local run](#merge-on-a-local-run) and
+[Finish the merge](#finish-the-merge) are for maintainers only.
 
 **An agent that uses this skill reads, tests locally, and reports to the person it works for.** It pushes a commit, edits a description,
 posts a comment, approves, sets a status, merges or cancels only when that person asked for it on this pull request. "Review it" asks for
@@ -224,7 +225,7 @@ you can finish it yourself instead of sending it back. It saves a round when the
 
 Send it back when the design is open, when an existing test would have to change, or when a conflict can affect a feature or the performance.
 
-**A bug that you find beside the change** doesn't belong into this pull request. Verify it with a test that fails on `master`, and fix it in a
+**A bug that you find beside the change** doesn't belong in this pull request. Verify it with a test that fails on `master`, and fix it in a
 pull request of its own.
 
 ## Merge on a local run
@@ -300,7 +301,10 @@ disk have room: a machine that is too busy makes tests fail for a reason outside
 - **`make docker` and a kind cluster can't run twice,** because they use fixed names. Run them one after the other.
 - **Two E2E cases can't publish the same port of the host,** and nearly every case with BanyanDB publishes 17912 and 17913. Let Docker choose the
   port: in the Compose files of the worktree, write `17912` instead of `17912:17912`, and name this change in the report. A case that
-  calls a fixed port, such as `127.0.0.1:17128`, has to keep it. Run these one after the other.
+  calls a fixed port has to keep it. Look for `127.0.0.1:17128` or `localhost:9093` in its files, and for variables such as `OAP_GQL_PORT`
+  in its `e2e.yaml`. Run these one after the other.
+- **A script that looks up a container by its image or name,** such as `runtime-rule-flow.sh`, can find and restart the one of another case.
+  Run it alone.
 - **Merge one after the other.** Each merge moves `master`, so [check the gap](#steps) again for the next pull request, and run its tests of
   the same area again on the merge of both.
 
