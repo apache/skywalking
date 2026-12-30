@@ -234,7 +234,8 @@ All of these hold:
 
 ### Steps
 
-1. **Prepare the commit** in a new worktree for each attempt, so that nothing else gets into the result.
+1. **Prepare the commit** in a new worktree for each attempt, so that nothing else gets into the result. Before the first one, write down
+   what Docker has, see step 1 of [Clean up](#clean-up).
 
    ```bash
    test "$(gh pr view $N --json headRefOid --jq .headRefOid)" = "$SHA"   # the commit that you read. Otherwise, read the new one first
@@ -338,7 +339,53 @@ Read a log excerpt line by line before you post it. OAP logs contain addresses a
 
 - Look at the next nightly run of `master`. It starts at 18:17 UTC and covers what you didn't run.
 - When a check fails there that you listed as "Not run", say so on the pull request, and fix or revert it the same day.
-- Remove the worktrees and the containers that you started, and nothing else.
+- [Clean up](#clean-up).
+
+### Clean up
+
+A run of all checks can leave more than 100 GB behind: worktrees with their build output and the dist tar, private Maven repositories,
+containers, networks, volumes, images and kind clusters. **Remove everything that the run created, and nothing else.** Other work can use
+the same Docker.
+
+1. **Before the first build,** make one folder for all attempts on this pull request, and write down what Docker has. Without this list,
+   you can't tell later what the run has added. Keep everything there that isn't in a worktree: logs, test reports, and a private Maven
+   repository, `"-Dmaven.repo.local=$RUN/m2"`.
+
+   ```bash
+   RUN="$(cd .. && pwd)/local-run-$N-data" && mkdir "$RUN" &&
+     tools/ci/docker-objects.sh > "$RUN/docker-before.txt"   # from your own checkout, as an older pull request doesn't have the script
+   ```
+
+   **`make docker` uses names that somebody else can have.** It removes the builder `skywalking_main` at its end. When the list has this
+   builder, wait until its owner is done. It also takes over the tag `skywalking/oap:latest`. When the list has it, keep that
+   image under a second tag: `docker tag skywalking/oap:latest skywalking/oap:before-$N`.
+
+2. **While it runs,** free the disk. When a check has passed, copy its log and its test reports to `$RUN`, see
+   [Data to keep](#data-to-keep), and remove the build output that no later check needs. The images are built from the dist tar, and some
+   E2E cases unpack it too, so keep it until the last of them has passed.
+3. **After the merge,** list what is new. When the script fails, repeat it: only a complete list shows what is left.
+
+   ```bash
+   tools/ci/docker-objects.sh "$RUN/docker-before.txt"
+   ```
+
+   **A new object isn't always yours.** Somebody else can have started it since. Yours are the objects of the cases that you ran, and the
+   images that you built, with the ID from your [data](#data-to-keep), or that your tests pulled. `docker inspect <name>` shows the time, the
+   image and the Compose project. Leave out what you can't identify.
+4. **Remove yours one by one,** in this order:
+
+   | What | Command |
+   |---|---|
+   | A kind cluster | `kind delete cluster --name <name> --kubeconfig "${TMPDIR:-/tmp}/e2e-k8s.config"`. Without the file of the run, kind removes the context of that name from your own configuration |
+   | The builder `skywalking_main`, which `make docker` leaves when it fails | `docker buildx rm skywalking_main` |
+   | A container, also a running one | `docker rm -f -v <container>` |
+   | A network, a volume | `docker network rm <network>`, `docker volume rm <volume>` |
+   | An image | `docker image rm <repository>:<tag>`, or the ID when it has no tag. Never with `-f`: with an ID, it also takes the tags of others. Then give the image that you kept its tag back, and remove the second one |
+   | A worktree | Leave its folder. `git -C <folder> status --short` lists nothing that you still need. Then `git worktree remove --force <folder>`: without `--force`, git refuses because of the submodules |
+   | A private Maven repository | Its folder in `$RUN`. Never `~/.m2` |
+
+   Never use `docker system prune` or another `prune`: it also takes the stopped containers and the images of others.
+5. **Repeat step 3.** Now it lists only what isn't yours. Remove `$RUN` when the nightly run has passed.
 
 ## Finish the merge
 
