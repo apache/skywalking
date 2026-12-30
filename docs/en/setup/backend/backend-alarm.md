@@ -487,6 +487,14 @@ pagerduty:
 
 You can also configure multiple integration keys.
 
+With `recovery-text-template`, OAP resolves the PagerDuty incident when the alarm recovers. The alarms of the same rule and
+entity then share one open incident: an alarm that still fires after the silence period is added to it and doesn't open
+another one. Without `recovery-text-template`, OAP doesn't report recoveries. Every alarm opens its own incident, and you
+resolve it in PagerDuty.
+
+If several SkyWalking clusters monitor services with the same names, use a separate integration key for each cluster.
+Otherwise, a recovery in one cluster can resolve the incident of another.
+
 `events-api-url` is optional and defaults to the US service region endpoint, `https://events.pagerduty.com/v2/enqueue`.
 If your PagerDuty account is in the EU service region, set it to the EU endpoint so that alarms are delivered directly
 instead of being forwarded through the US region:
