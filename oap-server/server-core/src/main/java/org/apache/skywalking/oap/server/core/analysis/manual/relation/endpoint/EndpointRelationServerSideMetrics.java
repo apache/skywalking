@@ -50,11 +50,11 @@ public class EndpointRelationServerSideMetrics extends Metrics {
 
     @Setter
     @Getter
-    @Column(name = SOURCE_ENDPOINT, length = 250)
+    @Column(name = SOURCE_ENDPOINT, length = 512)
     private String sourceEndpoint;
     @Setter
     @Getter
-    @Column(name = DEST_ENDPOINT, length = 250)
+    @Column(name = DEST_ENDPOINT, length = 512)
     private String destEndpoint;
     @Setter
     @Getter
