@@ -62,6 +62,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
@@ -76,6 +77,9 @@ import static org.apache.skywalking.oap.server.core.query.type.debugging.Debuggi
 @Getter
 public class RunningRule {
     private static DateTimeFormatter TIME_BUCKET_FORMATTER = DateTimeFormat.forPattern("yyyyMMddHHmm");
+    // Allow one minute ahead of the last moveTo tick for metrics arriving around a minute rollover
+    // before AlarmCore advances the rule clock.
+    private static final int MAX_FUTURE_MINUTES = 1;
 
     private final String ruleName;
     private final int period;
@@ -95,6 +99,7 @@ public class RunningRule {
     // The additional period is used to calculate the trend.
     private final int additionalPeriod;
     private final ModuleManager moduleManager;
+    private final AtomicReference<LocalDateTime> lastMoveToTime = new AtomicReference<>();
 
     public RunningRule(AlarmRule alarmRule, ModuleManager moduleManager) {
         expression = alarmRule.getExpression();
@@ -147,6 +152,11 @@ public class RunningRule {
             return;
         }
 
+        final LocalDateTime timeBucket = TIME_BUCKET_FORMATTER.parseLocalDateTime(metrics.getTimeBucket() + "");
+        if (isTooFarInFuture(timeBucket)) {
+            return;
+        }
+
         AlarmEntity entity = new AlarmEntity(
                 meta.getScope(), meta.getScopeId(), meta.getName(), meta.getId0(), meta.getId1(),
                 meta.getLayers());
@@ -154,7 +164,7 @@ public class RunningRule {
         Window window = windows.computeIfAbsent(entity, ignored -> new Window(entity, this.period,
                 this.silencePeriod, this.recoveryObservationPeriod, this.additionalPeriod));
         window.updateLayers(entity);
-        window.add(meta.getMetricsName(), metrics);
+        window.add(meta.getMetricsName(), metrics, timeBucket);
     }
 
     /**
@@ -229,7 +239,25 @@ public class RunningRule {
     public void moveTo(LocalDateTime targetTime) {
         // Truncate targetTime to minute, make sure the second is `00` and milliseconds is `00` such as: 18:30:00.000
         final LocalDateTime target = targetTime.withSecondOfMinute(0).withMillisOfSecond(0);
+        lastMoveToTime.accumulateAndGet(target, (current, next) -> current == null || next.isAfter(current) ? next : current);
         windows.values().forEach(window -> window.moveTo(target));
+    }
+
+    private boolean isTooFarInFuture(final LocalDateTime timeBucket) {
+        final LocalDateTime recorded = lastMoveToTime.get();
+        final LocalDateTime referenceTime = recorded != null
+                ? recorded
+                : LocalDateTime.now().withSecondOfMinute(0).withMillisOfSecond(0);
+        if (Minutes.minutesBetween(referenceTime, timeBucket).getMinutes() > MAX_FUTURE_MINUTES) {
+            if (log.isDebugEnabled()) {
+                log.debug(
+                        "Ignore future-dated metric for rule {}, timeBucket is {}, referenceTime is {}",
+                        ruleName, timeBucket, referenceTime
+                );
+            }
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -347,7 +375,13 @@ public class RunningRule {
             long bucket = metrics.getTimeBucket();
 
             LocalDateTime timeBucket = TIME_BUCKET_FORMATTER.parseLocalDateTime(bucket + "");
+            if (isTooFarInFuture(timeBucket)) {
+                return;
+            }
+            add(metricsName, metrics, timeBucket);
+        }
 
+        private void add(final String metricsName, final Metrics metrics, final LocalDateTime timeBucket) {
             this.lock.lock();
             try {
                 if (this.endTime == null) {

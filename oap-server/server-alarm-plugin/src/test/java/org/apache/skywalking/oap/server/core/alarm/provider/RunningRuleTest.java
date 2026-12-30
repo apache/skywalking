@@ -1388,6 +1388,130 @@ public class RunningRuleTest {
         Assertions.assertEquals(RunningRule.State.NORMAL, stateMachine.getCurrentState());
     }
 
+    @Test
+    public void testFutureDatedMetricDoesNotAdvanceWindow() throws IllegalExpressionException {
+        final AlarmRule alarmRule = new AlarmRule(null);
+        alarmRule.setAlarmRuleName("future_dated_metric_rule");
+        alarmRule.setExpression("sum(endpoint_percent < 75) >= 3");
+        alarmRule.getIncludeMetrics().add("endpoint_percent");
+        alarmRule.setPeriod(10);
+        alarmRule.setTags(Collections.emptyMap());
+        final RunningRule runningRule = new RunningRule(alarmRule, null);
+
+        final LocalDateTime baseTime = new LocalDateTime(2026, 1, 1, 10, 0);
+        for (int minute = 0; minute <= 4; minute++) {
+            final LocalDateTime current = baseTime.plusMinutes(minute);
+            runningRule.moveTo(current);
+            runningRule.in(getMetaInAlarm(123), getMetrics(toMinuteBucket(current), 99));
+            if (minute == 2) {
+                runningRule.in(getMetaInAlarm(123), getMetrics(toMinuteBucket(current.plusMinutes(60)), 99));
+            }
+            Assertions.assertEquals(0, getAlarmFiringMessageList(runningRule.check()).size());
+        }
+        Assertions.assertEquals(baseTime.plusMinutes(4), getWindow(runningRule, 123).getEndTime());
+
+        for (int minute = 5; minute <= 7; minute++) {
+            final LocalDateTime current = baseTime.plusMinutes(minute);
+            runningRule.moveTo(current);
+            runningRule.in(getMetaInAlarm(123), getMetrics(toMinuteBucket(current), 50));
+            final int expectedAlarms = minute == 7 ? 1 : 0;
+            Assertions.assertEquals(
+                expectedAlarms,
+                getAlarmFiringMessageList(runningRule.check()).size(),
+                "Alarm count at minute " + minute
+            );
+        }
+        Assertions.assertEquals(baseTime.plusMinutes(7), getWindow(runningRule, 123).getEndTime());
+    }
+
+    @Test
+    public void testFutureDatedFirstMetricDoesNotPoisonWindow() throws IllegalExpressionException {
+        final AlarmRule alarmRule = new AlarmRule(null);
+        alarmRule.setAlarmRuleName("future_dated_first_metric_rule");
+        alarmRule.setExpression("sum(endpoint_percent < 75) >= 3");
+        alarmRule.getIncludeMetrics().add("endpoint_percent");
+        alarmRule.setPeriod(10);
+        alarmRule.setTags(Collections.emptyMap());
+        final RunningRule runningRule = new RunningRule(alarmRule, null);
+
+        final LocalDateTime baseTime = new LocalDateTime(2026, 1, 1, 10, 0);
+        runningRule.moveTo(baseTime);
+        runningRule.in(getMetaInAlarm(456), getMetrics(toMinuteBucket(baseTime.plusMinutes(60)), 99));
+        Assertions.assertNull(getWindow(runningRule, 456));
+
+        for (int minute = 1; minute <= 3; minute++) {
+            final LocalDateTime current = baseTime.plusMinutes(minute);
+            runningRule.moveTo(current);
+            runningRule.in(getMetaInAlarm(456), getMetrics(toMinuteBucket(current), 50));
+            final int expectedAlarms = minute == 3 ? 1 : 0;
+            Assertions.assertEquals(
+                expectedAlarms,
+                getAlarmFiringMessageList(runningRule.check()).size(),
+                "Alarm count at minute " + minute
+            );
+        }
+        Assertions.assertEquals(baseTime.plusMinutes(3), getWindow(runningRule, 456).getEndTime());
+    }
+
+    @Test
+    public void testFutureDatedMetricRejectedWithoutMoveTo() throws IllegalExpressionException {
+        final AlarmRule alarmRule = new AlarmRule(null);
+        alarmRule.setAlarmRuleName("future_dated_without_move_to_rule");
+        alarmRule.setExpression("sum(endpoint_percent < 75) >= 3");
+        alarmRule.getIncludeMetrics().add("endpoint_percent");
+        alarmRule.setPeriod(10);
+        alarmRule.setTags(Collections.emptyMap());
+        final RunningRule runningRule = new RunningRule(alarmRule, null);
+
+        final DateTime now = DateTime.now().withSecondOfMinute(0).withMillisOfSecond(0);
+        runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(now.getMillis()), 99));
+        runningRule.in(
+            getMetaInAlarm(123),
+            getMetrics(TimeBucket.getMinuteTimeBucket(now.plusMinutes(60).getMillis()), 99)
+        );
+        Assertions.assertEquals(now.toLocalDateTime(), getWindow(runningRule, 123).getEndTime());
+
+        runningRule.in(
+            getMetaInAlarm(123),
+            getMetrics(TimeBucket.getMinuteTimeBucket(now.minusMinutes(2).getMillis()), 50)
+        );
+        runningRule.in(
+            getMetaInAlarm(123),
+            getMetrics(TimeBucket.getMinuteTimeBucket(now.minusMinutes(1).getMillis()), 50)
+        );
+        runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(now.getMillis()), 50));
+        Assertions.assertEquals(1, getAlarmFiringMessageList(runningRule.check()).size());
+    }
+
+    @Test
+    public void testFutureToleranceAllowsOneMinuteAndRejectsTwoMinutesAhead() throws IllegalExpressionException {
+        final AlarmRule alarmRule = new AlarmRule(null);
+        alarmRule.setAlarmRuleName("future_tolerance_rule");
+        alarmRule.setExpression("sum(endpoint_percent < 75) >= 1");
+        alarmRule.getIncludeMetrics().add("endpoint_percent");
+        alarmRule.setPeriod(5);
+        alarmRule.setTags(Collections.emptyMap());
+        final RunningRule runningRule = new RunningRule(alarmRule, null);
+
+        final LocalDateTime baseTime = new LocalDateTime(2026, 1, 1, 10, 0);
+        runningRule.moveTo(baseTime);
+        runningRule.in(getMetaInAlarm(123), getMetrics(toMinuteBucket(baseTime), 99));
+        Assertions.assertEquals(baseTime, getWindow(runningRule, 123).getEndTime());
+
+        // +1 minute ahead of the last moveTo time is accepted (normal minute rollover before AlarmCore ticks).
+        runningRule.in(getMetaInAlarm(123), getMetrics(toMinuteBucket(baseTime.plusMinutes(1)), 99));
+        Assertions.assertEquals(baseTime.plusMinutes(1), getWindow(runningRule, 123).getEndTime());
+
+        // +2 minutes ahead of the last moveTo time is rejected and must not advance endTime.
+        runningRule.in(getMetaInAlarm(123), getMetrics(toMinuteBucket(baseTime.plusMinutes(2)), 50));
+        Assertions.assertEquals(baseTime.plusMinutes(1), getWindow(runningRule, 123).getEndTime());
+        Assertions.assertEquals(0, getAlarmFiringMessageList(runningRule.check()).size());
+    }
+
+    private long toMinuteBucket(final LocalDateTime time) {
+        return Long.parseLong(time.toString("yyyyMMddHHmm"));
+    }
+
     private RunningRule.Window getWindow(RunningRule runningRule, int entityId) {
         Map<AlarmEntity, RunningRule.Window> windows = runningRule.getWindows();
         AlarmEntity entity = getAlarmEntity(entityId);
