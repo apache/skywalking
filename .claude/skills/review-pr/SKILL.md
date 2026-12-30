@@ -6,24 +6,35 @@ argument-hint: "<PR number>"
 
 # Review a pull request
 
-For reviewers and maintainers. The first four sections apply to every review. [Fix small things yourself](#fix-small-things-yourself)
-and [Merge on a local run](#merge-on-a-local-run) are for maintainers only.
+For reviewers and maintainers. The first four sections apply to every review. [Fix small things yourself](#fix-small-things-yourself),
+[Merge on a local run](#merge-on-a-local-run) and [Finish the merge](#finish-the-merge) are for maintainers only.
 
-An agent that uses this skill reports to the person it works for. It posts a comment, approves, sets a status, merges or
-cancels only when that person said so for this pull request.
+**An agent that uses this skill reads, tests locally, and reports to the person it works for.** It pushes a commit, edits a description,
+posts a comment, approves, sets a status, merges or cancels only when that person asked for it on this pull request. "Review it" asks for
+none of these.
+
+In the commands, `origin` is `apache/skywalking`. Go on to the next command only when the one before succeeded.
 
 ## 1. Before you read the code
 
 ```bash
 N=<number>
 gh pr view $N --json title,body,mergeable,reviewDecision,headRefOid,files
-git fetch origin master pull/$N/head:pr-$N
-tools/ci/pr-gap.sh origin/master pr-$N      # how far it is behind, and which of its files changed on master too
+SHA=$(gh pr view $N --json headRefOid --jq .headRefOid)
+git fetch origin master "$SHA"
+tools/ci/pr-gap.sh origin/master "$SHA" <tested base>      # from your own checkout: an older pull request doesn't have the script
+git worktree add --detach ../review-$N "$SHA" && cd ../review-$N && git submodule update --init --recursive
 ```
 
-- **A conflict** has to be solved by the author first. Don't spend CI time on it.
-- **Far behind, or files that changed on both sides:** read both changes. A clean text merge doesn't prove that they work
-  together. Run the tests of the shared area on the merge of both.
+**Read and test in that worktree,** so that every skill and every test sees the pull request and not `master`.
+
+- **A conflict** has to be solved by the author first. Don't spend CI time on it. Only a conflict in `changes.md` or in another doc can be
+  solved by a maintainer, see [Fix small things yourself](#fix-small-things-yourself).
+- **The tested base** is the commit of `master` that the green run merged the pull request into. The summary of its `changes` job names it.
+  In an older run, the checkout step of a job logs `Merge <head> into <tested base>`.
+- **A green run says nothing about what landed after its tested base,** and nobody is forced to update. Before you approve or merge, look
+  at these commits: do they change the same files, or an API, a default or a rule that the pull request uses? Then read both changes,
+  and run the tests of that area on the merge of both.
 - **The description** states the user-visible effect, breaking changes and the upgrade step. Check each against the diff.
   The changelog is written from them at release time, so a pull request doesn't edit `changes.md`.
 - **Tests:** a regression test has to fail without the change. Check that CI really runs it.
@@ -34,10 +45,10 @@ These are decisions, not defects. Don't ask a contributor to change them, and de
 
 | Tradeoff | What we accept for it | Still a bug |
 |---|---|---|
-| **OAP nodes aren't kept in sync.** They agree after the next timer or cache expiry: cluster list, network aliases and profiling tasks 10 s, runtime rules 30 s, dynamic configuration and continuous profiling policies 60 s. | Nodes answer differently for that time. No locks, broadcasts or invalidation across nodes to shorten it. | Nothing ever corrects the difference. A new call between nodes on the receive path. |
+| **OAP nodes aren't kept in sync.** They agree after the next refresh. The defaults: cluster list, network aliases and profiling tasks 10 s, runtime rules 30 s, continuous profiling policies 60 s, dynamic configuration 60 s, or 20 s with gRPC. | Nodes answer differently for that time. No locks, broadcasts or invalidation across nodes to shorten it. | The difference lasts longer than the configured refresh, or than the recovery time that the docs give. A new call between nodes on the receive path. |
 | **Metrics persistence trusts the memory of its node,** because one entity goes to one node. | Some points of a minute can be lost when a read or write fails or the cluster changes. No extra buffer, copy or read in every flush to cover that. | Wrong values without a failure or a cluster change. |
 | **Records are written once:** traces, logs, profiling data and tasks. | They are lost when the write fails. No retry, and no copy in memory. | They are lost although the write succeeded. |
-| **A streaming query needs a storage that streams.** | Other storages answer 501, and the client uses the existing query API. OAP doesn't imitate a stream by paging. | A 501 that comes after the storage was queried. |
+| **Streaming stored traces needs a storage that streams.** | Other storages answer 501, and the client uses the existing query API. OAP doesn't imitate a stream by paging. | A 501 that comes after the storage was queried. A 501 for Pod logs: they come from Kubernetes, whatever the storage is. |
 | **The Zipkin support stays as it is.** OTLP is recommended for new scenarios. | No change for data that no real tracer sends. | A serious bug with data of a real tracer that follows Zipkin's instrumentation rules. |
 | **OAP runs in English,** set in the first statement of `OAPServerBootstrap.start()`. | No `Locale.ROOT` or `Locale.ENGLISH` in single calls. | That statement isn't the first one any more. |
 | **Keeping secrets out of the logs is best effort.** | No proof that no leak is left. | A change that logs a password, a token or a URL that carries one, also through `toString()` or an exception. |
@@ -82,8 +93,10 @@ names the class, engine, setting or file. A wrong or missing item is a finding. 
 
 ## 4. What to run locally
 
-CI runs everything. Run a part yourself when the pull request is far behind, when it changes what
-[section 3](#3-what-a-change-has-to-prove) lists, or when a job failed and its log doesn't show why.
+CI runs the unit tests, the integration tests and every E2E case of its matrix, but nothing of it for a change of docs only. Run a part
+yourself when commits landed after the tested base that belong to the same area, when the change is one that
+[section 3](#3-what-a-change-has-to-prove) lists, or when a job failed and its log doesn't show why. The tests run the code of the pull request on your
+machine, so read the whole diff first.
 
 | Changed | Run |
 |---|---|
@@ -94,6 +107,7 @@ CI runs everything. Run a part yourself when the pull request is far behind, whe
 | A query plugin | The E2E cases that query through it, such as `promql`, `logql`, `traceql`. For GraphQL, one case for each kind of data |
 | `application.yml` | `storage/mysql`, which compares the whole config dump, and `storage/banyandb` for the settings of BanyanDB |
 | Istio, Cilium, Rover | The kind cases of that feature, with the versions that the workflow lists |
+| `oal.md`, `mal.md`, `lal.md`, `tal.md` or `service-hierarchy-configuration.md` in `docs/en/concepts-and-designs/` | The unit test that reads the page, `git grep -l '<page>' -- '*Test.java'`. CI doesn't run it for a change of docs only |
 
 ### Which E2E cases you may skip
 
@@ -103,7 +117,8 @@ and the queries that it checks. Follow the callers of the changed code to see wh
 - **In no part of the pipeline of a case:** skip the case.
 - **In a few pipelines,** such as one receiver or one rule file: run all these cases.
 - **In nearly every pipeline,** such as the internals of GraphQL, `server-core` or the DSL compilers: you don't need every case, because
-  most of them send the same kinds of data through the same code. Run one case for each kind of data that passes the changed code:
+  most of them send the same kinds of data through the same code. Run one case for each kind of data that passes the changed code. The
+  others are affected too, but these cases stand for them:
 
   | Data | Case, all on BanyanDB |
   |---|---|
@@ -115,14 +130,21 @@ and the queries that it checks. Follow the callers of the changed code to see wh
   | Browser metrics and error logs | `browser` |
   | Events, alarms | `event/banyandb`, `alarm/banyandb` |
   | AI agent conversations | `ai-agent/banyandb` |
+  | GenAI metrics and evaluation records | `virtual-genai` |
   | Profiling | `profiling/trace/banyandb`, `profiling/async-profiler/banyandb`, `profiling/pprof/banyandb`, and `profiling/ebpf/oncpu/banyandb` (kind) |
+  | Continuous profiling policies | `profiling/ebpf/continuous/banyandb` (kind) |
+  | Events attached to spans, process topology | `profiling/ebpf/network/banyandb` (kind) |
+  | Pod logs from Kubernetes | `on-demand-pod-log` (kind) |
   | UI templates | `ui-management/banyandb` |
 
+- **A narrow change needs its own cases.** When a filter, a condition or one resolver changed, another case with the same kind of data
+  doesn't stand for the case that uses it.
 - **When the storage, the Java version, the cluster, or the version of Istio or Kubernetes matters to the change,** run the cases for each
   of them that it touches, too. A changed query of a DAO needs the storage of that DAO.
 - **When you can't tell** whether a case is affected, run it.
 
 No E2E case checks the service hierarchy or the GraphQL health query. When the change is in their code, query them by hand.
+`profiling/ebpf/continuous/postgres` is the only case that isn't in the workflow, so no nightly run covers it either.
 
 The [`run-e2e` skill](../run-e2e/SKILL.md) says how to run a case on Linux and macOS. The names of all jobs, with their
 environment, are in `.github/workflows/skywalking.yaml`.
@@ -142,36 +164,46 @@ Push the fix to its branch, merge, and cancel the CI run that the push started.
 
 - a statement, a name, a log message, a default, a dependency, a workflow or a test
 - a rule file (OAL, MAL, LAL, TAL, hierarchy), also only a comment in it: tests and generated class names contain its line numbers
-- a doc that a unit test reads: `oal.md`, `mal.md`, `lal.md`, `tal.md` and `service-hierarchy-configuration.md` in
-  `docs/en/concepts-and-designs/`. Run the test that names the page first: `git grep -l '<page>' -- '*Test.java'`
+- a doc that a unit test reads, see the last row in [section 4](#4-what-to-run-locally). Run that test first
 
-**The commit before the push must have passed CI.** Your fix adds nothing to test, but it doesn't replace a run that never passed.
+**The head commit before the push must have passed CI,** and nothing that landed after its tested base may belong to the same area, see
+[section 1](#1-before-you-read-the-code). Your fix adds nothing to test, but it doesn't replace a run that never passed.
 
-```bash
-PASSED=<head commit before your push, with a green Required>
-# commit the fix on pr-$N, then check it before anything leaves your machine:
-SHA=$(git rev-parse pr-$N)
-changed_lines() { git diff "origin/master...$1" | grep '^[-+]'; }
-diff <(changed_lines $PASSED) <(changed_lines $SHA)         # only what the first list allows
-./mvnw -B -q checkstyle:check && license-eye header check   # when a source file changed; also compile its module
+1. **See where the branch is.** You can push when `maintainerCanModify` is true, or when the branch is in `apache/skywalking` itself.
+   Otherwise, ask the author to solve a conflict, or merge without the fix and correct the doc in a pull request of your own.
 
-git push https://github.com/<author>/skywalking.git pr-$N:<branch of the pull request>
-gh pr review $N --approve                          # the push has dismissed the approval
-gh api repos/apache/skywalking/statuses/$SHA -f state=success -f context=Required \
-  -f description="Docs and comments only since ${PASSED:0:10}, which passed" -f target_url=<link of the run that passed>
-gh pr merge $N --squash --match-head-commit "$SHA" --subject "<title> (#$N)" --body-file message.txt
-for run in $(gh run list --commit "$SHA" --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId'); do
-  gh run cancel $run                               # only after the merge
-done
-```
+   ```bash
+   gh pr view $N --json headRefOid,headRefName,headRepository,headRepositoryOwner,maintainerCanModify,isCrossRepository
+   ```
 
-- **Say on the pull request** in one sentence what you pushed, so that the author sees it.
-- **Write the squash message yourself,** see [step 6](#steps) of a merge on a local run.
-- **To solve a conflict in a doc or in `changes.md`,** you merge all of `master` into the branch. Check the gap to the commit of `master`
-  that the passed run tested first, as in [step 2](#steps) of a merge on a local run. When other files changed on both sides too, it isn't
-  small any more. For `changes.md`, take the version of `master`, and move the text of the entry to the release note in the description.
-- **The author has to allow edits by maintainers.** Otherwise, merge the pull request as it is and fix the doc in one of your own.
-- **In your own pull request** you can't approve again. Ask the reviewer to look at the last commit.
+2. **Commit the fix** in the worktree of [section 1](#1-before-you-read-the-code), on top of the head commit that passed. For a conflict in
+   `changes.md`, merge `origin/master`, take its version of the file, and move the text of the entry to the release note in the
+   description. When other files than docs changed on both sides too, it isn't small any more.
+3. **Check it before the push.** The comparison shows only what the first list allows.
+
+   ```bash
+   PASSED=$SHA; SHA=$(git rev-parse HEAD)
+   changed_lines() { git diff "origin/master...$1" | grep '^[-+]'; }
+   diff <(changed_lines $PASSED) <(changed_lines $SHA)
+   ./mvnw -B -q checkstyle:check && license-eye header check   # when a source file changed; also compile its module
+   ```
+
+4. **Push, never with force.** When GitHub rejects it, the author has pushed something: review that first.
+
+   ```bash
+   git push https://github.com/<owner>/<repository>.git HEAD:<headRefName>
+   ```
+
+5. **Approve exactly this commit,** because the push has dismissed the approval. Your own pull request needs another reviewer for that: ask
+   them, and wait.
+
+   ```bash
+   gh api repos/apache/skywalking/pulls/$N/reviews -f event=APPROVE -f commit_id=$SHA \
+     -f body='<what you pushed, in one sentence for the author>'
+   ```
+
+6. **[Finish the merge](#finish-the-merge),** with "Docs and comments only since <the commit that passed>" as the description of the status,
+   and the link of the run that passed.
 
 ## Merge on a local run
 
@@ -190,23 +222,22 @@ All of these hold:
 4. The result is for **the exact head commit**, merged into a named commit of `master`. After a new commit it is void.
 5. Every check that the change needs passed for that head commit, on GitHub or locally. Always needed are license headers, code
    style, the dist tar, and the unit and integration tests on Linux.
-6. Every E2E case that the change can affect passed, or another case that sends the same kind of data through the changed code, see
-   [Which E2E cases you may skip](#which-e2e-cases-you-may-skip). The report lists the skipped cases in groups, each with the reason why the
-   change isn't in their pipeline. The nightly run covers them later.
+6. Every E2E case that the change can affect passed. Only for a change in nearly every pipeline, one case for each kind of data stands for
+   the others, see [Which E2E cases you may skip](#which-e2e-cases-you-may-skip). The report lists the cases that didn't run in groups, each
+   with its reason: the change isn't in their pipeline, or which case stands for them. The nightly run covers them later.
 
 ### Steps
 
-1. **Prepare the commit.** Use a separate worktree, so that your own changes don't get into the result.
+1. **Prepare the commit** in a new worktree for each attempt, so that nothing else gets into the result.
 
    ```bash
    SHA=$(gh pr view $N --json headRefOid --jq .headRefOid)
-   git fetch origin master "$SHA"
-   BASE=$(git rev-parse origin/master)
-   git worktree add --detach ../local-run-$N "$BASE" && cd ../local-run-$N
-   git merge --no-ff --no-edit "$SHA" && git submodule update --init --recursive
+   git fetch origin master "$SHA" && BASE=$(git rev-parse origin/master) && RUN_DIR=../local-run-$N-${BASE:0:9}
+   git worktree add --detach "$RUN_DIR" "$BASE" && cd "$RUN_DIR" &&
+     git merge --no-ff --no-edit "$SHA" && git submodule update --init --recursive
    ```
 
-2. **Take what GitHub has already done.** The summary of the `changes` job names the commit of `master` that the run was tested with.
+2. **Take what GitHub has already done.**
 
    ```bash
    gh run list --commit "$SHA" --workflow CI --json databaseId,status
@@ -220,7 +251,8 @@ All of these hold:
      you spend hours on a local run: `gh run rerun <run id> --failed`.
 
 3. **Run the list,** with the commands and the environment of the workflow file. Build the dist tar and the images from this
-   worktree first, so that no E2E case tests an older image. Keep what [Data to keep](#data-to-keep) names.
+   worktree first, so that no E2E case tests an older image. Some commands of the workflow have the form `<command> || <command>` and hide
+   a failed first attempt. Run only one half, and treat a second attempt as a [rerun](#reruns). Keep what [Data to keep](#data-to-keep) names.
 4. **Check the gap once more,** for `$BASE` and for the tested base of each run that you took jobs from. When `master` moved and changed
    the same files or the same area, start again from step 1.
 
@@ -229,32 +261,8 @@ All of these hold:
    ```
 
 5. **Publish the report** as a comment from your own account, see [What to post](#what-to-post).
-6. **Set the status and merge,** while the run on GitHub is still waiting or running. The branch protection asks for a green
-   `Required`, and the job of that name only starts when all others have ended.
-
-   ```bash
-   gh api repos/apache/skywalking/statuses/$SHA -f state=success -f context=Required \
-     -f description='Passed in a local run, see the comment' -f target_url=<link of the comment>
-   gh pr merge $N --squash --match-head-commit "$SHA" --subject "<title> (#$N)" --body-file message.txt
-   ```
-
-   Write `message.txt` yourself, from the final diff: what was wrong or missing, what the change does, and what a user must know.
-   The default message is built from all commits of the branch. The message credits people only, with a `Co-authored-by` line for each
-   other person who wrote a part of it, and no AI tool.
-
-7. **Then cancel the run on GitHub,** never before the merge. The jobs of a cancelled run count as failed, so its `Required` job
-   fails, and GitHub wants both the job and the status to be green.
-
-   ```bash
-   for run in $(gh run list --commit "$SHA" --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId'); do
-     gh run cancel $run
-   done
-   ```
-
-   A run with many waiting jobs can stay in the queue after that, and hold up the others. When it hasn't ended after a minute:
-   `gh api -X POST repos/apache/skywalking/actions/runs/<run id>/force-cancel`.
-
-If GitHub refuses the merge, stop. Re-run the failed jobs there. Never change the branch protection for a single merge.
+6. **[Finish the merge](#finish-the-merge),** with "Passed in a local run, see the comment" as the description of the status, and the link
+   of the comment.
 
 ### What to post
 
@@ -277,8 +285,8 @@ One comment, before the merge. Post results, not logs.
 
 **Not run**
 - Unit test on macOS and Windows: no such machine here
-- E2E of the agents, Kafka, Istio and the third-party monitoring: only the GraphQL trace query changed. `storage/banyandb` and
-  `profiling/trace/banyandb` send traces through it, and both passed.
+- E2E of the alarms, the events, the browser and the AI agents: not affected, only the GraphQL trace query changed
+- E2E of the language agents and Kafka: they query traces too. `storage/banyandb` sends the same data through the changed code, and passed
 - <checks>: <reason>
 
 **Environment**
@@ -325,4 +333,36 @@ Read a log excerpt line by line before you post it. OAP logs contain addresses a
 
 - Look at the next nightly run of `master`. It starts at 18:17 UTC and covers what you didn't run.
 - When a check fails there that you listed as "Not run", say so on the pull request, and fix or revert it the same day.
-- Remove the worktree and the containers that you started, and nothing else.
+- Remove the worktrees and the containers that you started, and nothing else.
+
+## Finish the merge
+
+For maintainers, after [a small fix](#fix-small-things-yourself) or [a local run](#merge-on-a-local-run). Do it while the run on GitHub is
+still waiting or running. The branch protection asks for a green `Required`. The job of that name only starts when all others have ended,
+and once it has failed, the status can't replace it.
+
+1. **Write the squash message** into `message.txt`, from the final diff: what was wrong or missing, what the change does, and what a user
+   must know. The default message is built from all commits of the branch, so don't use it. The message credits people only, with a
+   `Co-authored-by` line for each other person who wrote a part of the change, and no AI tool.
+2. **Find the CI run** of the head commit. It is the only one to cancel. CodeQL and the link check go on.
+
+   ```bash
+   gh run list --commit "$SHA" --workflow CI --event pull_request --json databaseId,status,headBranch
+   ```
+
+3. **Set the status, merge, and only then cancel.** The jobs of a cancelled run count as failed, so its `Required` job fails and blocks the
+   merge. The `&&` stops at the first step that GitHub refuses.
+
+   ```bash
+   gh api repos/apache/skywalking/statuses/$SHA -f state=success -f context=Required \
+     -f description='<what stands for the run>' -f target_url=<link> &&
+   gh pr merge $N --squash --match-head-commit "$SHA" --subject "<title> (#$N)" --body-file message.txt &&
+   test "$(gh pr view $N --json state --jq .state)" = MERGED &&
+   gh run cancel <run id>
+   ```
+
+   A run with many waiting jobs can stay in the queue after that, and hold up the others. When it hasn't ended after a minute:
+   `gh api -X POST repos/apache/skywalking/actions/runs/<run id>/force-cancel`.
+
+**If GitHub refuses the merge, stop,** and find out why: a missing approval, a new commit, a conflict, or a failed `Required` job, whose failed
+jobs you have to run again. Never change the branch protection for a single merge.

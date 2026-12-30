@@ -21,10 +21,13 @@ CI runs every case on Linux x86_64. Most cases run on macOS too, with these diff
 | `istioctl` | The install script | The same |
 | `etcdctl`, `cilium` | The install scripts | macOS: `brew install etcd cilium-cli`. For Linux on arm64 the `cilium` script works, the `etcdctl` one doesn't |
 | Shell tools | Nothing to do | macOS: `brew install coreutils`, then `export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"`. The `otlp-traces/native` and `on-demand-pod-log` cases call GNU `date -d` |
-| eBPF cases: `profiling/ebpf`, `rover`, `cilium` | A kernel with BTF: `ls /sys/kernel/btf/vmlinux` | Run them on Linux. They depend on the kernel, and Docker Desktop brings its own |
+| eBPF cases: `profiling/ebpf`, `rover`, `istio/ambient-als`, `cilium` | A kernel with BTF: `ls /sys/kernel/btf/vmlinux`. All but `cilium` also call `envsubst`, from the package `gettext` | Run them on Linux. They depend on the kernel, and Docker Desktop brings its own |
 
 - **An install script does nothing when the tool is on the `PATH`.** That is why tools you installed before the run are used. Only `swctl`
   is built again when its version isn't `SW_CTL_COMMIT`.
+- **Istio cases with several versions:** the `istioctl` of the case before is still there, and would install its own version again. Delete
+  `/tmp/skywalking-infra-e2e/bin/istioctl` before each case, have no other one on the `PATH`, and check that
+  `istioctl version --remote=false` prints the `ISTIO_VERSION` of the entry.
 - **`exec format error` or `cannot execute binary file`:** a Linux program got into `/tmp/skywalking-infra-e2e/bin`. Delete that
   file and install the tool yourself.
 - **Images without an arm64 build** run emulated on an Apple chip, and slowly. A timeout there says nothing about the change.
@@ -161,7 +164,8 @@ e2e run -c test/e2e-v2/cases/<case-path>/e2e.yaml -l <folder for the container l
 ### 5. If the test fails
 
 Do NOT run cleanup immediately. When the case has `cleanup.on: always`, its containers are gone already. Read the logs in the folder of
-`-l`, or set it to `never` for your next local run, and don't commit that. Otherwise:
+`-l`. To look at the containers, copy its `e2e.yaml` to a file next to it, set `on: never` in the copy, and run the copy. Such a run is only
+for the diagnosis and is no result. Delete the copy afterwards. Otherwise:
 
 1. Check container logs:
    ```bash
