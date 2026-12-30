@@ -142,6 +142,9 @@ public class OndemandLogQuery implements GraphQLQueryResolver {
         try {
             final var client = SharedKubernetesClient.INSTANCE.get();
             final Pod pod = client.pods().inNamespace(namespace).withName(podName).get();
+            if (isNull(pod)) {
+                return new Logs().setErrorReason("No pod can be found");
+            }
             final ObjectMeta podMetadata = pod.getMetadata();
             if (isNull(podMetadata)) {
                 return new Logs().setErrorReason("No pod metadata can be found");
