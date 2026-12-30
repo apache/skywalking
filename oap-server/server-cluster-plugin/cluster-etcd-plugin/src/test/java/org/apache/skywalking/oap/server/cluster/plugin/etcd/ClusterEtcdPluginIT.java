@@ -23,6 +23,7 @@ import io.etcd.jetcd.Client;
 import io.etcd.jetcd.KeyValue;
 import io.etcd.jetcd.kv.GetResponse;
 import io.etcd.jetcd.options.GetOption;
+import io.etcd.jetcd.options.PutOption;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.cluster.RemoteInstance;
 import org.apache.skywalking.oap.server.core.remote.client.Address;
@@ -145,6 +146,32 @@ public class ClusterEtcdPluginIT {
 
         assertEquals(1, registration.size());
         assertNotEquals(lostLease, registration.get(0).getLease());
+        verifyRegistration(selfRemoteAddress, afterRegister());
+        clear();
+    }
+
+    /**
+     * The etcd client can repeat a write that ran into the timeout later, and moves the registration to a lease that
+     * nobody renews.
+     */
+    @Test
+    public void registersAgainWhenTheRegistrationWasMovedToAnotherLease() throws Throwable {
+        registerRemote(selfRemoteAddress);
+        final KeyValue registered = registration().get(0);
+        final long otherLease = client.getLeaseClient().grant(60).get().getID();
+        client.getKVClient().put(
+            registered.getKey(), registered.getValue(), PutOption.newBuilder().withLeaseId(otherLease).build()).get();
+        client.getLeaseClient().revoke(otherLease).get();
+
+        assertEquals(0, coordinator.queryRemoteNodes().size());
+
+        List<KeyValue> registration = registration();
+        for (int i = 0; i < 100 && registration.isEmpty(); i++) {
+            Thread.sleep(100);
+            registration = registration();
+        }
+        assertEquals(1, registration.size());
+        assertNotEquals(registered.getLease(), registration.get(0).getLease());
         verifyRegistration(selfRemoteAddress, afterRegister());
         clear();
     }
