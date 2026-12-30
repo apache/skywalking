@@ -1,0 +1,984 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Every sample carries the labels its rules group by, plus the pod identity the FODC proxy adds.
+script: oap-server/server-starter/src/main/resources/otel-rules/banyandb/banyandb-trace-sampling.yaml
+input:
+  banyandb_trace_pipeline_sampler_active_count:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_traces_dropped:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 40.0
+  banyandb_trace_tst_pipeline_traces_evaluated:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_pipeline_sampler_load_failed:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        name: 'trace-sampler'
+        reason: 'panic'
+      value: 100.0
+  banyandb_trace_pipeline_sampler_register_total:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        result: 'success'
+      value: 100.0
+  banyandb_trace_pipeline_sampler_update_total:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        result: 'success'
+      value: 100.0
+  banyandb_trace_pipeline_sampler_remove_total:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_plugin_executions:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+        result: 'success'
+      value: 100.0
+  banyandb_trace_tst_pipeline_plugin_execution_duration_seconds:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+        result: 'success'
+        le: '0.001'
+      value: 25.0
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+        result: 'success'
+        le: '0.01'
+      value: 50.0
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+        result: 'success'
+        le: '0.1'
+      value: 75.0
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+        result: 'success'
+        le: '+Inf'
+      value: 100.0
+  banyandb_trace_tst_pipeline_plugin_execution_duration_seconds_sum:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+        result: 'success'
+      value: 8.0
+  banyandb_trace_tst_pipeline_plugin_execution_duration_seconds_count:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+        result: 'success'
+      value: 100.0
+  banyandb_trace_tst_pipeline_plugin_batches:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        result: 'success'
+      value: 100.0
+  banyandb_trace_tst_pipeline_plugin_batch_traces:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        result: 'success'
+        le: '10'
+      value: 25.0
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        result: 'success'
+        le: '100'
+      value: 50.0
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        result: 'success'
+        le: '1000'
+      value: 75.0
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        result: 'success'
+        le: '+Inf'
+      value: 100.0
+  banyandb_trace_tst_pipeline_traces_retained:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_traces_immature:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_oversized_traces_bypassed:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_ambiguous:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_plugin_errors:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        reason: 'panic'
+      value: 100.0
+  banyandb_trace_tst_pipeline_plugin_link_bypasses:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+        reason: 'panic'
+      value: 100.0
+  banyandb_trace_tst_pipeline_guard_bloom_probes:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_guard_deferred:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_guard_budget_exhausted:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_guard_publication_rejected:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_guard_lossless_retry:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_guard_bypassed:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_sidx_pruned:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_pipeline_plugin_trace_sampler_decisions_total:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+        rule: 'success-sampling'
+        verdict: 'drop'
+      value: 100.0
+  banyandb_trace_pipeline_plugin_trace_sampler_rows_total:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+      value: 100.0
+  banyandb_trace_pipeline_plugin_trace_sampler_rows_dropped_total:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+        rule: 'success-sampling'
+      value: 20.0
+  banyandb_trace_pipeline_plugin_trace_sampler_row_count_unavailable_total:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+      value: 100.0
+  banyandb_trace_tst_pipeline_merges_ceiling_reached:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        lane: 'hot'
+      value: 100.0
+  banyandb_trace_tst_pipeline_traces_retained_by_ceiling:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_tst_pipeline_drop_set_entries:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        lane: 'hot'
+        le: '10'
+      value: 25.0
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        lane: 'hot'
+        le: '100'
+      value: 50.0
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        lane: 'hot'
+        le: '1000'
+      value: 75.0
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        lane: 'hot'
+        le: '+Inf'
+      value: 100.0
+  banyandb_trace_tst_pipeline_drop_set_budget_bytes:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_pipeline_finalize_rounds:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_pipeline_finalize_terminal:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+      value: 100.0
+  banyandb_trace_pipeline_plugin_telemetry_series_rejected_total:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+      value: 100.0
+  banyandb_trace_pipeline_plugin_log_dropped_total:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+      value: 100.0
+  banyandb_trace_pipeline_plugin_telemetry_panic_total:
+    - labels:
+        cluster: 'test-cluster'
+        pod_name: 'test-pod'
+        container_name: 'data'
+        node_role: 'ROLE_DATA'
+        node_type: 'hot'
+        group: 'sw_trace'
+        plugin_name: 'trace-sampler'
+      value: 100.0
+expected:
+  meter_banyandb_trace_sampling_active_samplers:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 100.0
+  meter_banyandb_trace_sampling_drop_ratio:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 40.0
+  meter_banyandb_trace_sampling_plugin_load_failures:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          name: 'trace-sampler'
+          reason: 'panic'
+        value: 1500.0
+  meter_banyandb_trace_sampling_register_rate:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          result: 'success'
+        value: 1500.0
+  meter_banyandb_trace_sampling_update_rate:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          result: 'success'
+        value: 1500.0
+  meter_banyandb_trace_sampling_remove_rate:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 1500.0
+  meter_banyandb_trace_sampling_plugin_execution_rate:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          plugin_name: 'trace-sampler'
+          result: 'success'
+        value: 25.0
+  meter_banyandb_trace_sampling_plugin_decide_latency_p99:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          le: '1'
+          plugin_name: 'trace-sampler'
+        value: 25.0
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          le: '10'
+          plugin_name: 'trace-sampler'
+        value: 50.0
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          le: '100'
+          plugin_name: 'trace-sampler'
+        value: 75.0
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          le: '9223372036854775807'
+          plugin_name: 'trace-sampler'
+        value: 100.0
+  meter_banyandb_trace_sampling_plugin_decide_latency:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          plugin_name: 'trace-sampler'
+        value: 80.0
+  meter_banyandb_trace_sampling_chain_batch_rate:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          result: 'success'
+        value: 25.0
+  meter_banyandb_trace_sampling_plugin_time_per_trace:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 80.0
+  meter_banyandb_trace_sampling_batch_size_p99:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          le: '10'
+        value: 25.0
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          le: '100'
+        value: 50.0
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          le: '1000'
+        value: 75.0
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          le: '9223372036854775807'
+        value: 100.0
+  meter_banyandb_trace_sampling_traces_evaluated:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 25.0
+  meter_banyandb_trace_sampling_traces_retained:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 25.0
+  meter_banyandb_trace_sampling_traces_dropped:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 10.0
+  meter_banyandb_trace_sampling_traces_immature:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 25.0
+  meter_banyandb_trace_sampling_oversized_traces_bypassed:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 1500.0
+  meter_banyandb_trace_sampling_ambiguous:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 1500.0
+  meter_banyandb_trace_sampling_plugin_errors:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          reason: 'panic'
+        value: 1500.0
+  meter_banyandb_trace_sampling_link_bypasses:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          plugin_name: 'trace-sampler'
+          reason: 'panic'
+        value: 1500.0
+  meter_banyandb_trace_sampling_guard_bloom_probes:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 25.0
+  meter_banyandb_trace_sampling_guard_deferred:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 1500.0
+  meter_banyandb_trace_sampling_guard_budget_exhausted:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 1500.0
+  meter_banyandb_trace_sampling_guard_publication_rejected:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 1500.0
+  meter_banyandb_trace_sampling_guard_lossless_retry:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 1500.0
+  meter_banyandb_trace_sampling_guard_bypassed:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 1500.0
+  meter_banyandb_trace_sampling_sidx_pruned:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 25.0
+  meter_banyandb_trace_sampling_sampler_decisions:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          plugin_name: 'trace-sampler'
+          rule: 'success-sampling'
+          verdict: 'drop'
+        value: 25.0
+  meter_banyandb_trace_sampling_sampler_rows:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          plugin_name: 'trace-sampler'
+        value: 25.0
+  meter_banyandb_trace_sampling_sampler_rows_dropped:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          plugin_name: 'trace-sampler'
+          rule: 'success-sampling'
+        value: 5.0
+  meter_banyandb_trace_sampling_sampler_dropped_row_ratio:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          plugin_name: 'trace-sampler'
+        value: 20.0
+  meter_banyandb_trace_sampling_sampler_row_count_unavailable:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          plugin_name: 'trace-sampler'
+        value: 1500.0
+  meter_banyandb_trace_sampling_capped_merges:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          lane: 'hot'
+        value: 1500.0
+  meter_banyandb_trace_sampling_traces_retained_by_ceiling:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 1500.0
+  meter_banyandb_trace_sampling_drop_set_entries_p99:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          lane: 'hot'
+          le: '10'
+        value: 25.0
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          lane: 'hot'
+          le: '100'
+        value: 50.0
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          lane: 'hot'
+          le: '1000'
+        value: 75.0
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          lane: 'hot'
+          le: '9223372036854775807'
+        value: 100.0
+  meter_banyandb_trace_sampling_drop_set_budget_bytes:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 100.0
+  meter_banyandb_trace_sampling_finalize_rounds:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 100.0
+  meter_banyandb_trace_sampling_finalize_terminal:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+        value: 100.0
+  meter_banyandb_trace_sampling_plugin_telemetry_series_rejected:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          plugin_name: 'trace-sampler'
+        value: 1500.0
+  meter_banyandb_trace_sampling_plugin_log_dropped:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          plugin_name: 'trace-sampler'
+        value: 1500.0
+  meter_banyandb_trace_sampling_plugin_telemetry_panic:
+    entities:
+      - scope: SERVICE
+        service: test-cluster
+        layer: BANYANDB
+    samples:
+      - labels:
+          cluster: 'test-cluster'
+          group: 'sw_trace'
+          plugin_name: 'trace-sampler'
+        value: 1500.0

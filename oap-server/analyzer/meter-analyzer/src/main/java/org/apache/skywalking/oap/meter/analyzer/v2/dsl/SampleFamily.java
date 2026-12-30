@@ -25,6 +25,11 @@ import static java.util.stream.Collectors.toList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter.Aggregation;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter.Arithmetic;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter.CounterValue;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter.SeriesKey;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter.SeriesWindows;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.entity.EndpointEntityDescription;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.entity.EntityDescription;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.entity.InstanceEntityDescription;
@@ -44,13 +49,15 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
-import java.util.function.DoubleBinaryOperator;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -58,6 +65,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Maps;
+import com.google.common.collect.Sets;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
@@ -88,6 +96,8 @@ import org.apache.skywalking.oap.server.library.util.StringUtil;
 @Slf4j
 public class SampleFamily {
     public static final SampleFamily EMPTY = new SampleFamily(new Sample[0], RunningContext.EMPTY);
+    /** The label every receiver gives the buckets of a histogram. */
+    private static final String BUCKET_LABEL = "le";
 
     static SampleFamily build(RunningContext ctx, Sample... samples) {
         Preconditions.checkNotNull(samples);
@@ -248,7 +258,7 @@ public class SampleFamily {
         if (another == EMPTY) {
             return this;
         }
-        return newValue(another, Double::sum);
+        return combine(another, Arithmetic.PLUS);
     }
 
     public SampleFamily minus(SampleFamily another) {
@@ -261,14 +271,14 @@ public class SampleFamily {
         if (another == EMPTY) {
             return this;
         }
-        return newValue(another, (a, b) -> a - b);
+        return combine(another, Arithmetic.MINUS);
     }
 
     public SampleFamily multiply(SampleFamily another) {
         if (this == EMPTY || another == EMPTY) {
             return SampleFamily.EMPTY;
         }
-        return newValue(another, (a, b) -> a * b);
+        return combine(another, Arithmetic.MULTIPLY);
     }
 
     public SampleFamily div(SampleFamily another) {
@@ -278,7 +288,7 @@ public class SampleFamily {
         if (another == EMPTY) {
             return div(0.0);
         }
-        return newValue(another, (a, b) -> a / b);
+        return combine(another, Arithmetic.DIVIDE);
     }
 
     /**
@@ -303,45 +313,24 @@ public class SampleFamily {
         if (this == EMPTY || another == EMPTY) {
             return SampleFamily.EMPTY;
         }
-        return newValue(another, (a, b) -> b == 0.0 ? 0.0 : a / b);
+        return combine(another, Arithmetic.SAFE_DIVIDE);
     }
 
     /* Aggregation operators */
     public SampleFamily sum(List<String> by) {
-        return aggregate(by, Double::sum);
+        return aggregate(by, Aggregation.SUM);
     }
 
     public SampleFamily max(List<String> by) {
-        return aggregate(by, Double::max);
+        return aggregate(by, Aggregation.MAX);
     }
 
     public SampleFamily min(List<String> by) {
-        return aggregate(by, Double::min);
+        return aggregate(by, Aggregation.MIN);
     }
 
     public SampleFamily avg(List<String> by) {
-        if (this == EMPTY) {
-            return EMPTY;
-        }
-        if (by == null) {
-            double result = Arrays.stream(samples).mapToDouble(Sample::getValue).average().orElse(0.0D);
-            return SampleFamily.build(
-                this.context, InternalOps.newSample(samples[0].name, ImmutableMap.of(), samples[0].timestamp, result));
-        }
-
-        return SampleFamily.build(
-            this.context,
-            Arrays.stream(samples)
-                  .collect(groupingBy(it -> InternalOps.getLabels(by, it), mapping(identity(), toList())))
-                  .entrySet().stream()
-                  .map(entry -> InternalOps.newSample(
-                      entry.getValue().get(0).getName(),
-                      entry.getKey(),
-                      entry.getValue().get(0).getTimestamp(),
-                      entry.getValue().stream().mapToDouble(Sample::getValue).average().orElse(0.0D)
-                  ))
-                  .toArray(Sample[]::new)
-        );
+        return aggregate(by, Aggregation.AVG);
     }
 
     public SampleFamily count(List<String> by) {
@@ -396,26 +385,120 @@ public class SampleFamily {
         return sampleFamily;
     }
 
-    protected SampleFamily aggregate(List<String> by, DoubleBinaryOperator aggregator) {
+    private SampleFamily aggregate(List<String> by, Aggregation aggregation) {
         if (this == EMPTY) {
             return EMPTY;
         }
         if (by == null) {
-            double result = Arrays.stream(samples).mapToDouble(s -> s.value).reduce(aggregator).orElse(0.0D);
             return SampleFamily.build(
-                this.context, InternalOps.newSample(samples[0].name, ImmutableMap.of(), samples[0].timestamp, result));
+                this.context, InternalOps.aggregate(Arrays.asList(samples), ImmutableMap.of(), aggregation));
         }
         return SampleFamily.build(
             this.context,
             Arrays.stream(samples)
                   .collect(groupingBy(it -> InternalOps.getLabels(by, it), mapping(identity(), toList())))
                   .entrySet().stream()
-                  .map(entry -> InternalOps.newSample(
-                      entry.getValue().get(0).getName(),
-                      entry.getKey(),
-                      entry.getValue().get(0).getTimestamp(),
-                      entry.getValue().stream().mapToDouble(Sample::getValue).reduce(aggregator).orElse(0.0D)
-                  ))
+                  .map(entry -> InternalOps.aggregate(entry.getValue(), entry.getKey(), aggregation))
+                  .toArray(Sample[]::new)
+        );
+    }
+
+    /**
+     * Stores the samples of a counter in the windows of the call they go into, and gives each the value at the start of
+     * the range. The compiled rule calls this before the first step that needs values, so the steps up to
+     * {@link #applyCounterFunction()} run on both values.
+     *
+     * @param windows the windows of this metric in this call
+     * @return the samples with both values, one for each received series
+     */
+    public SampleFamily readWindows(SeriesWindows windows) {
+        if (this == EMPTY) {
+            return EMPTY;
+        }
+        final Sample[] read = Arrays.stream(newestOfEachSeries(windows))
+                                    .map(sample -> sample.withCounterValue(
+                                        windows.read(sample.receivedSeries(), sample.timestamp, sample.value)))
+                                    .toArray(Sample[]::new);
+        leaveOutRestartedHistograms(read);
+        return SampleFamily.build(this.context, read);
+    }
+
+    /**
+     * The buckets of a received histogram restart together. A small bucket can have passed its older value again when
+     * the large ones have not, and would be the only one of its sender in the sums of the buckets.
+     */
+    private static void leaveOutRestartedHistograms(final Sample[] samples) {
+        final Set<SeriesKey> restarted = new HashSet<>();
+        for (final Sample sample : samples) {
+            if (sample.counterValue.isSeriesLeftOut()) {
+                restarted.add(sample.receivedSeries().without(BUCKET_LABEL));
+            }
+        }
+        restarted.remove(null);
+        if (restarted.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < samples.length; i++) {
+            if (restarted.contains(samples[i].receivedSeries().without(BUCKET_LABEL))) {
+                samples[i] = samples[i].withCounterValue(samples[i].counterValue.asRestarted());
+            }
+        }
+    }
+
+    /**
+     * One push can have several points of a series. Those with the same time, such as two OTLP scopes with equal labels,
+     * are added up. Of different times the newest one gets the result, the others only go into the window.
+     */
+    private Sample[] newestOfEachSeries(final SeriesWindows windows) {
+        if (samples.length == 1) {
+            return samples;
+        }
+        final Set<SeriesKey> seen = Sets.newHashSetWithExpectedSize(samples.length);
+        for (final Sample sample : samples) {
+            seen.add(sample.receivedSeries());
+        }
+        if (seen.size() == samples.length) {
+            return samples;
+        }
+        final Map<SeriesKey, TreeMap<Long, Sample>> points = new LinkedHashMap<>();
+        for (final Sample sample : samples) {
+            points.computeIfAbsent(sample.receivedSeries(), unused -> new TreeMap<>())
+                  .merge(sample.timestamp, sample, (a, b) -> a.newValue(value -> value + b.value));
+        }
+        return points.entrySet().stream().map(entry -> {
+            final Sample newest = entry.getValue().pollLastEntry().getValue();
+            entry.getValue().values().forEach(
+                older -> windows.store(entry.getKey(), older.timestamp, older.value));
+            return newest;
+        }).toArray(Sample[]::new);
+    }
+
+    /**
+     * Applies the counter function to the values {@link #readWindows} has read.
+     *
+     * @return the results. A sample without a usable older value is 0 and marked as {@link Sample#isMissing()}.
+     */
+    public SampleFamily applyCounterFunction() {
+        if (this == EMPTY) {
+            return EMPTY;
+        }
+        return SampleFamily.build(
+            this.context, Arrays.stream(samples).map(Sample::applyCounterFunction).toArray(Sample[]::new));
+    }
+
+    /**
+     * After an extension function a sample is a series of its own, whatever it was made of.
+     *
+     * @return the samples, with their current labels as the received ones
+     */
+    public SampleFamily asReceived() {
+        if (this == EMPTY) {
+            return EMPTY;
+        }
+        return SampleFamily.build(
+            this.context,
+            Arrays.stream(samples)
+                  .map(sample -> sample.toBuilder().receivedSeries(null).counterValue(null).build())
                   .toArray(Sample[]::new)
         );
     }
@@ -490,11 +573,7 @@ public class SampleFamily {
                   .map(sample -> {
                       Map<String, String> arg = Maps.newHashMap(sample.labels);
                       Map<String, String> r = fn.apply(arg);
-                      return sample.toBuilder()
-                                   .labels(
-                                       ImmutableMap.copyOf(
-                                           Optional.ofNullable(r).orElse(arg)))
-                                   .build();
+                      return sample.withLabels(ImmutableMap.copyOf(Optional.ofNullable(r).orElse(arg)));
                   }).toArray(Sample[]::new)
         );
     }
@@ -550,7 +629,6 @@ public class SampleFamily {
                       .filter(s -> s.labels.containsKey(le))
                       .sorted(Comparator.comparingDouble(s -> parseBucketBound(s.labels.get(le))))
                       .map(s -> {
-                          double r = s.value;
                           final double bound = parseBucketBound(s.labels.get(le));
                           // OTel/Prometheus +Inf becomes Long.MAX_VALUE after unit scale (HeatMap / Analyzer).
                           final long scaled = Double.isInfinite(bound)
@@ -563,7 +641,7 @@ public class SampleFamily {
                                                                         ))
                                                                         .put("le", String.valueOf(scaled))
                                                                         .build();
-                          return InternalOps.newSample(s.name, ll, s.timestamp, r);
+                          return s.withLabels(ll);
                       })
             ).toArray(Sample[]::new)
         );
@@ -678,7 +756,7 @@ public class SampleFamily {
             for (String element : array) {
                 each.accept(element, labels);
             }
-            return sample.toBuilder().labels(ImmutableMap.copyOf(labels)).build();
+            return sample.withLabels(ImmutableMap.copyOf(labels));
         }).toArray(Sample[]::new));
     }
 
@@ -746,15 +824,11 @@ public class SampleFamily {
         return SampleFamily.build(this.context, ss);
     }
 
-    private SampleFamily newValue(SampleFamily another, Function2<Double, Double, Double> transform) {
+    private SampleFamily combine(SampleFamily another, Arithmetic arithmetic) {
         Sample[] ss = Arrays.stream(samples)
                             .flatMap(cs -> io.vavr.collection.Stream.of(another.samples)
                                                                     .find(as -> cs.labels.equals(as.labels))
-                                                                    .map(as -> cs.toBuilder()
-                                                                                 .value(transform.apply(cs.value,
-                                                                                                        as.value
-                                                                                 )))
-                                                                    .map(Sample.SampleBuilder::build)
+                                                                    .map(as -> cs.combine(arithmetic, as))
                                                                     .toJavaStream())
                             .toArray(Sample[]::new);
         return ss.length > 0 ? SampleFamily.build(this.context, ss) : EMPTY;
@@ -829,6 +903,29 @@ public class SampleFamily {
     }
 
     private static class InternalOps {
+
+        private static Sample aggregate(final List<Sample> group,
+                                        final ImmutableMap<String, String> labels,
+                                        final Aggregation aggregation) {
+            final Sample first = group.get(0);
+            final Sample.SampleBuilder result = Sample.builder()
+                                                      .name(first.name)
+                                                      .labels(labels)
+                                                      .timestamp(first.timestamp);
+            if (first.counterValue != null) {
+                final CounterValue value = CounterValue.aggregate(
+                    aggregation, group.stream().map(Sample::getCounterValue).collect(toList()));
+                return result.value(value.getNow()).counterValue(value).build();
+            }
+            // A sample without a result is left out, unless there is no other.
+            final boolean missing = group.stream().allMatch(Sample::isMissing);
+            return result
+                .value(aggregation.of(
+                    group.stream().filter(sample -> missing || !sample.missing).mapToDouble(Sample::getValue)))
+                .missing(missing)
+                .seriesLeftOut(group.stream().anyMatch(Sample::isSeriesLeftOut))
+                .build();
+        }
 
         private static Sample[] left(List<Sample> samples, List<String> labelKeys) {
             return samples.stream().map(s -> {
