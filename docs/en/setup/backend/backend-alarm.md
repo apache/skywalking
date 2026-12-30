@@ -151,6 +151,15 @@ rules:
 Note, the baseline predicted value is calculated based on the historical data of the same time window in the past, which
 is through [AI powered baseline calculation](../ai-pipeline/metrics-baseline-integration.md).
 
+`baseline()` returns no values when there is no prediction, for example when the baseline server has been down for more than
+a day, or has no prediction for the service yet. What the rule does then depends on its expression:
+
+- `sum(service_resp_time > baseline(service_resp_time, upper)) > 3` sends no alarm, because a minute without a predicted
+  value is not counted.
+- `sum(service_cpm) > sum(baseline(service_cpm, upper))` sends a false alarm, because the `sum` of no values is `0`. Use
+  `avg(service_cpm) > avg(baseline(service_cpm, upper))` instead, which sends no alarm, because the `avg` of no values has no
+  value to compare with.
+
 ## Hooks
 Hooks are a way to send alarm messages to the outside world. SkyWalking supports multiple hooks of the same type, each hook can support different configurations. 
 For example, you can configure two Slack hooks, one id is `default` and set `is-default: true` means this hook will apply on all `Alarm Rules` **without config** `hooks`.
@@ -477,6 +486,14 @@ pagerduty:
 ```
 
 You can also configure multiple integration keys.
+
+With `recovery-text-template`, OAP resolves the PagerDuty incident when the alarm recovers. The alarms of the same rule and
+entity then share one open incident: an alarm that still fires after the silence period is added to it and doesn't open
+another one. Without `recovery-text-template`, OAP doesn't report recoveries. Every alarm opens its own incident, and you
+resolve it in PagerDuty.
+
+If several SkyWalking clusters monitor services with the same names, use a separate integration key for each cluster.
+Otherwise, a recovery in one cluster can resolve the incident of another.
 
 `events-api-url` is optional and defaults to the US service region endpoint, `https://events.pagerduty.com/v2/enqueue`.
 If your PagerDuty account is in the EU service region, set it to the EU endpoint so that alarms are delivered directly

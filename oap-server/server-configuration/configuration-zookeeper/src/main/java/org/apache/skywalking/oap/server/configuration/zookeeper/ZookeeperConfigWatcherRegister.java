@@ -19,9 +19,11 @@
 package org.apache.skywalking.oap.server.configuration.zookeeper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import lombok.extern.slf4j.Slf4j;
+import lombok.SneakyThrows;
 import org.apache.curator.RetryPolicy;
 import org.apache.curator.framework.CuratorFramework;
 import org.apache.curator.framework.CuratorFrameworkFactory;
@@ -31,8 +33,8 @@ import org.apache.curator.retry.ExponentialBackoffRetry;
 import org.apache.skywalking.oap.server.configuration.api.ConfigTable;
 import org.apache.skywalking.oap.server.configuration.api.FetchingConfigWatcherRegister;
 import org.apache.skywalking.oap.server.configuration.api.GroupConfigTable;
+import org.apache.zookeeper.KeeperException;
 
-@Slf4j
 public class ZookeeperConfigWatcherRegister extends FetchingConfigWatcherRegister {
     private final CuratorFramework client;
     private final PathChildrenCache childrenCache;
@@ -62,28 +64,42 @@ public class ZookeeperConfigWatcherRegister extends FetchingConfigWatcherRegiste
         return Optional.of(table);
     }
 
+    /**
+     * A failed read fails the sync, as the items missing from a returned group are deleted.
+     */
     @Override
+    @SneakyThrows
     public Optional<GroupConfigTable> readGroupConfig(final Set<String> keys) {
-        GroupConfigTable table = new GroupConfigTable();
-        keys.forEach(key -> {
-            GroupConfigTable.GroupConfigItems groupConfigItems = new GroupConfigTable.GroupConfigItems(key);
-            try {
-                client.getChildren().forPath(this.prefix + key).forEach(itemName -> {
-                    byte[] data = null;
-                    try {
-                        data = client.getData().forPath(this.prefix + key + "/" + itemName);
-                    } catch (Exception e) {
-                        log.error(e.getMessage(), e);
-                    }
-                    groupConfigItems.add(
-                        new ConfigTable.ConfigItem(
-                            itemName, data == null ? null : new String(data, StandardCharsets.UTF_8)));
-                });
-            } catch (Exception e) {
-                log.error(e.getMessage(), e);
+        final GroupConfigTable table = new GroupConfigTable();
+        for (final String key : keys) {
+            final String groupPath = this.prefix + key;
+            final GroupConfigTable.GroupConfigItems groupConfigItems = new GroupConfigTable.GroupConfigItems(key);
+            for (final String itemName : readItemNames(groupPath)) {
+                final byte[] data = readItemData(groupPath + "/" + itemName);
+                groupConfigItems.add(
+                    new ConfigTable.ConfigItem(
+                        itemName, data == null ? null : new String(data, StandardCharsets.UTF_8)));
             }
             table.addGroupConfigItems(groupConfigItems);
-        });
+        }
         return Optional.of(table);
+    }
+
+    private List<String> readItemNames(final String groupPath) throws Exception {
+        try {
+            return client.getChildren().forPath(groupPath);
+        } catch (KeeperException.NoNodeException e) {
+            // The group isn't configured.
+            return Collections.emptyList();
+        }
+    }
+
+    private byte[] readItemData(final String itemPath) throws Exception {
+        try {
+            return client.getData().forPath(itemPath);
+        } catch (KeeperException.NoNodeException e) {
+            // The item was deleted after its name was read.
+            return null;
+        }
     }
 }

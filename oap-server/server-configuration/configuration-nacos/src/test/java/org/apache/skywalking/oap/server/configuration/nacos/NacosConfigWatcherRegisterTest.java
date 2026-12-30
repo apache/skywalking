@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.configuration.nacos;
 
 import com.alibaba.nacos.api.config.ConfigService;
+import com.alibaba.nacos.api.exception.NacosException;
 
 import com.google.common.collect.Sets;
 import org.apache.skywalking.oap.server.configuration.api.ConfigTable;
@@ -27,8 +28,11 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
@@ -64,5 +68,73 @@ public class NacosConfigWatcherRegisterTest {
         }
         assertEquals(testVal1, kvs.get(testKey1));
         assertEquals(testVal2, kvs.get(testKey2));
+    }
+
+    /**
+     * An empty group, or an item without a value, would delete the items in use.
+     */
+    @Test
+    public void failsToReadAGroupWhenNacosRefusesAccess() throws Exception {
+        final String group = "skywalking";
+        final String key = "core.default.endpoint-name-grouping-openapi";
+        final String item = "customerAPI-v1";
+        final NacosServerSettings settings = mock(NacosServerSettings.class);
+        when(settings.getGroup()).thenReturn(group);
+        when(settings.getNamespace()).thenReturn("");
+        final NacosConfigWatcherRegister register = new NacosConfigWatcherRegister(settings);
+        final ConfigService configService = mock(ConfigService.class);
+        final Field configServiceField = NacosConfigWatcherRegister.class.getDeclaredField("configService");
+        configServiceField.setAccessible(true);
+        configServiceField.set(register, configService);
+        final NacosException refused = new NacosException(NacosException.NO_RIGHT, "no right");
+
+        when(configService.getConfig(key, group, 1000)).thenThrow(refused);
+        assertThrows(IllegalStateException.class, () -> register.readGroupConfig(Set.of(key)));
+
+        doReturn(item).when(configService).getConfig(key, group, 1000);
+        when(configService.getConfig(item, group, 1000)).thenThrow(refused);
+        assertThrows(IllegalStateException.class, () -> register.readGroupConfig(Set.of(key)));
+    }
+
+    @Test
+    public void skipsTheBlankLinesOfAGroup() throws Exception {
+        assertEquals(
+            Map.of("customerAPI-v1", "customers", "productAPI-v1", "products"),
+            readGroup("customerAPI-v1\n\n  \r\nproductAPI-v1\n")
+        );
+    }
+
+    @Test
+    public void readsTheOtherItemsOfAGroupWhenTheClientRefusesAName() throws Exception {
+        final Map<String, String> expected = new HashMap<>();
+        expected.put("customerAPI-v1", "customers");
+        expected.put("my shop", null);
+        expected.put("productAPI-v1", "products");
+
+        assertEquals(expected, readGroup("customerAPI-v1\nmy shop\nproductAPI-v1"));
+    }
+
+    /**
+     * Only the names stubbed here are answered. Any other name reaches the check of the real Nacos client.
+     */
+    private Map<String, String> readGroup(final String itemNames) throws Exception {
+        final String group = "skywalking";
+        final String key = "core.default.endpoint-name-grouping-openapi";
+        final NacosServerSettings settings = mock(NacosServerSettings.class);
+        when(settings.getGroup()).thenReturn(group);
+        when(settings.getNamespace()).thenReturn("");
+        final NacosConfigWatcherRegister register = new NacosConfigWatcherRegister(settings);
+        final Field configServiceField = NacosConfigWatcherRegister.class.getDeclaredField("configService");
+        configServiceField.setAccessible(true);
+        final ConfigService configService = spy((ConfigService) configServiceField.get(register));
+        doReturn(itemNames).when(configService).getConfig(key, group, 1000);
+        doReturn("customers").when(configService).getConfig("customerAPI-v1", group, 1000);
+        doReturn("products").when(configService).getConfig("productAPI-v1", group, 1000);
+        configServiceField.set(register, configService);
+
+        final Map<String, String> values = new HashMap<>();
+        register.readGroupConfig(Set.of(key)).orElseThrow().getGroupItems().get(0).getItems()
+                .forEach((name, item) -> values.put(name, item.getValue()));
+        return values;
     }
 }

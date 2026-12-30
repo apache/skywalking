@@ -18,6 +18,7 @@
 
 package org.apache.skywalking.oap.server.ai.agent.conversation.query;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -45,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -306,6 +308,72 @@ public class ConversationQueryServiceTest {
                                                               f -> events.add("file " + f.getSeq())));
 
         assertEquals(Arrays.asList("read 1..2", "file 1", "file 2", "read 3..4", "file 3", "file 4"), events);
+    }
+
+    @Test
+    public void maskedFilesReachTheSinkBeforeReadingTheNextWindow() throws Exception {
+        final String dir = Fixtures.PROMPT_SNAPSHOT_WITHHELD_DIR;
+        final String session = Fixtures.PROMPT_SNAPSHOT_WITHHELD_SESSION;
+        final String[] names = Fixtures.PROMPT_SNAPSHOT_WITHHELD_DATA_FILES;
+        // The second request reuses a piece of the first. Put the first in a window the reader
+        // needs to scan but does not ask to receive in full.
+        final String[] lines = new String(Fixtures.bytes(dir + names[3]), StandardCharsets.UTF_8).split("\n");
+        final List<byte[]> bodies = List.of(
+            Fixtures.bytes(dir + names[0]), providerFile(lines[0], 2, lines[1]),
+            Fixtures.bytes(dir + names[2]), providerFile(lines[0], 4, lines[3]));
+        final AIAgentConversationConfig config = new AIAgentConversationConfig();
+        config.setReadWindow(2);
+        config.setHide("system_prompt");
+        final List<String> events = new ArrayList<>();
+        final IAIAgentConversationQueryDAO dao = mock(IAIAgentConversationQueryDAO.class);
+        when(dao.queryHeadRoundDebuggable(SERVICE, "sender", session, true)).thenReturn(1L);
+        when(dao.queryRoundsByNumberDebuggable(SERVICE, "sender", session, 1, 1, config.getMaxResponseBytes(), true))
+            .thenReturn(List.of(storedRound(session, 1, Fixtures.bytes(dir + Fixtures.PROMPT_SNAPSHOT_WITHHELD_ROUND_FILE))));
+        when(dao.queryFilesDebuggable(eq(SERVICE), eq("sender"), eq(session), anyLong(), anyLong(),
+                                      anyLong(), anyLong(), eq(config.getMaxResponseBytes()), eq(true)))
+            .thenAnswer(inv -> {
+                final long from = inv.getArgument(5);
+                final long through = inv.getArgument(6);
+                events.add("read " + from + ".." + through);
+                final List<AIAgentSessionDataRecord> rows = new ArrayList<>();
+                for (long seq = from; seq <= through; seq++) {
+                    final AIAgentSessionDataRecord file = new AIAgentSessionDataRecord();
+                    file.setSeq(seq);
+                    file.setBody(bodies.get((int) seq - 1));
+                    file.setDigest(Digests.sha256Hex(file.getBody()));
+                    rows.add(file);
+                }
+                return rows;
+            });
+
+        final ConversationQueryService service = service(dao, config);
+        final List<Long> wanted = List.of(4L, 1L);
+        final List<ConversationFile> served = new ArrayList<>();
+        assertTrue(service.readConversationFiles(SERVICE, "sender", session, session, wanted, true, () -> true, file -> {
+            events.add("file " + file.getSeq());
+            served.add(file);
+        }));
+        assertEquals(List.of("read 1..2", "file 1", "read 3..4", "file 4"), events);
+        assertFalse(new String(served.get(0).getBody(), StandardCharsets.UTF_8).contains("helpful assistant"));
+        final String request = new String(served.get(1).getBody(), StandardCharsets.UTF_8);
+        assertTrue(request.contains("summarise what"), "the second request still rebuilds across windows");
+        assertTrue(request.contains("[withheld: system_prompt]"));
+        assertFalse(request.contains("working in a scenario"));
+        assertEquals(Digests.sha256Hex(served.get(1).getBody()), served.get(1).getServedDigest());
+
+        events.clear();
+        assertThrows(IOException.class, () -> service.readConversationFiles(
+            SERVICE, "sender", session, session, wanted, true, () -> true, file -> {
+                events.add("file " + file.getSeq());
+                throw new IOException("sink closed");
+            }));
+        assertEquals(List.of("read 1..2", "file 1"), events);
+    }
+
+    private static byte[] providerFile(final String header, final int seq, final String record) {
+        final String content = header.replace("\"seq\":4", "\"seq\":" + seq) + "\n" + record + "\n";
+        final String digest = Digests.sha256Hex(content.getBytes(StandardCharsets.UTF_8));
+        return (content + "{\"t\":\"end\",\"records\":1,\"digest\":\"" + digest + "\"}\n").getBytes(StandardCharsets.UTF_8);
     }
 
     /**

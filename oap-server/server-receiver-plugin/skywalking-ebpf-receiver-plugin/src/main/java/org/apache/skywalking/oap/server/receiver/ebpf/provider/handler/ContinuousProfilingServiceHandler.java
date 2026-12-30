@@ -112,18 +112,14 @@ public class ContinuousProfilingServiceHandler extends ContinuousProfilingServic
                 }
             }
 
-            // if no service need to check from DB then return empty
-            if (serviceIdList.isEmpty()) {
-                sendEmptyCommands(responseObserver);
-                return;
-            }
-
-            // query the policies which not in the cache
-            final List<ContinuousProfilingPolicy> queriedFromDB = policyDAO.queryPolicies(serviceIdList);
-            for (ContinuousProfilingPolicy dbPolicy : queriedFromDB) {
-                policiesInDB.put(dbPolicy.getServiceId(), dbPolicy);
-                this.policyCache.put(dbPolicy.getServiceId(), new PolicyWrapper(dbPolicy));
-                serviceIdList.remove(dbPolicy.getServiceId());
+            // query the policies which not in the cache, the JDBC storage can't query an empty list
+            if (!serviceIdList.isEmpty()) {
+                final List<ContinuousProfilingPolicy> queriedFromDB = policyDAO.queryPolicies(serviceIdList);
+                for (ContinuousProfilingPolicy dbPolicy : queriedFromDB) {
+                    policiesInDB.put(dbPolicy.getServiceId(), dbPolicy);
+                    this.policyCache.put(dbPolicy.getServiceId(), new PolicyWrapper(dbPolicy));
+                    serviceIdList.remove(dbPolicy.getServiceId());
+                }
             }
 
             // Also add the cache if the service haven't policy

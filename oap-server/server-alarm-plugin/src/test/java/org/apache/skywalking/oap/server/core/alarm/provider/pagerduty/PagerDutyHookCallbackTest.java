@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import org.apache.skywalking.oap.server.core.alarm.AlarmHttpDeliveryMetrics;
 import org.apache.skywalking.oap.server.core.alarm.AlarmMessage;
+import org.apache.skywalking.oap.server.core.alarm.AlarmRecoveryMessage;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmHooksType;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmRulesWatcher;
 import org.apache.skywalking.oap.server.core.alarm.provider.Rules;
@@ -41,7 +42,9 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Collectors;
 
 public class PagerDutyHookCallbackTest {
 
@@ -108,6 +111,94 @@ public class PagerDutyHookCallbackTest {
                     .contains("alarmMessage with [DefaultScopeDefine.All]"));
         }
         Assertions.assertTrue(routingKeys.containsAll(Arrays.asList("key-1", "key-2")));
+    }
+
+    /**
+     * An alarm that still fires after the silence period is a new message with another uuid.
+     */
+    @Test
+    public void recoveryResolvesTheIncidentOfAllAlarmsOfItsRuleAndEntity() throws Exception {
+        final PagerDutyHookCallback callback = callback("Recovered: %s", "key-1", "key-2");
+        final AlarmMessage lastAlarm = alarm("rule", 1, "order", "");
+
+        callback.doAlarm(List.of(alarm("rule", 1, "order", "")));
+        callback.doAlarm(List.of(lastAlarm));
+        callback.doAlarmRecovery(List.of(new AlarmRecoveryMessage(lastAlarm)));
+
+        Assertions.assertEquals(
+            List.of(
+                "key-1 trigger", "key-2 trigger",
+                "key-1 trigger", "key-2 trigger",
+                "key-1 resolve", "key-2 resolve"),
+            RECEIVED.stream()
+                    .map(e -> e.get("routing_key").getAsString() + " " + e.get("event_action").getAsString())
+                    .collect(Collectors.toList()));
+        Assertions.assertEquals(1, dedupKeys().size());
+        Assertions.assertEquals(
+            "Recovered: rule", RECEIVED.get(4).getAsJsonObject("payload").get("summary").getAsString());
+    }
+
+    @Test
+    public void everyRuleAndEntityHasItsOwnIncident() throws Exception {
+        final String longId = "a".repeat(300);
+
+        callback("Recovered: %s", "key-1").doAlarm(List.of(
+            alarm("rule", 1, "order", ""),
+            alarm("another_rule", 1, "order", ""),
+            alarm("rule", 2, "order", ""),
+            alarm("rule", 1, "payment", ""),
+            alarm("rule", 1, "order", "payment"),
+            alarm("rule", 1, longId, ""),
+            alarm("rule", 1, longId + "b", "")
+        ));
+
+        Assertions.assertEquals(7, dedupKeys().size());
+        dedupKeys().forEach(key -> Assertions.assertTrue(key.length() <= 255, key));
+    }
+
+    /**
+     * Nothing resolves the incidents then, so a shared one would collect all later alarms.
+     */
+    @Test
+    public void everyAlarmHasItsOwnIncidentWithoutARecoveryTemplate() throws Exception {
+        final PagerDutyHookCallback callback = callback("", "key-1");
+        final AlarmMessage lastAlarm = alarm("rule", 1, "order", "");
+
+        callback.doAlarm(List.of(alarm("rule", 1, "order", "")));
+        callback.doAlarm(List.of(lastAlarm));
+        callback.doAlarmRecovery(List.of(new AlarmRecoveryMessage(lastAlarm)));
+
+        Assertions.assertEquals(2, RECEIVED.size());
+        Assertions.assertEquals(2, dedupKeys().size());
+    }
+
+    private static PagerDutyHookCallback callback(final String recoveryTextTemplate, final String... integrationKeys) {
+        RECEIVED.clear();
+        final PagerDutySettings setting = new PagerDutySettings("setting1", AlarmHooksType.pagerduty, true);
+        setting.setEventsApiUrl("http://127.0.0.1:" + SERVER.httpPort() + "/v2/enqueue");
+        setting.setIntegrationKeys(Arrays.asList(integrationKeys));
+        setting.setTextTemplate("Alarm: %s");
+        setting.setRecoveryTextTemplate(recoveryTextTemplate);
+        final Rules rules = new Rules();
+        rules.getPagerDutySettingsMap().put(setting.getFormattedName(), setting);
+        return new PagerDutyHookCallback(
+            new AlarmRulesWatcher(rules, null, null), HttpClient.newHttpClient(), Duration.ofSeconds(12),
+            new AlarmHttpDeliveryMetrics(new MetricsCreatorNoop()));
+    }
+
+    private static AlarmMessage alarm(final String ruleName, final int scopeId, final String id0, final String id1) {
+        final AlarmMessage alarmMessage = new AlarmMessage();
+        alarmMessage.setRuleName(ruleName);
+        alarmMessage.setScopeId(scopeId);
+        alarmMessage.setId0(id0);
+        alarmMessage.setId1(id1);
+        alarmMessage.setAlarmMessage(ruleName);
+        alarmMessage.getHooks().add("pagerduty.setting1");
+        return alarmMessage;
+    }
+
+    private static Set<String> dedupKeys() {
+        return RECEIVED.stream().map(e -> e.get("dedup_key").getAsString()).collect(Collectors.toSet());
     }
 
     @Test

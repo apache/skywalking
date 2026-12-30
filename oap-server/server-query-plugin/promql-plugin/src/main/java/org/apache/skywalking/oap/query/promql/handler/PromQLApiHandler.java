@@ -618,8 +618,50 @@ public class PromQLApiHandler {
     @Path("/api/v1/format_query")
     public HttpResponse format_query(@Param("query") String query) throws IOException {
         QueryFormatRsp rsp = new QueryFormatRsp();
-        rsp.setData(query.replaceAll("\\s", ""));
+        rsp.setData(removeQueryWhitespace(query));
         return jsonResponse(rsp);
+    }
+
+    private String removeQueryWhitespace(String query) {
+        StringBuilder formattedQuery = new StringBuilder(query.length());
+        char quote = 0;
+        boolean escaped = false;
+        for (int i = 0; i < query.length(); i++) {
+            char current = query.charAt(i);
+            if (quote != 0) {
+                formattedQuery.append(current);
+                if (quote == '`' && current == '`') {
+                    quote = 0;
+                } else if (quote != '`' && escaped) {
+                    escaped = false;
+                } else if (quote != '`' && current == '\\') {
+                    escaped = true;
+                } else if (current == quote) {
+                    quote = 0;
+                }
+            } else if (current == '\'' || current == '"' || current == '`') {
+                quote = current;
+                formattedQuery.append(current);
+            } else if (Character.isWhitespace(current)) {
+                int nextIndex = i + 1;
+                while (nextIndex < query.length() && Character.isWhitespace(query.charAt(nextIndex))) {
+                    nextIndex++;
+                }
+                if (i > 0 && nextIndex < query.length()
+                    && isQueryWordCharacter(query.charAt(i - 1))
+                    && isQueryWordCharacter(query.charAt(nextIndex))) {
+                    formattedQuery.append(' ');
+                }
+                i = nextIndex - 1;
+            } else {
+                formattedQuery.append(current);
+            }
+        }
+        return formattedQuery.toString();
+    }
+
+    private boolean isQueryWordCharacter(char character) {
+        return Character.isLetterOrDigit(character) || character == '_' || character == ':';
     }
 
     @Get
@@ -814,7 +856,10 @@ public class PromQLApiHandler {
         metricsValues.forEach(metricsValue -> {
             DataLabel dataLabel = new DataLabel();
             dataLabel.put(metricsValue.getLabel());
-            labelValues.add(dataLabel.get(labelName));
+            String labelValue = dataLabel.get(labelName);
+            if (labelValue != null) {
+                labelValues.add(labelValue);
+            }
         });
         return Arrays.asList(labelValues.toArray(new String[0]));
     }
@@ -903,9 +948,21 @@ public class PromQLApiHandler {
         lexer.addErrorListener(new ParseErrorListener());
         PromQLParser parser = new PromQLParser(new CommonTokenStream(lexer));
         parser.addErrorListener(new ParseErrorListener());
-        ParseTree tree = parser.expression();
-        PromQLMatchVisitor visitor = new PromQLMatchVisitor();
-        return visitor.visit(tree);
+        final PromQLParser.RootContext root = parser.root();
+        if (!(root.expression() instanceof PromQLParser.ExprNodeContext)) {
+            throw invalidMatchExpression(matchString);
+        }
+        final PromQLParser.ExpressionNodeContext expressionNode =
+            ((PromQLParser.ExprNodeContext) root.expression()).expressionNode();
+        if (expressionNode.getChildCount() != 1 || expressionNode.metricInstant() == null) {
+            throw invalidMatchExpression(matchString);
+        }
+        return new PromQLMatchVisitor().visitMetricInstant(expressionNode.metricInstant());
+    }
+
+    private static IllegalArgumentException invalidMatchExpression(final String matchString) {
+        return new IllegalArgumentException(
+            "Invalid match[] expression: expected a metric selector, got " + matchString);
     }
 
     private List<MetricsValues> getMatcherMetricsValues(MatcherSetResult parseResult,  Duration duration) throws IOException {

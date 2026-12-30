@@ -124,8 +124,7 @@ public class AsyncProfilerFileCollectionObserver implements StreamObserver<Async
                 return;
             }
             try {
-                tempFile = Files.createTempFile(
-                    task.getId() + taskMetaData.getInstanceId() + System.currentTimeMillis(), ".jfr");
+                tempFile = Files.createTempFile("async-profiler-", ".jfr");
                 fileOutputStream = new FileOutputStream(tempFile.toFile());
             } catch (IOException e) {
                 uploadRejected = true;

@@ -1,6 +1,6 @@
 ---
 name: run-e2e
-description: Run SkyWalking E2E tests locally
+description: Run SkyWalking E2E tests locally, on Linux or macOS
 disable-model-invocation: true
 argument-hint: "[test-case-path]"
 ---
@@ -9,9 +9,49 @@ argument-hint: "[test-case-path]"
 
 Run an E2E test case using `skywalking-infra-e2e`. The user provides a test case path (e.g., `simple/jdk`, `storage/banyandb`, `alarm`).
 
+## Linux and macOS
+
+CI runs the cases of its matrix on Linux x86_64. Most cases run on macOS too, with these differences:
+
+| | Linux x86_64 | macOS, and Linux on arm64 |
+|---|---|---|
+| Docker | Docker Engine with the Compose plugin | macOS: Docker Desktop. A GitHub runner has 4 CPUs and 16 GB of memory, so give Docker as much |
+| `yq`, `swctl` | The install scripts build them with Go | The same |
+| `kubectl`, `helm`, `jq` | The install scripts | The scripts download **Linux x86_64 programs only**. Install the tools yourself before the run. On macOS: `brew install kubectl helm jq` |
+| `istioctl` | The install script | The same |
+| `etcdctl`, `cilium` | The install scripts | macOS: `brew install etcd cilium-cli`. For Linux on arm64 the `cilium` script works, the `etcdctl` one doesn't |
+| Shell tools | Nothing to do | macOS: `brew install coreutils`, then `export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"`. The `otlp-traces/native` and `on-demand-pod-log` cases call GNU `date -d` |
+| eBPF cases: `profiling/ebpf`, `rover`, `istio/ambient-als`, `cilium` | A kernel with BTF: `ls /sys/kernel/btf/vmlinux`. All but `cilium` also call `envsubst`, from the package `gettext` | Run them on Linux. They depend on the kernel, and Docker Desktop brings its own |
+
+- **An install script does nothing when the tool is on the `PATH`.** That is why tools you installed before the run are used. Only `swctl`
+  is built again when its version isn't `SW_CTL_COMMIT`.
+- **Istio cases with several versions:** the `istioctl` of the case before is still there, and would install its own version again. Delete
+  `/tmp/skywalking-infra-e2e/bin/istioctl` before each case, have no other one on the `PATH`, and check that
+  `istioctl version --remote=false` prints the `ISTIO_VERSION` of the entry.
+- **`exec format error` or `cannot execute binary file`:** a Linux program got into `/tmp/skywalking-infra-e2e/bin`. Delete that
+  file and install the tool yourself.
+- **Images without an arm64 build** run emulated on an Apple chip, and slowly. A timeout there says nothing about the change.
+  Repeat the case on Linux x86_64.
+
+**Run one case at a time on one Docker.** Outside of GitHub Actions, every run uses the Compose project `skywalking_e2e`, and
+`base-compose.yml` publishes fixed ports, such as 17912 and 17913 of BanyanDB. A second run would change the containers of the first
+one. Before you start, check that nobody else uses this Docker for a case:
+
+```bash
+docker ps --filter name=skywalking_e2e --format '{{.Names}} {{.Status}}'
+kind get clusters
+```
+
+**A kind case deletes the cluster that has its name, also one that it didn't create.** The name is in the `kind.yaml` of the case, and is
+`kind` when the file has none. Don't start the case while `kind get clusters` lists that name, whatever the cluster is used for.
+
 ## Prerequisites
 
-All tools require **Go** installed. Check `.github/workflows/` for the exact `e2e` commit used in CI.
+All tools require **Go** installed. Take the `e2e` commit from the workflow, so that you run the same version as CI:
+
+```bash
+grep -om1 'skywalking-infra-e2e@[0-9a-f]*' .github/workflows/skywalking.yaml
+```
 
 ### e2e CLI
 
@@ -111,12 +151,25 @@ Set required environment variables and run:
 
 ```bash
 export SW_AGENT_JDK_VERSION=8
-e2e run -c test/e2e-v2/cases/<case-path>/e2e.yaml
+export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
+export DOCKER_API_VERSION=$(docker version --format '{{.Server.APIVersion}}')
+export SW_INFRA_E2E_LOG_DIR=<absolute path of a new folder>   # some cases collect their files there
+e2e run -c test/e2e-v2/cases/<case-path>/e2e.yaml -l "$SW_INFRA_E2E_LOG_DIR"
 ```
+
+- **Run it from the root of the repository.** The steps of a case use paths from there.
+- **Take the environment of the case from the workflow.** An entry of the matrix in `.github/workflows/skywalking.yaml` can have an
+  `env`, and the Istio jobs set `ISTIO_VERSION`, `KUBERNETES_VERSION` and `ALS_ANALYZER`. Without them, you test something else than CI.
+- **An entry with `docker`** needs its image first: `docker build -t <name> -f <base>/<file> <base>`.
+- **Don't count on the containers after a failure.** With `cleanup.on: always` in the case they are removed at once. Without the setting, a
+  local run doesn't remove them, but the reaper of Testcontainers can. Only with `never` they stay, also after a success, so run
+  `e2e cleanup` before the next case.
 
 ### 5. If the test fails
 
-Do NOT run cleanup immediately. Instead:
+Read the logs in the folder of `-l` first. To look at the running containers, copy the `e2e.yaml` to a file next to it, set
+`cleanup.on: never` in the copy, and run the copy. Such a run is only for the diagnosis and is no result. Use the copy
+instead of `e2e.yaml` in these steps, and delete it at the end:
 
 1. Check container logs:
    ```bash
