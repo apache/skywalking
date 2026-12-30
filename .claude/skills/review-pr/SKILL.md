@@ -92,7 +92,7 @@ CI runs everything. Run a part yourself when the pull request is far behind, whe
 | A storage plugin | Its integration tests, with the slow ones for Elasticsearch, and the E2E cases of all kinds of data on that storage |
 | A receiver, fetcher or analyzer, or its rules | The E2E case of that feature, on BanyanDB and one other storage if it has both |
 | A query plugin | The E2E cases that query through it, such as `promql`, `logql`, `traceql`. For GraphQL, one case for each kind of data |
-| `application.yml` | `storage/*`, because its cases compare the whole config dump |
+| `application.yml` | `storage/mysql`, which compares the whole config dump, and `storage/banyandb` for the settings of BanyanDB |
 | Istio, Cilium, Rover | The kind cases of that feature, with the versions that the workflow lists |
 
 ### Which E2E cases you may skip
@@ -149,25 +149,27 @@ Push the fix to its branch, merge, and cancel the CI run that the push started.
 
 ```bash
 PASSED=<head commit before your push, with a green Required>
-# commit the fix on pr-$N, then:
-git push https://github.com/<author>/skywalking.git pr-$N:<branch of the pull request>
+# commit the fix on pr-$N, then check it before anything leaves your machine:
 SHA=$(git rev-parse pr-$N)
-diff <(git diff origin/master...$PASSED) <(git diff origin/master...$SHA)   # only what the first list allows
+changed_lines() { git diff "origin/master...$1" | grep '^[-+]'; }
+diff <(changed_lines $PASSED) <(changed_lines $SHA)         # only what the first list allows
 ./mvnw -B -q checkstyle:check && license-eye header check   # when a source file changed; also compile its module
+
+git push https://github.com/<author>/skywalking.git pr-$N:<branch of the pull request>
 gh pr review $N --approve                          # the push has dismissed the approval
 gh api repos/apache/skywalking/statuses/$SHA -f state=success -f context=Required \
   -f description="Docs and comments only since ${PASSED:0:10}, which passed" -f target_url=<link of the run that passed>
 gh pr merge $N --squash --match-head-commit "$SHA" --subject "<title> (#$N)" --body-file message.txt
-gh run list --commit "$SHA" --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' |
-  xargs -n 1 gh run cancel                         # only after the merge
+for run in $(gh run list --commit "$SHA" --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId'); do
+  gh run cancel $run                               # only after the merge
+done
 ```
 
 - **Say on the pull request** in one sentence what you pushed, so that the author sees it.
 - **Write the squash message yourself,** see [step 6](#steps) of a merge on a local run.
-- **A conflict in `changes.md`:** merge `master`, take its version of the file, and move the text of the entry to the release note in
-  the description.
-- **A conflict in a doc** brings all of `master` into the branch. Check `tools/ci/pr-gap.sh` first: when other files changed on both sides
-  too, it isn't small any more.
+- **To solve a conflict in a doc or in `changes.md`,** you merge all of `master` into the branch. Check the gap to the commit of `master`
+  that the passed run tested first, as in [step 2](#steps) of a merge on a local run. When other files changed on both sides too, it isn't
+  small any more. For `changes.md`, take the version of `master`, and move the text of the entry to the release note in the description.
 - **The author has to allow edits by maintainers.** Otherwise, merge the pull request as it is and fix the doc in one of your own.
 - **In your own pull request** you can't approve again. Ask the reviewer to look at the last commit.
 
@@ -204,16 +206,23 @@ All of these hold:
    git merge --no-ff --no-edit "$SHA" && git submodule update --init --recursive
    ```
 
-2. **Take what GitHub has already done.** These jobs count if they ran for the same `$SHA`. The rest is your list.
+2. **Take what GitHub has already done.** The summary of the `changes` job names the commit of `master` that the run was tested with.
 
    ```bash
    gh run list --commit "$SHA" --workflow CI --json databaseId,status
    gh run view <run id> --json jobs --jq '.jobs[] | [.name, .status, .conclusion] | @tsv' | sort
+   tools/ci/pr-gap.sh origin/master "$SHA" <tested base of the run>
    ```
+
+   - **A passed job counts** when it ran for the same `$SHA`, and nothing that landed on `master` since its tested base touches the files or
+     the area of the pull request. The rest is your list.
+   - **When the `Required` job has already ended as failed or cancelled,** a status can't replace it. Re-run the failed jobs on GitHub before
+     you spend hours on a local run: `gh run rerun <run id> --failed`.
 
 3. **Run the list,** with the commands and the environment of the workflow file. Build the dist tar and the images from this
    worktree first, so that no E2E case tests an older image. Keep what [Data to keep](#data-to-keep) names.
-4. **Check the gap once more.** When `master` moved and changed the same files, start again from step 1.
+4. **Check the gap once more,** for `$BASE` and for the tested base of each run that you took jobs from. When `master` moved and changed
+   the same files or the same area, start again from step 1.
 
    ```bash
    git fetch origin master && tools/ci/pr-gap.sh origin/master "$SHA" "$BASE"
@@ -237,8 +246,9 @@ All of these hold:
    fails, and GitHub wants both the job and the status to be green.
 
    ```bash
-   gh run list --commit "$SHA" --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' |
-     xargs -n 1 gh run cancel
+   for run in $(gh run list --commit "$SHA" --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId'); do
+     gh run cancel $run
+   done
    ```
 
    A run with many waiting jobs can stay in the queue after that, and hold up the others. When it hasn't ended after a minute:
@@ -256,7 +266,7 @@ One comment, before the merge. Post results, not logs.
 <What is stuck on GitHub Actions and since when, or which cases are left and why the change can't affect them. The link of the run.>
 
 - Head commit: <full SHA>
-- Merged into: <full SHA of master>
+- Merged into: <full SHA of master, and the tested base of the run on GitHub if it is another one>
 - Read before the run: the whole diff
 
 | Check | Where | Result | Attempts | Minutes |
@@ -286,7 +296,7 @@ region or instance, an internal registry or mirror, or a raw log. This has to pr
 
 ```bash
 grep -nE '([0-9]{1,3}\.){3}[0-9]{1,3}|/(home|Users|root)/|[[:alnum:]._%+-]+@[[:alnum:]-]+\.|gh[pousr]_|github_pat_' report.md
-grep -niF -e "$(hostname)" -e "$(whoami)" report.md
+grep -niF -e "$(hostname)" -e "$(hostname -s)" -e "$(whoami)" report.md
 ```
 
 ### Reruns
@@ -306,7 +316,7 @@ Keep it on your machine until the next nightly run of `master` has passed. It is
 |---|---|
 | Check, command, environment variables of the matrix entry, start in UTC, minutes, exit code, attempt | Write a line for each attempt when it ends, not from memory afterwards |
 | Unit and integration tests | `**/target/surefire-reports`, `**/target/failsafe-reports` |
-| E2E | The log folder of `e2e run -l <folder>`. After a failure also `docker ps -a` and `docker logs` of each container, before the cleanup |
+| E2E | The log folder of `e2e run -l <folder>`. When the case keeps its containers after a failure, also `docker ps -a` and `docker logs` of each |
 | What was tested | `git rev-parse HEAD HEAD^1 HEAD^2`, `git submodule status`, `docker images --digests` |
 
 Read a log excerpt line by line before you post it. OAP logs contain addresses and host names.

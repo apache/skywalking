@@ -23,7 +23,8 @@ CI runs every case on Linux x86_64. Most cases run on macOS too, with these diff
 | Shell tools | Nothing to do | macOS: `brew install coreutils`, then `export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"`. The `otlp-traces/native` and `on-demand-pod-log` cases call GNU `date -d` |
 | eBPF cases: `profiling/ebpf`, `rover`, `cilium` | A kernel with BTF: `ls /sys/kernel/btf/vmlinux` | Run them on Linux. They depend on the kernel, and Docker Desktop brings its own |
 
-- **An install script does nothing when the tool is on the `PATH`.** That is why tools you installed before the run are used.
+- **An install script does nothing when the tool is on the `PATH`.** That is why tools you installed before the run are used. Only `swctl`
+  is built again when its version isn't `SW_CTL_COMMIT`.
 - **`exec format error` or `cannot execute binary file`:** a Linux program got into `/tmp/skywalking-infra-e2e/bin`. Delete that
   file and install the tool yourself.
 - **Images without an arm64 build** run emulated on an Apple chip, and slowly. A timeout there says nothing about the change.
@@ -153,11 +154,14 @@ e2e run -c test/e2e-v2/cases/<case-path>/e2e.yaml -l <folder for the container l
 - **Take the environment of the case from the workflow.** An entry of the matrix in `.github/workflows/skywalking.yaml` can have an
   `env`, and the Istio jobs set `ISTIO_VERSION`, `KUBERNETES_VERSION` and `ALS_ANALYZER`. Without them, you test something else than CI.
 - **An entry with `docker`** needs its image first: `docker build -t <name> -f <base>/<file> <base>`.
-- **After a failure the containers stay,** because a local run cleans up only on success. In CI they are always removed.
+- **The `cleanup.on` of the case decides if the containers stay.** With `always` they are removed also after a failure, so only the folder
+  of `-l` is left. With `never` they stay also after a success, so run `e2e cleanup` before the next case. Without the setting, a local run
+  cleans up only on success, and CI always.
 
 ### 5. If the test fails
 
-Do NOT run cleanup immediately. Instead:
+Do NOT run cleanup immediately. When the case has `cleanup.on: always`, its containers are gone already. Read the logs in the folder of
+`-l`, or set it to `never` for your next local run, and don't commit that. Otherwise:
 
 1. Check container logs:
    ```bash
