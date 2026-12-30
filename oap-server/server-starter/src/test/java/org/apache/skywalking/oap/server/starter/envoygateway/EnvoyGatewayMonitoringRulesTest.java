@@ -325,6 +325,8 @@ class EnvoyGatewayMonitoringRulesTest {
         // endpoint additionally excludes empty envoy_cluster_name.
         final Sample[] internalClustersT1 = new Sample[] {
             clusterSample(10, 60_000L, "pod-1", "httproute/default/backend/rule/0"),
+            clusterSample(10, 60_000L, "pod-1", "default/backend-svc"),
+            clusterSample(50, 60_000L, "pod-1", "default/eg"),
             clusterSample(50, 60_000L, "pod-1", "xds_cluster"),
             clusterSample(50, 60_000L, "pod-1", "prometheus_stats"),
             clusterSample(50, 60_000L, "pod-1", "wasm_cluster"),
@@ -339,6 +341,8 @@ class EnvoyGatewayMonitoringRulesTest {
         };
         final Sample[] internalClustersT2 = new Sample[] {
             clusterSample(70, 120_000L, "pod-1", "httproute/default/backend/rule/0"),
+            clusterSample(40, 120_000L, "pod-1", "default/backend-svc"),
+            clusterSample(500, 120_000L, "pod-1", "default/eg"),
             clusterSample(500, 120_000L, "pod-1", "xds_cluster"),
             clusterSample(500, 120_000L, "pod-1", "prometheus_stats"),
             clusterSample(500, 120_000L, "pod-1", "wasm_cluster"),
@@ -363,10 +367,11 @@ class EnvoyGatewayMonitoringRulesTest {
             epClustersT1,
             epClustersT2
         );
-        assertEquals(1, epRps.samples.length);
-        assertEquals("envoy-gateway::eg.default", epRps.samples[0].getLabels().get("service_name"));
-        assertEquals("httproute/default/backend/rule/0", epRps.samples[0].getLabels().get("envoy_cluster_name"));
-        assertEquals(1.0, epRps.samples[0].getValue(), 0.001);
+        final Map<String, Double> epByCluster = byLabel(epRps, "envoy_cluster_name");
+        assertEquals(2, epByCluster.size());
+        assertEquals(1.0, epByCluster.get("httproute/default/backend/rule/0"), 0.001);
+        assertEquals(0.5, epByCluster.get("default/backend-svc"), 0.001);
+        assertFalse(epByCluster.containsKey("default/eg"));
 
         final SampleFamily svcUpstreamRps = executeTwoPoints(
             proxySvc.get("upstream_rq_rps"),
@@ -375,13 +380,41 @@ class EnvoyGatewayMonitoringRulesTest {
             internalClustersT2
         );
         assertEquals(1, svcUpstreamRps.samples.length);
-        assertEquals(1.0, svcUpstreamRps.samples[0].getValue(), 0.001);
+        assertEquals(1.5, svcUpstreamRps.samples[0].getValue(), 0.001);
+
+        // Data-plane service & instance: downstream_cx_active excludes internal listeners on 19001 and 19003
+        final Map<String, SampleFamily> listenerBatch = Collections.singletonMap(
+            "envoy_listener_downstream_cx_active",
+            SampleFamilyBuilder.newBuilder(
+                sample("envoy_listener_downstream_cx_active", 3, 60_000L,
+                    "service_name", "eg.default", "service_instance_id", "pod-1",
+                    "envoy_listener_address", "0.0.0.0_10080"),
+                sample("envoy_listener_downstream_cx_active", 2, 60_000L,
+                    "service_name", "eg.default", "service_instance_id", "pod-1",
+                    "envoy_listener_address", "0.0.0.0_19001"),
+                sample("envoy_listener_downstream_cx_active", 1, 60_000L,
+                    "service_name", "eg.default", "service_instance_id", "pod-1",
+                    "envoy_listener_address", "0.0.0.0_19003"),
+                sample("envoy_listener_downstream_cx_active", 4, 60_000L,
+                    "service_name", "eg.default", "service_instance_id", "pod-1",
+                    "envoy_listener_address", "::_19001"),
+                sample("envoy_listener_downstream_cx_active", 5, 60_000L,
+                    "service_name", "eg.default", "service_instance_id", "pod-1",
+                    "envoy_listener_address", "::_19003")
+            ).build()
+        );
+        final SampleFamily svcCxActive = proxySvc.get("downstream_cx_active").run(listenerBatch);
+        assertEquals(1, svcCxActive.samples.length);
+        assertEquals(3.0, svcCxActive.samples[0].getValue(), 0.001);
 
         // Data-plane instance: includes per-pod runtime metrics and excludes bare "tracing" cluster
         final Map<String, MalExpression> proxyIns = compiledByFile.get("proxy-instance.yaml");
         for (final String metric : Arrays.asList("server_uptime", "memory_allocated", "memory_heap_size", "worker_threads")) {
             assertTrue(proxyIns.containsKey(metric), "Missing instance metric: " + metric);
         }
+        final SampleFamily insCxActive = proxyIns.get("downstream_cx_active").run(listenerBatch);
+        assertEquals(1, insCxActive.samples.length);
+        assertEquals(3.0, insCxActive.samples[0].getValue(), 0.001);
         final SampleFamily insUpstreamRps = executeTwoPoints(
             proxyIns.get("upstream_rq_rps"),
             "envoy_cluster_upstream_rq_total",
@@ -389,7 +422,108 @@ class EnvoyGatewayMonitoringRulesTest {
             internalClustersT2
         );
         assertEquals(1, insUpstreamRps.samples.length);
-        assertEquals(1.0, insUpstreamRps.samples[0].getValue(), 0.001);
+        assertEquals(1.5, insUpstreamRps.samples[0].getValue(), 0.001);
+
+        // mergeGateways: true — service_name="eg" excludes local cluster "eg" across ep/svc/ins
+        // while keeping mergeBackends ("default/backend-svc") and route clusters.
+        final Sample[] mergedT1 = new Sample[] {
+            sample("envoy_cluster_upstream_rq_total", 10, 60_000L,
+                "service_name", "eg", "service_instance_id", "pod-1", "envoy_cluster_name", "eg"),
+            sample("envoy_cluster_upstream_rq_total", 10, 60_000L,
+                "service_name", "eg", "service_instance_id", "pod-1", "envoy_cluster_name", "default/backend-svc"),
+            sample("envoy_cluster_upstream_rq_total", 10, 60_000L,
+                "service_name", "eg", "service_instance_id", "pod-1", "envoy_cluster_name", "httproute/default/backend/rule/0")
+        };
+        final Sample[] mergedT2 = new Sample[] {
+            sample("envoy_cluster_upstream_rq_total", 500, 120_000L,
+                "service_name", "eg", "service_instance_id", "pod-1", "envoy_cluster_name", "eg"),
+            sample("envoy_cluster_upstream_rq_total", 40, 120_000L,
+                "service_name", "eg", "service_instance_id", "pod-1", "envoy_cluster_name", "default/backend-svc"),
+            sample("envoy_cluster_upstream_rq_total", 70, 120_000L,
+                "service_name", "eg", "service_instance_id", "pod-1", "envoy_cluster_name", "httproute/default/backend/rule/0")
+        };
+        final SampleFamily mergedEpRps = executeTwoPoints(
+            proxyEp.get("upstream_rq_rps"), "envoy_cluster_upstream_rq_total", mergedT1, mergedT2);
+        final Map<String, Double> mergedEpByCluster = byLabel(mergedEpRps, "envoy_cluster_name");
+        assertEquals(2, mergedEpByCluster.size());
+        assertFalse(mergedEpByCluster.containsKey("eg"));
+        assertEquals(0.5, mergedEpByCluster.get("default/backend-svc"), 0.001);
+        assertEquals(1.0, mergedEpByCluster.get("httproute/default/backend/rule/0"), 0.001);
+
+        final SampleFamily mergedSvcRps = executeTwoPoints(
+            proxySvc.get("upstream_rq_rps"), "envoy_cluster_upstream_rq_total", mergedT1, mergedT2);
+        assertEquals(1, mergedSvcRps.samples.length);
+        assertEquals(1.5, mergedSvcRps.samples[0].getValue(), 0.001);
+
+        final SampleFamily mergedInsRps = executeTwoPoints(
+            proxyIns.get("upstream_rq_rps"), "envoy_cluster_upstream_rq_total", mergedT1, mergedT2);
+        assertEquals(1, mergedInsRps.samples.length);
+        assertEquals(1.5, mergedInsRps.samples[0].getValue(), 0.001);
+
+        // Multi-instance asymmetric aggregation: leader-elected CP debounce uses MAX,
+        // DP endpoint health uses MIN, degraded/ejection counts use MAX.
+        final Map<String, MalExpression> cpSvcMulti = compiledByFile.get("controlplane-service.yaml");
+        final SampleFamily debouncePending = cpSvcMulti.get("reconcile_debounce_pending").run(
+            Collections.singletonMap(
+                "reconcile_debounce_pending",
+                SampleFamilyBuilder.newBuilder(
+                    sample("reconcile_debounce_pending", 5, 60_000L,
+                        "service_name", "envoy-gateway.envoy-gateway-system", "service_instance_id", "cp-pod-1"),
+                    sample("reconcile_debounce_pending", 0, 60_000L,
+                        "service_name", "envoy-gateway.envoy-gateway-system", "service_instance_id", "cp-pod-2")
+                ).build()
+            )
+        );
+        assertEquals(1, debouncePending.samples.length);
+        assertEquals(5.0, debouncePending.samples[0].getValue(), 0.001);
+
+        final SampleFamily memHealthy = proxyEp.get("membership_healthy").run(
+            Collections.singletonMap(
+                "envoy_cluster_membership_healthy",
+                SampleFamilyBuilder.newBuilder(
+                    sample("envoy_cluster_membership_healthy", 0, 60_000L,
+                        "service_name", "eg.default", "service_instance_id", "pod-1",
+                        "envoy_cluster_name", "httproute/default/backend/rule/0"),
+                    sample("envoy_cluster_membership_healthy", 1, 60_000L,
+                        "service_name", "eg.default", "service_instance_id", "pod-2",
+                        "envoy_cluster_name", "httproute/default/backend/rule/0")
+                ).build()
+            )
+        );
+        assertEquals(1, memHealthy.samples.length);
+        assertEquals(0.0, memHealthy.samples[0].getValue(), 0.001);
+
+        final SampleFamily memDegraded = proxyEp.get("membership_degraded").run(
+            Collections.singletonMap(
+                "envoy_cluster_membership_degraded",
+                SampleFamilyBuilder.newBuilder(
+                    sample("envoy_cluster_membership_degraded", 2, 60_000L,
+                        "service_name", "eg.default", "service_instance_id", "pod-1",
+                        "envoy_cluster_name", "httproute/default/backend/rule/0"),
+                    sample("envoy_cluster_membership_degraded", 0, 60_000L,
+                        "service_name", "eg.default", "service_instance_id", "pod-2",
+                        "envoy_cluster_name", "httproute/default/backend/rule/0")
+                ).build()
+            )
+        );
+        assertEquals(1, memDegraded.samples.length);
+        assertEquals(2.0, memDegraded.samples[0].getValue(), 0.001);
+
+        final SampleFamily outlierEjections = proxyEp.get("outlier_ejections_active").run(
+            Collections.singletonMap(
+                "envoy_cluster_outlier_detection_ejections_active",
+                SampleFamilyBuilder.newBuilder(
+                    sample("envoy_cluster_outlier_detection_ejections_active", 2, 60_000L,
+                        "service_name", "eg.default", "service_instance_id", "pod-1",
+                        "envoy_cluster_name", "httproute/default/backend/rule/0"),
+                    sample("envoy_cluster_outlier_detection_ejections_active", 0, 60_000L,
+                        "service_name", "eg.default", "service_instance_id", "pod-2",
+                        "envoy_cluster_name", "httproute/default/backend/rule/0")
+                ).build()
+            )
+        );
+        assertEquals(1, outlierEjections.samples.length);
+        assertEquals(2.0, outlierEjections.samples[0].getValue(), 0.001);
 
         // Rate-limit sum across heterogeneous raw labels:
         // (1) single pod with both branches present simultaneously,
@@ -399,7 +533,7 @@ class EnvoyGatewayMonitoringRulesTest {
         rlSameT1.put("envoy_http_local_rate_limit_rate_limited", SampleFamilyBuilder.newBuilder(
             sample("envoy_http_local_rate_limit_rate_limited", 10, 60_000L,
                 "service_name", "eg.default", "service_instance_id", "pod-rl-same",
-                "envoy_local_rate_limit_prefix", "http_local_rate_limiter")
+                "envoy_local_http_ratelimit_prefix", "http_local_rate_limiter")
         ).build());
         rlSameT1.put("envoy_cluster_ratelimit_over_limit", SampleFamilyBuilder.newBuilder(
             sample("envoy_cluster_ratelimit_over_limit", 5, 60_000L,
@@ -410,7 +544,7 @@ class EnvoyGatewayMonitoringRulesTest {
         rlSameT2.put("envoy_http_local_rate_limit_rate_limited", SampleFamilyBuilder.newBuilder(
             sample("envoy_http_local_rate_limit_rate_limited", 14, 120_000L,
                 "service_name", "eg.default", "service_instance_id", "pod-rl-same",
-                "envoy_local_rate_limit_prefix", "http_local_rate_limiter")
+                "envoy_local_http_ratelimit_prefix", "http_local_rate_limiter")
         ).build());
         rlSameT2.put("envoy_cluster_ratelimit_over_limit", SampleFamilyBuilder.newBuilder(
             sample("envoy_cluster_ratelimit_over_limit", 11, 120_000L,
@@ -431,12 +565,12 @@ class EnvoyGatewayMonitoringRulesTest {
             new Sample[] {
                 sample("envoy_http_local_rate_limit_rate_limited", 2, 60_000L,
                     "service_name", "eg.default", "service_instance_id", "pod-rl-1",
-                    "envoy_local_rate_limit_prefix", "http_local_rate_limiter")
+                    "envoy_local_http_ratelimit_prefix", "http_local_rate_limiter")
             },
             new Sample[] {
                 sample("envoy_http_local_rate_limit_rate_limited", 5, 120_000L,
                     "service_name", "eg.default", "service_instance_id", "pod-rl-1",
-                    "envoy_local_rate_limit_prefix", "http_local_rate_limiter")
+                    "envoy_local_http_ratelimit_prefix", "http_local_rate_limiter")
             }
         );
         assertEquals(1, rlLocalOut.samples.length);
@@ -467,7 +601,7 @@ class EnvoyGatewayMonitoringRulesTest {
         insRlT1.put("envoy_http_local_rate_limit_rate_limited", SampleFamilyBuilder.newBuilder(
             sample("envoy_http_local_rate_limit_rate_limited", 10, 60_000L,
                 "service_name", "eg.default", "service_instance_id", "pod-rl-ins",
-                "envoy_local_rate_limit_prefix", "http_local_rate_limiter")
+                "envoy_local_http_ratelimit_prefix", "http_local_rate_limiter")
         ).build());
         insRlT1.put("envoy_cluster_ratelimit_over_limit", SampleFamilyBuilder.newBuilder(
             sample("envoy_cluster_ratelimit_over_limit", 5, 60_000L,
@@ -478,7 +612,7 @@ class EnvoyGatewayMonitoringRulesTest {
         insRlT2.put("envoy_http_local_rate_limit_rate_limited", SampleFamilyBuilder.newBuilder(
             sample("envoy_http_local_rate_limit_rate_limited", 12, 120_000L,
                 "service_name", "eg.default", "service_instance_id", "pod-rl-ins",
-                "envoy_local_rate_limit_prefix", "http_local_rate_limiter")
+                "envoy_local_http_ratelimit_prefix", "http_local_rate_limiter")
         ).build());
         insRlT2.put("envoy_cluster_ratelimit_over_limit", SampleFamilyBuilder.newBuilder(
             sample("envoy_cluster_ratelimit_over_limit", 9, 120_000L,
@@ -705,7 +839,7 @@ class EnvoyGatewayMonitoringRulesTest {
         assertEquals("envoy-gateway::eg.default", readField(unstructuredOut, "service"));
         assertNull(readField(unstructuredOut, "endpoint"));
 
-        // 7. Fast response_code=0 (no HTTP response sent before abort/disconnect) -> NOT aborted, enters :0 bucket
+        // 7. Fast HTTP response_code=0 (no HTTP response sent before abort/disconnect) -> NOT aborted, enters :0 bucket
         final ExecutionContext zeroFast = executeLal(
             compiled, filterSpec, "", accessLog("0", "-", "-", "-", "12",
                 "httproute/default/backend/rule/0", "eg-route", "envoy-pod-6"));
@@ -714,7 +848,7 @@ class EnvoyGatewayMonitoringRulesTest {
         final LogBuilder zeroFastOut = (LogBuilder) zeroFast.output();
         assertEquals("0", readTags(zeroFastOut).get("http.status_code"));
 
-        // 8. Slow response_code=0 (duration=1500, flags="-") -> enters :0 error bucket, not :slow
+        // 8. Slow HTTP response_code=0 (duration=1500, flags="-") -> enters :0 error bucket, not :slow
         final ExecutionContext zeroSlow = executeLal(
             compiled, filterSpec, "", accessLogWithService("envoy-gateway::eg-zero-slow.default",
                 "0", "-", "-", "-", "1500", "httproute/default/backend/rule/0", "eg-route", "envoy-pod-7"));
@@ -722,6 +856,28 @@ class EnvoyGatewayMonitoringRulesTest {
         assertEquals(7, saved[0]);
         final LogBuilder zeroSlowOut = (LogBuilder) zeroSlow.output();
         assertEquals("0", readTags(zeroSlowOut).get("http.status_code"));
+
+        // 9. Healthy TCP/TLS connections (response_code=0, protocol="-", no flags/failure) -> aborted (fast & long-lived)
+        final ExecutionContext tcpHealthyFast = executeLal(
+            compiled, filterSpec, "", accessLogWithProtocol("envoy-gateway::eg.default", "0", "-",
+                "-", "-", "-", "12", "tcproute/default/eg-tcp/rule/0", "-", "envoy-pod-8"));
+        assertTrue(tcpHealthyFast.shouldAbort());
+        final ExecutionContext tcpHealthyLong = executeLal(
+            compiled, filterSpec, "", accessLogWithProtocol("envoy-gateway::eg.default", "0", "-",
+                "-", "-", "-", "60000", "tcproute/default/eg-tcp/rule/0", "-", "envoy-pod-9"));
+        assertTrue(tcpHealthyLong.shouldAbort());
+        assertEquals(7, saved[0]);
+
+        // 10. Failed TCP/TLS connection (response_code=0, protocol="-", response_flags="UF") -> kept, no http.status_code=0
+        final ExecutionContext tcpFailed = executeLal(
+            compiled, filterSpec, "", accessLogWithProtocol("envoy-gateway::eg.default", "0", "-",
+                "UF", "-", "-", "25", "tcproute/default/eg-tcp/rule/0", "-", "envoy-pod-10"));
+        assertFalse(tcpFailed.shouldAbort());
+        assertEquals(8, saved[0]);
+        final LogBuilder tcpFailedOut = (LogBuilder) tcpFailed.output();
+        final Map<String, String> tcpFailedTags = readTags(tcpFailedOut);
+        assertFalse(tcpFailedTags.containsKey("http.status_code"));
+        assertEquals("UF", tcpFailedTags.get("response.flag"));
 
         final Set<String> samplerIds = readSamplerIds(filterSpec);
         assertTrue(samplerIds.contains("envoy-gateway::eg.default:503"));
@@ -933,11 +1089,25 @@ class EnvoyGatewayMonitoringRulesTest {
                                                 final String cluster,
                                                 final String route,
                                                 final String podName) {
+        return accessLogWithProtocol(serviceName, status, "HTTP/1.1", flags, upFail, termDetails,
+            duration, cluster, route, podName);
+    }
+
+    private static LogData accessLogWithProtocol(final String serviceName,
+                                                 final String status,
+                                                 final String protocol,
+                                                 final String flags,
+                                                 final String upFail,
+                                                 final String termDetails,
+                                                 final String duration,
+                                                 final String cluster,
+                                                 final String route,
+                                                 final String podName) {
         final Map<String, String> attrs = new LinkedHashMap<>();
         attrs.put("start_time", "2026-12-25T03:00:00.000Z");
         attrs.put("method", "GET");
         attrs.put("x-envoy-origin-path", "/api/v1/items");
-        attrs.put("protocol", "HTTP/1.1");
+        attrs.put("protocol", protocol);
         attrs.put("response_code", status);
         attrs.put("response_flags", flags);
         attrs.put("response_code_details", "via_upstream");

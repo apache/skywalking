@@ -122,6 +122,8 @@ catalog:
                 path: "/en/setup/backend/backend-aws-api-gateway-monitoring"
               - name: "Kong Monitoring"
                 path: "/en/setup/backend/backend-kong-monitoring"
+              - name: "Envoy Gateway Monitoring"
+                path: "/en/setup/backend/backend-envoy-gateway-monitoring"
           - name: "Database Monitoring"
             catalog:
               - name: "MySQL/MariaDB Server"
@@ -170,8 +172,6 @@ catalog:
                 path: "/en/setup/backend/ai-agent-conversation"
               - name: "Agent Router (Envoy AI Gateway)"
                 path: "/en/setup/backend/backend-envoy-ai-gateway-monitoring"
-              - name: "Envoy Gateway Monitoring"
-                path: "/en/setup/backend/backend-envoy-gateway-monitoring"
           - name: "Self Observability"
             catalog:
               - name: "OAP self telemetry"

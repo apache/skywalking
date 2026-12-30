@@ -37,6 +37,8 @@ spec:
   provider:
     type: Kubernetes
     kubernetes:
+      envoyDeployment:
+        replicas: 2
       envoyService:
         type: ClusterIP
   telemetry:
@@ -113,6 +115,12 @@ spec:
     - name: http
       protocol: HTTP
       port: 80
+    - name: tcp
+      protocol: TCP
+      port: 9000
+      allowedRoutes:
+        kinds:
+          - kind: TCPRoute
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -189,3 +197,35 @@ spec:
       backendRefs:
         - name: backend
           port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TCPRoute
+metadata:
+  name: eg-tcp-route
+  namespace: default
+spec:
+  parentRefs:
+    - name: eg
+      sectionName: tcp
+  rules:
+    - backendRefs:
+        - name: backend
+          port: 80
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: eg-local-ratelimit
+  namespace: default
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: eg-route
+  rateLimit:
+    type: Local
+    local:
+      rules:
+        - limit:
+            requests: 2
+            unit: Second

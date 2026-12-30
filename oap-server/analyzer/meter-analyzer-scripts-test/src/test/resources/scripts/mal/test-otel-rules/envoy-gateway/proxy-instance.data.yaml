@@ -21,6 +21,11 @@ input:
         service_instance_id: 'envoy-eg-pod-1'
         envoy_http_conn_manager_prefix: 'http-10080'
       value: 40.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_http_conn_manager_prefix: 'eg-stats-http'
+      value: 999.0
   envoy_http_downstream_rq_xx:
     - labels:
         service_name: 'eg.default'
@@ -81,7 +86,18 @@ input:
     - labels:
         service_name: 'eg.default'
         service_instance_id: 'envoy-eg-pod-1'
+        envoy_listener_address: '0.0.0.0_10080'
       value: 12.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_listener_address: '0.0.0.0_19001'
+      value: 2.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_listener_address: '0.0.0.0_19003'
+      value: 1.0
   envoy_http_downstream_cx_rx_bytes_total:
     - labels:
         service_name: 'eg.default'
@@ -98,16 +114,19 @@ input:
     - labels:
         service_name: 'eg.default'
         service_instance_id: 'envoy-eg-pod-1'
+        envoy_tcp_prefix: 'tcp_0.0.0.0_9000'
       value: 20.0
   envoy_tcp_downstream_cx_rx_bytes_total:
     - labels:
         service_name: 'eg.default'
         service_instance_id: 'envoy-eg-pod-1'
+        envoy_tcp_prefix: 'tcp_0.0.0.0_9000'
       value: 2000.0
   envoy_tcp_downstream_cx_tx_bytes_total:
     - labels:
         service_name: 'eg.default'
         service_instance_id: 'envoy-eg-pod-1'
+        envoy_tcp_prefix: 'tcp_0.0.0.0_9000'
       value: 4000.0
   envoy_cluster_upstream_rq_total:
     - labels:
@@ -115,6 +134,11 @@ input:
         service_instance_id: 'envoy-eg-pod-1'
         envoy_cluster_name: 'httproute/default/eg-route/rule/0'
       value: 40.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'default/eg'
+      value: 500.0
   envoy_cluster_upstream_rq_xx:
     - labels:
         service_name: 'eg.default'
@@ -181,7 +205,7 @@ input:
     - labels:
         service_name: 'eg.default'
         service_instance_id: 'envoy-eg-pod-1'
-        envoy_local_rate_limit_prefix: 'http_local_rate_limiter'
+        envoy_local_http_ratelimit_prefix: 'http_local_rate_limiter'
       value: 4.0
   envoy_cluster_ratelimit_over_limit:
     - labels:
@@ -239,3 +263,356 @@ input:
         service_name: 'eg.default'
         service_instance_id: 'envoy-eg-pod-1'
       value: 2.0
+expected:
+  meter_envoy_gw_ins_downstream_http_rps:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 10.0
+  meter_envoy_gw_ins_downstream_http_status_rps:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_response_code_class: '2'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 10.0
+  meter_envoy_gw_ins_downstream_http_latency_avg:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 20.0
+  meter_envoy_gw_ins_downstream_http_latency_percentile:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          le: '10'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 30.0
+      - labels:
+          le: '100'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 50.0
+      - labels:
+          le: '5'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 10.0
+      - labels:
+          le: '50'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 40.0
+      - labels:
+          le: '9223372036854775807'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 50.0
+  meter_envoy_gw_ins_downstream_http_cx_active:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 12.0
+  meter_envoy_gw_ins_downstream_cx_active:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 12.0
+  meter_envoy_gw_ins_downstream_http_rx_bytes_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 1000.0
+  meter_envoy_gw_ins_downstream_http_tx_bytes_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 2000.0
+  meter_envoy_gw_ins_downstream_tcp_cx_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 5.0
+  meter_envoy_gw_ins_downstream_tcp_rx_bytes_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 500.0
+  meter_envoy_gw_ins_downstream_tcp_tx_bytes_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 1000.0
+  meter_envoy_gw_ins_upstream_rq_rps:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 10.0
+  meter_envoy_gw_ins_upstream_rq_status_rps:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_response_code_class: '2'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 10.0
+  meter_envoy_gw_ins_upstream_latency_percentile:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          le: '10'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 30.0
+      - labels:
+          le: '100'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 50.0
+      - labels:
+          le: '5'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 10.0
+      - labels:
+          le: '50'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 40.0
+      - labels:
+          le: '9223372036854775807'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 50.0
+  meter_envoy_gw_ins_upstream_cx_active:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 6.0
+  meter_envoy_gw_ins_upstream_rq_timeout_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 60.0
+  meter_envoy_gw_ins_upstream_rq_retry_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 60.0
+  meter_envoy_gw_ins_upstream_cx_connect_fail_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 60.0
+  meter_envoy_gw_ins_ratelimit_limited_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 120.0
+  meter_envoy_gw_ins_xds_connected_state:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 1.0
+  meter_envoy_gw_ins_warming_clusters:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 0.0
+  meter_envoy_gw_ins_xds_update_rejected_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 120.0
+  meter_envoy_gw_ins_tls_cert_expire_remaining_days:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 30.0
+  meter_envoy_gw_ins_server_live:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 1.0
+  meter_envoy_gw_ins_server_uptime:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 3600.0
+  meter_envoy_gw_ins_memory_allocated:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 1.6777216E7
+  meter_envoy_gw_ins_memory_heap_size:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 3.3554432E7
+  meter_envoy_gw_ins_worker_threads:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway::eg.default'
+        instance: 'envoy-eg-pod-1'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 2.0

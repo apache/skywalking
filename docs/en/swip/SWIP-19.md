@@ -40,7 +40,7 @@ stalls in a control-plane `watchable` queue, fails translation, hits Kubernetes 
 status or resource reconciliation, or fails a remote Wasm fetch, no new xDS snapshot is pushed and data-plane
 connectivity metrics remain green while configuration changes silently fail to take effect.
 
-This SWIP proposes first-class Envoy Gateway observability in SkyWalking across both planes:
+This SWIP added first-class Envoy Gateway observability in SkyWalking across both planes:
 
 1. **Control-plane metrics monitoring (`Layer.ENVOY_GATEWAY_CP`)** via OpenTelemetry Collector scraping
    `:19001/metrics` and exporting OTLP to SkyWalking OAP.
@@ -111,7 +111,7 @@ Envoy Gateway versions without extra proxy bootstrap flags, and captures control
 native `xds_*`, `watchable_*`, `status_*`, and `resource_*` series. Structured access logs and distributed
 traces are pushed directly from Envoy's native OTLP sinks to SkyWalking OAP (`:11800`).
 
-## Proposed Changes
+## Implemented Changes
 
 ### 1. Two New Layers: `ENVOY_GATEWAY_CP` and `ENVOY_GATEWAY`
 
@@ -127,7 +127,7 @@ Why two layers instead of one:
 - Separating `ENVOY_GATEWAY_CP` and `ENVOY_GATEWAY` follows the established `MESH_CP` / `MESH_DP` split
   while placing both entries under the `Gateways` menu group in Horizon UI.
 
-Register two normal built-in layers (`isNormal = true`) in `Layer.java`:
+Registered two normal built-in layers (`isNormal = true`) in `Layer.java`:
 
 ```java
 /**
@@ -189,14 +189,19 @@ exposition, xDS control stream, and telemetry exporters. All data-plane MAL rule
 - Internal HTTP Connection Manager prefixes: `envoy_http_conn_manager_prefix` matching
   `admin|eg-stats-http|eg-ready-http` (preventing Kubernetes `/ready` probes on `:19003` and
   `/stats/prometheus` scrapes on `:19001` from inflating gateway HTTP traffic).
+- Internal listener addresses on `downstream_cx_active`: `envoy_listener_address` matching
+  `.*_(19001|19003)` (preventing stats scrapes on `:19001` and readiness probes on `:19003` from
+  counting as client connections).
 - Internal clusters: `envoy_cluster_name` matching
   `xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*` (preventing
   control-plane xDS, Wasm fetch, global rate-limit, empty synthetic, SDS, and telemetry export streams from
-  appearing as user `Endpoint`s or polluting upstream request metrics).
+  appearing as user `Endpoint`s or polluting upstream request metrics), plus the gateway's own zone-aware
+  local cluster (`<namespace>/<gateway>` in default mode, or `<gatewayclass>` when `mergeGateways: true`,
+  compared dynamically against `service_name` so real `mergeBackends` clusters of the same shape are preserved).
 
 #### 2.3 Service Hierarchy (`hierarchy-definition.yml`)
 
-Extend `oap-server/server-starter/src/main/resources/hierarchy-definition.yml` so operators can jump across
+Extended `oap-server/server-starter/src/main/resources/hierarchy-definition.yml` so operators can jump across
 the traced gateway in `OTLP_GENERAL`, an AI Gateway layered on top in `ENVOY_AI_GATEWAY`, the gateway and
 control-plane infrastructure in `ENVOY_GATEWAY` / `ENVOY_GATEWAY_CP`, and Kubernetes services in
 `K8S_SERVICE`:
@@ -229,7 +234,9 @@ layer-levels:
 ```
 
 When `<gateway>.<namespace>` is used as `service.name` (Envoy Gateway's default OTLP tracing naming
-scheme, matching `K8S_SERVICE` naming in `GatewayNamespace` deployment mode or custom `envoyService.name`),
+scheme, matching `K8S_SERVICE` out of the box in `GatewayNamespace` deploy mode — or in default
+`ControllerNamespace` mode only when the `Gateway` itself also lives in the controller namespace with
+`EnvoyProxy.spec.provider.kubernetes.envoyService.name: <gateway>`),
 `OTLP_GENERAL` links to `ENVOY_GATEWAY` via `short-name` (and `ENVOY_GATEWAY` / `ENVOY_GATEWAY_CP` link to
 `K8S_SERVICE` via `short-name`), while `ENVOY_AI_GATEWAY` (which defaults `OTEL_SERVICE_NAME` to
 `<gateway>`) auto-matches `<gateway>.<namespace>` via `lower-short-name-remove-ns`. `OTLP_GENERAL` does not
@@ -238,8 +245,8 @@ link directly to `K8S_SERVICE` here, avoiding false edges for unrelated OTLP ser
 
 ### 3. MAL Rules for OTLP / Prometheus Metrics
 
-Create five rule files under `oap-server/server-starter/src/main/resources/otel-rules/envoy-gateway/`
-and enable `envoy-gateway/*` by default in `application.yml` (`enabledOtelMetricsRules`):
+Added five rule files under `oap-server/server-starter/src/main/resources/otel-rules/envoy-gateway/`
+and enabled `envoy-gateway/*` by default in `application.yml` (`enabledOtelMetricsRules`):
 
 | File | Layer | Scope (`expSuffix`) | Metric Prefix |
 |---|---|---|---|
@@ -262,11 +269,12 @@ and enable `envoy-gateway/*` by default in `application.yml` (`enabledOtelMetric
    `.sum(['le', ...])` before `.histogram(...)` so `PercentileFunction` sums non-negative bucket counts
    across all pods. For scalar `*_latency_avg` rules, `.rate('PT1M')` runs directly on raw samples (which
    already carry `service_instance_id`) before `.sum([...])` so `MALMetadataExtractor` does not retain
-   `service_instance_id` and misclassify the metric as `LABELED_VALUE`. Similarly, binary `+` expressions
-   compute `.rate('PT1M')` on each branch first and then `.sum(...)` each branch to the exact same label
-   set (`['service_name', 'service_instance_id']` for service and instance rules, and
-   `['service_name', 'envoy_cluster_name', 'service_instance_id']` for endpoint rules) before adding,
-   because MAL only adds samples with identical label sets; retaining `service_instance_id` on service and
+   `service_instance_id` and misclassify the metric as `LABELED_VALUE`. For binary `+` expressions,
+   `proxy-service.yaml` and `proxy-instance.yaml` (`ratelimit_limited_rate`, `xds_update_rejected_rate`)
+   apply `.rate('PT1M').sum(['service_name', 'service_instance_id'])` on each branch, while
+   `proxy-endpoint.yaml` (`circuit_breaker_overflow_rate`) applies
+   `.sum(['service_name', 'service_instance_id', 'envoy_cluster_name']).rate('PT1M')` on each branch before
+   adding, so both branches share the exact same label set; retaining `service_instance_id` on service and
    endpoint rules preserves `LABELED_VALUE` for cross-pod `aggregate_labels(..., sum)` at query time. OAP's
    `OpenTelemetryMetricRequestProcessor` evaluates MAL per pod `ResourceMetrics` (a single
    `service_instance_id`): if one branch is empty `SampleFamily.plus` returns the non-empty branch, and
@@ -286,7 +294,10 @@ and enable `envoy-gateway/*` by default in `application.yml` (`enabledOtelMetric
 
 All control-plane metrics below are scraped from `envoy-gateway`'s `:19001/metrics` endpoint via the
 OpenTelemetry Collector; version- or feature-dependent widgets (such as fast-path refresh, debounce, NACK,
-and Wasm fetch metrics) use `visibleWhen: { "kind": "mqe", "op": "exists" }` in Horizon UI.
+and Wasm fetch metrics) use `visibleWhen: { "kind": "mqe", "op": "exists" }` in Horizon UI. On Envoy Gateway
+`v1.10.1`, three `xds_*` metrics do not exist yet and require a release after `v1.10.1`:
+`xds_snapshot_publications_total`, `xds_endpoint_refresh_duration_seconds`, and
+`xds_endpoint_refresh_skipped_total`.
 
 | Metric (`meter_envoy_gw_cp_{sv,ins}_*`) | Unit | Source Metric & MAL Sketch | Description |
 |---|---|---|---|
@@ -305,7 +316,7 @@ and Wasm fetch metrics) use `visibleWhen: { "kind": "mqe", "op": "exists" }` in 
 | `resource_apply_rate` | ops/s | `resource_apply_total` by `kind`, `status` (`name` stripped, `.rate('PT1M')`) | Managed K8s infra resource applies/s by kind and status |
 | `resource_apply_latency_percentile` | ms | `resource_apply_duration_seconds` (`.histogram().histogram_percentile([50,75,90,95,99])`) | Managed K8s resource apply latency percentiles |
 | `resource_delete_rate` | ops/s | `resource_delete_total` by `kind`, `status` (`name` stripped, `.rate('PT1M')`) | Managed K8s infra resource deletes/s by kind and status |
-| `reconcile_debounce_pending` | count | `reconcile_debounce_pending` | Merged enqueue requests per flushed debounce batch |
+| `reconcile_debounce_pending` | count | `reconcile_debounce_pending.max(['service_name']).downsampling(MAX)` (service; instance uses `.avg(...)`) | Merged enqueue requests per flushed debounce batch (MAX avoids standby dilution under leader election) |
 | `reconcile_debounce_delay_percentile` | ms | `reconcile_debounce_delay_seconds` (`.histogram().histogram_percentile([50,90,99])`) | Debounce hold delay percentiles |
 | `wasm_cache_entries` | count | `wasm_cache_entries.max([...]).downsampling(MAX)` | Cached remote Wasm modules |
 | `wasm_remote_fetch_rate` | ops/min | `wasm_remote_fetch_total` by `status` (`.rate('PT1M') * 60`) | Remote Wasm module fetches/min by status |
@@ -328,7 +339,7 @@ and Wasm fetch metrics) use `visibleWhen: { "kind": "mqe", "op": "exists" }` in 
 | `downstream_http_latency_avg` | ms | `envoy_http_downstream_rq_time_sum.rate('PT1M').safeDiv(envoy_http_downstream_rq_time_count.rate('PT1M').valueGreater(0))` | Average downstream HTTP request duration |
 | `downstream_http_latency_percentile` | ms | `envoy_http_downstream_rq_time` (`.histogram('le', TimeUnit.MILLISECONDS).histogram_percentile([50,75,90,95,99])`) | Downstream HTTP latency percentiles (P50–P99) |
 | `downstream_http_cx_active` | count | `envoy_http_downstream_cx_active` (internal HCM excluded) | Active downstream HTTP connections |
-| `downstream_cx_active` | count | `envoy_listener_downstream_cx_active` | Total active downstream listener connections (HTTP + TCP/TLS) |
+| `downstream_cx_active` | count | `envoy_listener_downstream_cx_active` (internal listeners `19001`/`19003` excluded) | Total active downstream listener connections (HTTP + TCP/TLS) |
 | `downstream_http_rx_bytes_rate` | bytes/s | `envoy_http_downstream_cx_rx_bytes_total` (`.rate('PT1M')`) | Downstream HTTP ingress bandwidth |
 | `downstream_http_tx_bytes_rate` | bytes/s | `envoy_http_downstream_cx_tx_bytes_total` (`.rate('PT1M')`) | Downstream HTTP egress bandwidth |
 | `downstream_tcp_cx_rate` | conn/s | `envoy_tcp_downstream_cx_total` (`.rate('PT1M')`) | New downstream TCP connections/s |
@@ -364,10 +375,10 @@ and Wasm fetch metrics) use `visibleWhen: { "kind": "mqe", "op": "exists" }` in 
 | `upstream_rx_bytes_rate` | bytes/s | `envoy_cluster_upstream_cx_rx_bytes_total` (`.rate('PT1M')`) | Upstream response bytes/s received |
 | `upstream_tx_bytes_rate` | bytes/s | `envoy_cluster_upstream_cx_tx_bytes_total` (`.rate('PT1M')`) | Upstream request bytes/s transmitted |
 | `membership_total` | count | `envoy_cluster_membership_total` (`.avg(['service_name', 'envoy_cluster_name'])`) | Total upstream endpoints in cluster |
-| `membership_healthy` | count | `envoy_cluster_membership_healthy` (`.avg(['service_name', 'envoy_cluster_name'])`) | Healthy upstream endpoints in cluster |
-| `membership_degraded` | count | `envoy_cluster_membership_degraded` (`.avg(['service_name', 'envoy_cluster_name'])`) | Degraded upstream endpoints in cluster |
-| `outlier_ejections_active` | count | `envoy_cluster_outlier_detection_ejections_active` (`.avg(['service_name', 'envoy_cluster_name'])`) | Currently ejected upstream endpoints |
-| `circuit_breaker_overflow_rate` | count/min | `(envoy_cluster_upstream_cx_overflow.rate('PT1M').sum(['service_name', 'envoy_cluster_name', 'service_instance_id']) + envoy_cluster_upstream_rq_pending_overflow.rate('PT1M').sum(['service_name', 'envoy_cluster_name', 'service_instance_id'])) * 60` | Circuit-breaker connection and pending-request overflows/min |
+| `membership_healthy` | count | `envoy_cluster_membership_healthy` (`.min(['service_name', 'envoy_cluster_name']).downsampling(MIN)`) | Healthy upstream endpoints in cluster (MIN surfaces partial outages) |
+| `membership_degraded` | count | `envoy_cluster_membership_degraded` (`.max(['service_name', 'envoy_cluster_name']).downsampling(MAX)`) | Degraded upstream endpoints in cluster |
+| `outlier_ejections_active` | count | `envoy_cluster_outlier_detection_ejections_active` (`.max(['service_name', 'envoy_cluster_name']).downsampling(MAX)`) | Currently ejected upstream endpoints |
+| `circuit_breaker_overflow_rate` | count/min | `(envoy_cluster_upstream_cx_overflow.sum(['service_name', 'service_instance_id', 'envoy_cluster_name']).rate('PT1M') + envoy_cluster_upstream_rq_pending_overflow.sum(['service_name', 'service_instance_id', 'envoy_cluster_name']).rate('PT1M')) * 60` | Circuit-breaker connection and pending-request overflows/min |
 | `upstream_rq_timeout_rate` | req/min | `envoy_cluster_upstream_rq_timeout` (`.rate('PT1M') * 60`) | Upstream request timeouts/min |
 | `upstream_rq_retry_rate` | req/min | `envoy_cluster_upstream_rq_retry` (`.rate('PT1M') * 60`) | Upstream retries/min |
 
@@ -412,23 +423,25 @@ OTLP `LogRecord.trace_id` and `LogRecord.span_id` fields, which `OpenTelemetryLo
 
 #### LAL Rule (`oap-server/server-starter/src/main/resources/lal/envoy-gateway.yaml`)
 
-Enable `envoy-gateway` in `log-analyzer.default.lalFiles` in `application.yml`. Leave
+Enabled `envoy-gateway` in `log-analyzer.default.lalFiles` in `application.yml`. Left
 `receiver-otel.default.otlpLogSearchableTags` at its existing default (`level,severity,ai_route_type`) so
 non-gateway OTLP logs do not incur extra tag-indexing overhead; operators who want searchable tags and
 autocomplete for `http.status_code` and `response.flag` can opt in via
 `SW_OTEL_LOG_SEARCHABLE_TAG_KEYS=level,severity,ai_route_type,http.status_code,response.flag`.
 
-To prevent storage bloat on high-throughput gateways while retaining diagnostic evidence, the proposed LAL
-rule persists only **abnormal or slow requests** under rate-limited samplers:
+To prevent storage bloat on high-throughput gateways while retaining diagnostic evidence, the implemented
+LAL rule persists only **abnormal or slow requests** under rate-limited samplers:
 
-1. **HTTP error responses** (`response_code < 100` or `>= 400`, including `0` when Envoy sends no HTTP response before disconnect/abort) — sampled up to `6000 rpm` per
+1. **HTTP error responses** (`response_code < 100` or `>= 400`, including `0` when `protocol != "-"` because Envoy sent no HTTP response before disconnect/abort) — sampled up to `6000 rpm` per
    `(service, response_code)`.
 2. **Envoy response flags or transport failures** (non-empty `response_flags` such as `UF`, `UO`, `UT`,
    `NR`, `RL`, `UH`, or non-empty `upstream_transport_failure_reason` /
-   `connection_termination_details`) — sampled up to `6000 rpm` per `(service, response_flags)`.
-3. **Slow requests** (`duration >= 1000` ms) — sampled up to `1800 rpm` per service.
+   `connection_termination_details`) — sampled up to `6000 rpm` per `(service, response_flags)`. Failed
+   TCP/TLS connections (`response_code == 0`, `protocol == "-"`) are kept without emitting a synthetic
+   `http.status_code=0` tag.
+3. **Slow HTTP requests** (`duration >= 1000` ms, excluding healthy TCP/TLS connections with `protocol == "-"`) — sampled up to `1800 rpm` per service.
 4. **Unstructured text logs** (all five structured filter attributes empty `""`, e.g., a custom `format.text`) — sampled up to `1800 rpm` per service under `:unstructured` so logs are not silently dropped.
-5. Routine fast `2xx`/`3xx` structured logs with no Envoy failure flags are dropped at ingest.
+5. Routine fast `2xx`/`3xx` HTTP structured logs and healthy TCP/TLS logs (`response_code == 0`, `protocol == "-"`) with no Envoy failure flags are dropped at ingest.
 
 ```yaml
 rules:
@@ -437,6 +450,7 @@ rules:
     dsl: |
       filter {
         def status = tag("response_code")
+        def proto = tag("protocol")
         def flags = tag("response_flags")
         def upFail = tag("upstream_transport_failure_reason")
         def termDetails = tag("connection_termination_details")
@@ -446,11 +460,11 @@ rules:
         def rawService = log.service
 
         if ((status != "" || flags != "" || upFail != "" || termDetails != "" || dur != "")
-            && (status == "" || status == "-" || ((status as Integer) >= 100 && (status as Integer) < 400))
+            && ((status == "0" && proto == "-") || status == "" || status == "-" || ((status as Integer) >= 100 && (status as Integer) < 400))
             && (flags == "" || flags == "-")
             && (upFail == "" || upFail == "-")
             && (termDetails == "" || termDetails == "-")
-            && (dur == "" || dur == "-" || (dur as Long) < 1000)) {
+            && ((status == "0" && proto == "-") || dur == "" || dur == "-" || (dur as Long) < 1000)) {
           abort {}
         }
 
@@ -465,7 +479,7 @@ rules:
           if (cluster != "" && cluster != "-") {
             endpoint cluster
           }
-          if (status != "" && status != "-") {
+          if (status != "" && status != "-" && !(status == "0" && proto == "-")) {
             tag 'http.status_code': status
           }
           if (flags != "" && flags != "-") {
@@ -483,7 +497,7 @@ rules:
               rateLimit("${log.service}:${flags}") {
                 rpm 6000
               }
-            } else if (status != "" && status != "-" && ((status as Integer) < 100 || (status as Integer) >= 400)) {
+            } else if (!(status == "0" && proto == "-") && status != "" && status != "-" && ((status as Integer) < 100 || (status as Integer) >= 400)) {
               rateLimit("${log.service}:${status}") {
                 rpm 6000
               }
@@ -531,7 +545,7 @@ span per request directly to OAP (`:11800`):
 
 ### 6. Horizon UI Layer Templates (`apache/skywalking-horizon-ui`)
 
-Add two bundled layer templates (plus localized `.i18n.*.json` companions) under
+Added two bundled layer templates (plus localized `.i18n.*.json` companions) under
 `apps/bff/src/bundled_templates/layers/` in `apache/skywalking-horizon-ui`, both placed in
 `group: "Gateways"`:
 
@@ -574,13 +588,15 @@ Add two bundled layer templates (plus localized `.i18n.*.json` companions) under
 
 ### 7. E2E Testing and Configuration Sync
 
-1. Add an OAP E2E test suite under `test/e2e-v2/cases/envoy-gateway/` verifying:
+1. Added an OAP E2E test suite under `test/e2e-v2/cases/envoy-gateway/` verifying:
    - `ENVOY_GATEWAY_CP` service and instance metrics via OpenTelemetry Collector scrape (`swctl service ls --layer ENVOY_GATEWAY_CP`
      and `swctl metrics exec` assertions).
-   - `ENVOY_GATEWAY` service, instance, and endpoint (`httproute/...`) metrics, internal cluster exclusion,
-     and LAL abnormal access log persistence + normal `200` log dropping.
+   - `ENVOY_GATEWAY` service, multi-pod proxy instances (`replicas: 2`), and endpoint (`httproute/...`,
+     `tcproute/.../rule/-1`) metrics, local (`<namespace>/<gateway>`) and internal cluster exclusion,
+     rate-limiting/TCP metrics, and LAL abnormal access log persistence + healthy HTTP `200` and TCP
+     `status=0, protocol="-"` log dropping.
    - Service Hierarchy linkage between `OTLP_GENERAL` and `ENVOY_GATEWAY` (plus `ENVOY_GATEWAY` / `ENVOY_GATEWAY_CP` to `K8S_SERVICE` and `ENVOY_AI_GATEWAY` rules verified by `HierarchyRuleExecutionTest` and `EnvoyGatewayMonitoringRulesTest`).
-2. Sync default `application.yml` additions (`envoy-gateway/*` in `enabledOtelMetricsRules` and
+2. Synced default `application.yml` additions (`envoy-gateway/*` in `enabledOtelMetricsRules` and
    `envoy-gateway` in `lalFiles`) to `test/e2e-v2/cases/storage/expected/config-dump.yml`.
    `receiver-otel.default.otlpLogSearchableTags` remains unchanged.
 
@@ -601,7 +617,7 @@ No new dependencies. All metrics, access logs, and traces are ingested through S
   (`level,severity,ai_route_type`), so non-gateway OTLP logs incur no additional indexing cost. Operators
   who want indexed search and autocomplete for gateway `http.status_code` and `response.flag` tags can
   opt in with `SW_OTEL_LOG_SEARCHABLE_TAG_KEYS=level,severity,ai_route_type,http.status_code,response.flag`.
-- **GraalVM Native-Image Distribution:** All proposed MAL closures, LAL rules, and `hierarchy-definition.yml`
+- **GraalVM Native-Image Distribution:** All shipped MAL closures, LAL rules, and `hierarchy-definition.yml`
   auto-matching expressions use only compile-time whitelisted v2 DSL constructs, so the GraalVM precompiler
   compiles them into static bytecode at build time without reflection or runtime class generation.
 

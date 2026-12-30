@@ -93,12 +93,17 @@ cases:
     expected: expected/service-dp.yml
   - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway::eg.default
     expected: expected/instance.yml
-  # Verify route cluster exists, no internal cluster leaked, and no OTLP span endpoint mixed in
+  - query: swctl --display json --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql instance ls --service-name=envoy-gateway::eg.default | jq 'length'
+    expected: expected/instance-count.yml
+  # Verify route clusters exist, no unexpected/local/internal cluster leaked, and no OTLP span endpoint mixed in
   - query: |
       swctl --display json --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql endpoint ls --service-name=envoy-gateway::eg.default | jq '{
         hasRoute: (any(.[]; .name == "httproute/default/eg-route/rule/0")),
+        hasTcpRoute: (any(.[]; .name == "tcproute/default/eg-tcp-route/rule/-1")),
+        hasLocalClusterLeak: (any(.[]; .name == "default/eg")),
         hasInternalLeak: (any(.[]; (.name | test("^(xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*)$")))),
-        hasOtlpSpanLeak: (any(.[]; .name == "ingress"))
+        hasOtlpSpanLeak: (any(.[]; .name == "ingress")),
+        unexpectedEndpoints: ([.[].name] - ["httproute/default/eg-route/rule/0", "tcproute/default/eg-tcp-route/rule/-1"])
       }' | yq -P
     expected: expected/endpoint-check.yml
 
@@ -114,6 +119,10 @@ cases:
   - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression=meter_envoy_gw_sv_xds_connected_state --service-name=envoy-gateway::eg.default
     expected: expected/metrics-has-value.yml
   - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_sv_server_live,sum)' --service-name=envoy-gateway::eg.default
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_sv_ratelimit_limited_rate,sum)' --service-name=envoy-gateway::eg.default
+    expected: expected/metrics-has-value.yml
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression='aggregate_labels(meter_envoy_gw_sv_downstream_tcp_cx_rate,sum)' --service-name=envoy-gateway::eg.default
     expected: expected/metrics-has-value.yml
   - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql metrics exec --expression=meter_envoy_gw_sv_downstream_http_latency_percentile --service-name=envoy-gateway::eg.default
     expected: expected/metrics-has-value-label.yml
@@ -181,6 +190,15 @@ cases:
   # Fast 200 logs without failure flags are dropped at ingest
   - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql logs ls --service-name=envoy-gateway::eg.default --tags=http.status_code=200
     expected: expected/logs-empty.yml
+  # Healthy TCP connection logs (response_code=0, protocol="-") are dropped at ingest
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql logs ls --service-name=envoy-gateway::eg.default --tags=http.status_code=0
+    expected: expected/logs-empty.yml
+  # Falsifiable check: any non-aborted healthy TCP log would carry the TCPRoute endpoint
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql logs ls --service-name=envoy-gateway::eg.default --endpoint-name=tcproute/default/eg-tcp-route/rule/-1
+    expected: expected/logs-empty.yml
+  # Rate-limited 429 requests from BackendTrafficPolicy are persisted with searchable tag http.status_code=429
+  - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql logs ls --service-name=envoy-gateway::eg.default --tags=http.status_code=429
+    expected: expected/logs-429.yml
 
   # ===================== Service Hierarchy =====================
   - query: swctl --display yaml --base-url=http://${service_skywalking_oap_host}:${service_skywalking_oap_12800}/graphql hierarchy service --service-name=envoy-gateway::eg.default --layer=ENVOY_GATEWAY

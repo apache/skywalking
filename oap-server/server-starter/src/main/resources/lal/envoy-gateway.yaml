@@ -16,11 +16,11 @@
 # Envoy Gateway data-plane access log processing via OTLP.
 #
 # Keeps only abnormal or slow access logs under rate-limited samplers:
-#   - HTTP error responses (response_code < 100 or >= 400, including 0 when no HTTP response was sent): 6000 rpm per service:response_code
+#   - HTTP error responses (response_code < 100 or >= 400, including 0 when protocol != "-"): 6000 rpm per service:response_code
 #   - Envoy response flags or transport/termination failures: 6000 rpm per service:flag/failure
-#   - Slow requests (duration >= 1000 ms): 1800 rpm per service:slow
+#   - Slow HTTP requests (duration >= 1000 ms, excluding healthy TCP/TLS connections with protocol == "-"): 1800 rpm per service:slow
 #   - Unstructured text logs without any of the 5 structured filter attributes: 1800 rpm per service:unstructured
-# Routine fast 2xx/3xx logs without failure flags are dropped at ingest.
+# Routine fast 2xx/3xx HTTP logs and healthy TCP/TLS logs (response_code == 0, protocol == "-") without failure flags are dropped at ingest.
 
 rules:
   - name: envoy-gateway-access-log
@@ -28,6 +28,7 @@ rules:
     dsl: |
       filter {
         def status = tag("response_code")
+        def proto = tag("protocol")
         def flags = tag("response_flags")
         def upFail = tag("upstream_transport_failure_reason")
         def termDetails = tag("connection_termination_details")
@@ -37,11 +38,11 @@ rules:
         def rawService = log.service
 
         if ((status != "" || flags != "" || upFail != "" || termDetails != "" || dur != "")
-            && (status == "" || status == "-" || ((status as Integer) >= 100 && (status as Integer) < 400))
+            && ((status == "0" && proto == "-") || status == "" || status == "-" || ((status as Integer) >= 100 && (status as Integer) < 400))
             && (flags == "" || flags == "-")
             && (upFail == "" || upFail == "-")
             && (termDetails == "" || termDetails == "-")
-            && (dur == "" || dur == "-" || (dur as Long) < 1000)) {
+            && ((status == "0" && proto == "-") || dur == "" || dur == "-" || (dur as Long) < 1000)) {
           abort {}
         }
 
@@ -56,7 +57,7 @@ rules:
           if (cluster != "" && cluster != "-") {
             endpoint cluster
           }
-          if (status != "" && status != "-") {
+          if (status != "" && status != "-" && !(status == "0" && proto == "-")) {
             tag 'http.status_code': status
           }
           if (flags != "" && flags != "-") {
@@ -74,7 +75,7 @@ rules:
               rateLimit("${log.service}:${flags}") {
                 rpm 6000
               }
-            } else if (status != "" && status != "-" && ((status as Integer) < 100 || (status as Integer) >= 400)) {
+            } else if (!(status == "0" && proto == "-") && status != "" && status != "-" && ((status as Integer) < 100 || (status as Integer) >= 400)) {
               rateLimit("${log.service}:${status}") {
                 rpm 6000
               }

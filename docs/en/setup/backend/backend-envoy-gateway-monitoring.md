@@ -226,15 +226,33 @@ log-analyzer:
 | `ENVOY_GATEWAY` | `ServiceInstance` | `service_instance_id` (or `k8s.pod.name` in access logs) | `envoy-default-my-gateway-64f87c9d-7lm2q` |
 | `ENVOY_GATEWAY` | `Endpoint` | `envoy_cluster_name` | `httproute/default/backend/rule/0` |
 
-Data-plane rules exclude internal HTTP Connection Manager prefixes (`admin|eg-stats-http|eg-ready-http`) and internal
-clusters (`xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*`).
+Data-plane rules exclude internal HTTP Connection Manager prefixes (`admin|eg-stats-http|eg-ready-http`), internal
+listener addresses on ports `19001` and `19003` (`.*_(19001|19003)` on `downstream_cx_active`), internal clusters
+(`xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*`),
+and the gateway's own zone-aware local cluster (`<namespace>/<gateway>` in default mode, or `<gatewayclass>` when
+`mergeGateways: true`, compared dynamically against `service_name` so real `mergeBackends` clusters of the same
+`<namespace>/<name>` shape are preserved).
+
+> **Note on route names containing dots (`.`):** Envoy's default Prometheus stats tag extraction splits cluster stat
+> names on `.` (e.g. `^cluster\.((.+?)\.)`). A `HTTPRoute` or `TCPRoute` name containing a literal `.` breaks that
+> extraction, so its `envoy_cluster_*` metrics lose the full cluster name and do not match the expected endpoint.
+> Avoid dots in Gateway API route names when you want per-route upstream metrics.
 
 ## Metric Catalog
+
+> **Multi-pod queries:** Metrics that retain `service_instance_id` for cumulative counter safety store one series per
+> pod. When writing custom MQE queries for a service-wide or endpoint-wide total across pods, wrap the metric with
+> `aggregate_labels(<metric>, sum)` (applies to Control Plane, Data Plane Service, and Data Plane Endpoint sections).
 
 ### Control Plane (`ENVOY_GATEWAY_CP`)
 
 Prefix: `meter_envoy_gw_cp_sv_` (service) and `meter_envoy_gw_cp_ins_` (instance). Durations are converted from seconds
 to milliseconds.
+
+> **Version note:** On Envoy Gateway `v1.10.1`, the following three `xds_*` metrics do not exist yet and require a
+> release after `v1.10.1`: `xds_snapshot_publications_total` (`xds_snapshot_publish_rate`),
+> `xds_endpoint_refresh_duration_seconds` (`xds_endpoint_refresh_latency_percentile`), and
+> `xds_endpoint_refresh_skipped_total` (`xds_endpoint_refresh_skipped_rate`).
 
 | Metric Suffix | Unit | Description |
 |---|---|---|
@@ -253,7 +271,7 @@ to milliseconds.
 | `resource_apply_rate` | ops/s | Managed K8s resource applies/s by `kind` and `status` (`name` stripped) |
 | `resource_apply_latency_percentile` | ms | Managed K8s resource apply latency percentiles (P50/P75/P90/P95/P99) |
 | `resource_delete_rate` | ops/s | Managed K8s resource deletes/s by `kind` and `status` (`name` stripped) |
-| `reconcile_debounce_pending` | count | Pending enqueue count per flushed debounce batch |
+| `reconcile_debounce_pending` | count | Pending enqueue count per flushed debounce batch (service uses `MAX` for leader-elected HA) |
 | `reconcile_debounce_delay_percentile` | ms | Debounce hold delay percentiles (P50/P90/P99) |
 | `wasm_cache_entries` | count | Cached remote Wasm modules |
 | `wasm_remote_fetch_rate` | ops/min | Remote Wasm fetches/min by `status` |
@@ -314,10 +332,10 @@ Prefix: `meter_envoy_gw_ep_` (per `envoy_cluster_name`).
 | `upstream_cx_active` | count | Active upstream connections |
 | `upstream_rx_bytes_rate` | bytes/s | Upstream ingress bandwidth |
 | `upstream_tx_bytes_rate` | bytes/s | Upstream egress bandwidth |
-| `membership_total` | count | Total upstream endpoints in the cluster |
-| `membership_healthy` | count | Healthy upstream endpoints |
-| `membership_degraded` | count | Degraded upstream endpoints |
-| `outlier_ejections_active` | count | Currently ejected upstream endpoints |
+| `membership_total` | count | Total upstream endpoints in the cluster (`AVG` across proxy pods) |
+| `membership_healthy` | count | Healthy upstream endpoints (`MIN` across proxy pods to surface partial outages) |
+| `membership_degraded` | count | Degraded upstream endpoints (`MAX` across proxy pods) |
+| `outlier_ejections_active` | count | Currently ejected upstream endpoints (`MAX` across proxy pods) |
 | `circuit_breaker_overflow_rate` | count/min | Circuit-breaker connection and pending-request overflows/min |
 | `upstream_rq_timeout_rate` | req/min | Upstream request timeouts/min |
 | `upstream_rq_retry_rate` | req/min | Upstream retries/min |
@@ -326,10 +344,14 @@ Prefix: `meter_envoy_gw_ep_` (per `envoy_cluster_name`).
 
 The shipped `lal/envoy-gateway.yaml` rule processes OTLP access logs under `layer: ENVOY_GATEWAY`:
 
-- Fast `2xx`/`3xx` responses with structured attributes and without Envoy response flags or transport/termination failure attributes are dropped.
-- Abnormal requests (`response_code < 100` or `>= 400`, including `0` when no HTTP response was sent, non-empty `response_flags` other than `-`,
-  `upstream_transport_failure_reason`, or `connection_termination_details`) are persisted with a `6000 rpm` rate limit.
-- Slow requests (`duration >= 1000` ms) are persisted with an `1800 rpm` rate limit.
+- Fast `2xx`/`3xx` HTTP responses and healthy TCP/TLS connections (`response_code == 0` and `protocol == "-"`) with
+  structured attributes and without Envoy response flags or transport/termination failure attributes are dropped.
+- Abnormal HTTP requests (`response_code < 100` or `>= 400`, including `0` when `protocol != "-"` because no HTTP
+  response was sent), non-empty `response_flags` other than `-`, `upstream_transport_failure_reason`, or
+  `connection_termination_details` are persisted with a `6000 rpm` rate limit. Failed TCP/TLS connections with
+  `response_code == 0` and `protocol == "-"` are kept without extracting a synthetic `http.status_code=0` tag.
+- Slow HTTP requests (`duration >= 1000` ms, excluding healthy TCP/TLS connections with `protocol == "-"`) are
+  persisted with an `1800 rpm` rate limit.
 - Unstructured text logs missing all five structured filter attributes are preserved with an `1800 rpm` rate limit under `:unstructured` so custom text-only formats are not silently dropped.
 - When `log.service` lacks the `envoy-gateway::` prefix, it is prefixed to isolate `ENVOY_GATEWAY` from `OTLP_GENERAL` under the same `shortName`.
 - When `log.serviceInstance` is absent, `k8s.pod.name` populates `instance`.
@@ -354,5 +376,12 @@ Service Hierarchy on the `<gateway>.<namespace>` node to jump into `Envoy Gatewa
 
 - `OTLP_GENERAL` (level 3) -> `ENVOY_GATEWAY` (level 2, `short-name`)
 - `ENVOY_AI_GATEWAY` (level 3) -> `ENVOY_GATEWAY` (level 2, `lower-short-name-remove-ns`) and `K8S_SERVICE` (level 0, `lower-short-name-remove-ns`)
-- `ENVOY_GATEWAY` (level 2) -> `K8S_SERVICE` (level 0, `short-name`)
+- `ENVOY_GATEWAY` (level 2) -> `K8S_SERVICE` (level 0, `short-name`):
+  - In `GatewayNamespace` deploy mode (`provider.kubernetes.deploy.type: GatewayNamespace`), the proxy Kubernetes
+    `Service` is created in the `Gateway`'s namespace and named `<gateway>` (`<gateway>.<namespace>`), so it
+    matches `ENVOY_GATEWAY` automatically out of the box.
+  - In the default `ControllerNamespace` deploy mode, the proxy Kubernetes `Service` is created in the controller
+    namespace and named `envoy-<namespace>-<gateway>-<hash>`, which does not match by default; it matches only when
+    the `Gateway` itself also lives in the controller namespace and `EnvoyProxy.spec.provider.kubernetes.envoyService.name`
+    is set to `<gateway>`.
 - `ENVOY_GATEWAY_CP` (level 2) -> `K8S_SERVICE` (level 0, `short-name`)

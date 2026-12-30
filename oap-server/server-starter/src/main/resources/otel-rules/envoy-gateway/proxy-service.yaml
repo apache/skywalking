@@ -42,7 +42,7 @@ metricsRules:
     exp: envoy_http_downstream_cx_active.tagNotMatch('envoy_http_conn_manager_prefix', 'admin|eg-stats-http|eg-ready-http').sum(['service_name', 'service_instance_id'])
 
   - name: downstream_cx_active
-    exp: envoy_listener_downstream_cx_active.sum(['service_name', 'service_instance_id'])
+    exp: envoy_listener_downstream_cx_active.tagNotMatch('envoy_listener_address', '.*_(19001|19003)').sum(['service_name', 'service_instance_id'])
 
   - name: downstream_http_rx_bytes_rate
     exp: envoy_http_downstream_cx_rx_bytes_total.tagNotMatch('envoy_http_conn_manager_prefix', 'admin|eg-stats-http|eg-ready-http').sum(['service_name', 'service_instance_id']).rate('PT1M')
@@ -61,25 +61,25 @@ metricsRules:
 
   # ===================== Upstream Clusters =====================
   - name: upstream_rq_rps
-    exp: envoy_cluster_upstream_rq_total.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id']).rate('PT1M')
+    exp: envoy_cluster_upstream_rq_total.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').filter({ tags -> String svc = tags.service_name; String cluster = tags.envoy_cluster_name; if (svc == null || cluster == null) { return true; } if (svc.startsWith('envoy-gateway::')) { svc = svc.substring(15); } int dot = svc.lastIndexOf('.'); if (dot > 0) { return !cluster.equals(svc.substring(dot + 1) + '/' + svc.substring(0, dot)); } return !cluster.equals(svc); }).sum(['service_name', 'service_instance_id']).rate('PT1M')
 
   - name: upstream_rq_status_rps
-    exp: envoy_cluster_upstream_rq_xx.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id', 'envoy_response_code_class']).rate('PT1M')
+    exp: envoy_cluster_upstream_rq_xx.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').filter({ tags -> String svc = tags.service_name; String cluster = tags.envoy_cluster_name; if (svc == null || cluster == null) { return true; } if (svc.startsWith('envoy-gateway::')) { svc = svc.substring(15); } int dot = svc.lastIndexOf('.'); if (dot > 0) { return !cluster.equals(svc.substring(dot + 1) + '/' + svc.substring(0, dot)); } return !cluster.equals(svc); }).sum(['service_name', 'service_instance_id', 'envoy_response_code_class']).rate('PT1M')
 
   - name: upstream_latency_percentile
-    exp: envoy_cluster_upstream_rq_time.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['le', 'service_name', 'service_instance_id']).increase('PT1M').sum(['le', 'service_name']).histogram('le', TimeUnit.MILLISECONDS).histogram_percentile([50,75,90,95,99])
+    exp: envoy_cluster_upstream_rq_time.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').filter({ tags -> String svc = tags.service_name; String cluster = tags.envoy_cluster_name; if (svc == null || cluster == null) { return true; } if (svc.startsWith('envoy-gateway::')) { svc = svc.substring(15); } int dot = svc.lastIndexOf('.'); if (dot > 0) { return !cluster.equals(svc.substring(dot + 1) + '/' + svc.substring(0, dot)); } return !cluster.equals(svc); }).sum(['le', 'service_name', 'service_instance_id']).increase('PT1M').sum(['le', 'service_name']).histogram('le', TimeUnit.MILLISECONDS).histogram_percentile([50,75,90,95,99])
 
   - name: upstream_cx_active
-    exp: envoy_cluster_upstream_cx_active.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id'])
+    exp: envoy_cluster_upstream_cx_active.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').filter({ tags -> String svc = tags.service_name; String cluster = tags.envoy_cluster_name; if (svc == null || cluster == null) { return true; } if (svc.startsWith('envoy-gateway::')) { svc = svc.substring(15); } int dot = svc.lastIndexOf('.'); if (dot > 0) { return !cluster.equals(svc.substring(dot + 1) + '/' + svc.substring(0, dot)); } return !cluster.equals(svc); }).sum(['service_name', 'service_instance_id'])
 
   - name: upstream_rq_timeout_rate
-    exp: envoy_cluster_upstream_rq_timeout.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id']).rate('PT1M') * 60
+    exp: envoy_cluster_upstream_rq_timeout.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').filter({ tags -> String svc = tags.service_name; String cluster = tags.envoy_cluster_name; if (svc == null || cluster == null) { return true; } if (svc.startsWith('envoy-gateway::')) { svc = svc.substring(15); } int dot = svc.lastIndexOf('.'); if (dot > 0) { return !cluster.equals(svc.substring(dot + 1) + '/' + svc.substring(0, dot)); } return !cluster.equals(svc); }).sum(['service_name', 'service_instance_id']).rate('PT1M') * 60
 
   - name: upstream_rq_retry_rate
-    exp: envoy_cluster_upstream_rq_retry.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id']).rate('PT1M') * 60
+    exp: envoy_cluster_upstream_rq_retry.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').filter({ tags -> String svc = tags.service_name; String cluster = tags.envoy_cluster_name; if (svc == null || cluster == null) { return true; } if (svc.startsWith('envoy-gateway::')) { svc = svc.substring(15); } int dot = svc.lastIndexOf('.'); if (dot > 0) { return !cluster.equals(svc.substring(dot + 1) + '/' + svc.substring(0, dot)); } return !cluster.equals(svc); }).sum(['service_name', 'service_instance_id']).rate('PT1M') * 60
 
   - name: upstream_cx_connect_fail_rate
-    exp: envoy_cluster_upstream_cx_connect_fail.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id']).rate('PT1M') * 60
+    exp: envoy_cluster_upstream_cx_connect_fail.tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').filter({ tags -> String svc = tags.service_name; String cluster = tags.envoy_cluster_name; if (svc == null || cluster == null) { return true; } if (svc.startsWith('envoy-gateway::')) { svc = svc.substring(15); } int dot = svc.lastIndexOf('.'); if (dot > 0) { return !cluster.equals(svc.substring(dot + 1) + '/' + svc.substring(0, dot)); } return !cluster.equals(svc); }).sum(['service_name', 'service_instance_id']).rate('PT1M') * 60
 
   # ===================== Rate Limiting, xDS & Server Health =====================
   - name: ratelimit_limited_rate

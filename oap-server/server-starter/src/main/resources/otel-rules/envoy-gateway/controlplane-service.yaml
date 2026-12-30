@@ -74,7 +74,7 @@ metricsRules:
     exp: resource_delete_total.sum(['service_name', 'service_instance_id', 'kind', 'status']).rate('PT1M')
 
   - name: reconcile_debounce_pending
-    exp: reconcile_debounce_pending.avg(['service_name'])
+    exp: reconcile_debounce_pending.max(['service_name']).downsampling(MAX)
 
   - name: reconcile_debounce_delay_percentile
     exp: reconcile_debounce_delay_seconds.sum(['le', 'service_name', 'service_instance_id']).increase('PT1M').sum(['le', 'service_name']).histogram().histogram_percentile([50,90,99])

@@ -14,5 +14,8 @@
 # limitations under the License.
 
 hasRoute: true
+hasTcpRoute: true
+hasLocalClusterLeak: false
 hasInternalLeak: false
 hasOtlpSpanLeak: false
+unexpectedEndpoints: []

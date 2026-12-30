@@ -20,13 +20,13 @@ input:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
         status: 'success'
-      value: 40.0
+      value: 20.0
   xds_snapshot_update_total:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
+        nodeID: 'envoy-default-eg-e41e7b31-pod-1'
         status: 'success'
-        nodeID: 'proxy-a'
       value: 40.0
   xds_snapshot_publications_total:
     - labels:
@@ -34,30 +34,35 @@ input:
         service_instance_id: 'envoy-gateway-pod-1'
         path: 'full'
         status: 'success'
-      value: 40.0
+      value: 12.0
   xds_nack_total:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        typeURL: 'Cluster'
-        nodeID: 'proxy-a'
-      value: 8.0
+        nodeID: 'envoy-default-eg-e41e7b31-pod-1'
+        typeURL: 'type.googleapis.com/envoy.config.cluster.v3.Cluster'
+      value: 4.0
   xds_endpoint_refresh_duration_seconds:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        le: '0.01'
-      value: 20.0
+        le: '0.0001'
+      value: 10.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        le: '0.05'
+        le: '0.001'
+      value: 30.0
+    - labels:
+        service_name: 'envoy-gateway.envoy-gateway-system'
+        service_instance_id: 'envoy-gateway-pod-1'
+        le: '0.01'
       value: 60.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
         le: '0.1'
-      value: 80.0
+      value: 90.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
@@ -73,83 +78,131 @@ input:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
         path: 'fast'
-        reason: 'unchanged'
-      value: 8.0
+        reason: 'empty_transition'
+      value: 4.0
   watchable_subscribe_total:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        runner: 'gateway-api'
+        runner: 'xds-translator'
+        message: 'xds-ir'
         status: 'success'
-      value: 40.0
+      value: 20.0
   watchable_publish_total:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
         runner: 'gateway-api'
-      value: 40.0
+        message: 'xds-ir'
+        status: 'success'
+      value: 24.0
   watchable_subscribe_duration_seconds:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        le: '0.01'
+        runner: 'xds-translator'
+        message: 'xds-ir'
+        le: '0.005'
       value: 20.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        le: '0.05'
-      value: 60.0
+        runner: 'xds-translator'
+        message: 'xds-ir'
+        le: '0.025'
+      value: 50.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
+        runner: 'xds-translator'
+        message: 'xds-ir'
         le: '0.1'
       value: 80.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
+        runner: 'xds-translator'
+        message: 'xds-ir'
+        le: '0.25'
+      value: 92.0
+    - labels:
+        service_name: 'envoy-gateway.envoy-gateway-system'
+        service_instance_id: 'envoy-gateway-pod-1'
+        runner: 'xds-translator'
+        message: 'xds-ir'
+        le: '0.5'
+      value: 96.0
+    - labels:
+        service_name: 'envoy-gateway.envoy-gateway-system'
+        service_instance_id: 'envoy-gateway-pod-1'
+        runner: 'xds-translator'
+        message: 'xds-ir'
         le: '1'
       value: 100.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
+        runner: 'xds-translator'
+        message: 'xds-ir'
         le: '+Inf'
       value: 100.0
   watchable_panics_recovered_total:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-      value: 4.0
+        status: 'failure'
+        reason: 'error'
+        runner: 'xds-translator'
+        message: 'xds-ir'
+      value: 2.0
   status_update_total:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
         kind: 'HTTPRoute'
         status: 'success'
-      value: 40.0
+      value: 16.0
   status_update_duration_seconds:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'HTTPRoute'
+        le: '0.001'
+      value: 10.0
+    - labels:
+        service_name: 'envoy-gateway.envoy-gateway-system'
+        service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'HTTPRoute'
         le: '0.01'
-      value: 20.0
+      value: 50.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        le: '0.05'
-      value: 60.0
-    - labels:
-        service_name: 'envoy-gateway.envoy-gateway-system'
-        service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'HTTPRoute'
         le: '0.1'
       value: 80.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'HTTPRoute'
         le: '1'
+      value: 95.0
+    - labels:
+        service_name: 'envoy-gateway.envoy-gateway-system'
+        service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'HTTPRoute'
+        le: '5'
       value: 100.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'HTTPRoute'
+        le: '10'
+      value: 100.0
+    - labels:
+        service_name: 'envoy-gateway.envoy-gateway-system'
+        service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'HTTPRoute'
         le: '+Inf'
       value: 100.0
   resource_apply_total:
@@ -157,33 +210,65 @@ input:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
         kind: 'Service'
+        name: 'envoy-default-eg-e41e7b31'
+        namespace: 'envoy-gateway-system'
         status: 'success'
-        name: 'eg-svc'
-      value: 40.0
+      value: 12.0
   resource_apply_duration_seconds:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        le: '0.01'
-      value: 20.0
+        kind: 'Service'
+        name: 'envoy-default-eg-e41e7b31'
+        namespace: 'envoy-gateway-system'
+        le: '0.001'
+      value: 10.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        le: '0.05'
+        kind: 'Service'
+        name: 'envoy-default-eg-e41e7b31'
+        namespace: 'envoy-gateway-system'
+        le: '0.01'
       value: 60.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'Service'
+        name: 'envoy-default-eg-e41e7b31'
+        namespace: 'envoy-gateway-system'
         le: '0.1'
-      value: 80.0
+      value: 90.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'Service'
+        name: 'envoy-default-eg-e41e7b31'
+        namespace: 'envoy-gateway-system'
         le: '1'
       value: 100.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'Service'
+        name: 'envoy-default-eg-e41e7b31'
+        namespace: 'envoy-gateway-system'
+        le: '5'
+      value: 100.0
+    - labels:
+        service_name: 'envoy-gateway.envoy-gateway-system'
+        service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'Service'
+        name: 'envoy-default-eg-e41e7b31'
+        namespace: 'envoy-gateway-system'
+        le: '10'
+      value: 100.0
+    - labels:
+        service_name: 'envoy-gateway.envoy-gateway-system'
+        service_instance_id: 'envoy-gateway-pod-1'
+        kind: 'Service'
+        name: 'envoy-default-eg-e41e7b31'
+        namespace: 'envoy-gateway-system'
         le: '+Inf'
       value: 100.0
   resource_delete_total:
@@ -191,30 +276,41 @@ input:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
         kind: 'Service'
+        name: 'envoy-default-eg-old'
+        namespace: 'envoy-gateway-system'
         status: 'success'
-        name: 'eg-svc'
-      value: 40.0
+      value: 4.0
   reconcile_debounce_pending:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-      value: 3.0
+      value: 5.0
   reconcile_debounce_delay_seconds:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        le: '0.01'
+        le: '0.005'
       value: 20.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        le: '0.05'
-      value: 60.0
+        le: '0.025'
+      value: 50.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
         le: '0.1'
       value: 80.0
+    - labels:
+        service_name: 'envoy-gateway.envoy-gateway-system'
+        service_instance_id: 'envoy-gateway-pod-1'
+        le: '0.25'
+      value: 92.0
+    - labels:
+        service_name: 'envoy-gateway.envoy-gateway-system'
+        service_instance_id: 'envoy-gateway-pod-1'
+        le: '0.5'
+      value: 96.0
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
@@ -229,19 +325,19 @@ input:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-      value: 2.0
+      value: 3.0
   wasm_remote_fetch_total:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
         status: 'success'
-      value: 8.0
+      value: 4.0
   wasm_cache_lookup_total:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
         hit: 'true'
-      value: 8.0
+      value: 16.0
   process_cpu_seconds_total:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
@@ -261,20 +357,482 @@ input:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-      value: 120.0
+      value: 64.0
   workqueue_depth:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-        name: 'gateway'
-      value: 5.0
+        name: 'gatewayapi'
+        controller: 'gatewayapi'
+        priority: ''
+      value: 2.0
   rest_client_request_duration_seconds_sum:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
+        verb: 'GET'
+        host: '10.96.0.1:443'
       value: 4.0
   rest_client_request_duration_seconds_count:
     - labels:
         service_name: 'envoy-gateway.envoy-gateway-system'
         service_instance_id: 'envoy-gateway-pod-1'
-      value: 80.0
+        verb: 'GET'
+        host: '10.96.0.1:443'
+      value: 100.0
+expected:
+  meter_envoy_gw_cp_ins_xds_snapshot_create_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+          status: 'success'
+        value: 5.0
+  meter_envoy_gw_cp_ins_xds_snapshot_update_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+          status: 'success'
+        value: 10.0
+  meter_envoy_gw_cp_ins_xds_snapshot_publish_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          path: 'full'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+          status: 'success'
+        value: 3.0
+  meter_envoy_gw_cp_ins_xds_nack_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+          typeURL: 'type.googleapis.com/envoy.config.cluster.v3.Cluster'
+        value: 60.0
+  meter_envoy_gw_cp_ins_xds_endpoint_refresh_latency_percentile:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          le: '0'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 5.0
+      - labels:
+          le: '1'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 15.0
+      - labels:
+          le: '10'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 30.0
+      - labels:
+          le: '100'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 45.0
+      - labels:
+          le: '1000'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+      - labels:
+          le: '9223372036854775807'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+  meter_envoy_gw_cp_ins_xds_endpoint_refresh_skipped_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          path: 'fast'
+          reason: 'empty_transition'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 60.0
+  meter_envoy_gw_cp_ins_watchable_subscribe_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          runner: 'xds-translator'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+          status: 'success'
+        value: 5.0
+  meter_envoy_gw_cp_ins_watchable_publish_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          runner: 'gateway-api'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 6.0
+  meter_envoy_gw_cp_ins_watchable_subscribe_latency_percentile:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          le: '100'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 40.0
+      - labels:
+          le: '1000'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+      - labels:
+          le: '25'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 25.0
+      - labels:
+          le: '250'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 46.0
+      - labels:
+          le: '5'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 10.0
+      - labels:
+          le: '500'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 48.0
+      - labels:
+          le: '9223372036854775807'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+  meter_envoy_gw_cp_ins_watchable_panics_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 1.0
+  meter_envoy_gw_cp_ins_status_update_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          kind: 'HTTPRoute'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+          status: 'success'
+        value: 4.0
+  meter_envoy_gw_cp_ins_status_update_latency_percentile:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          le: '1'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 5.0
+      - labels:
+          le: '10'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 25.0
+      - labels:
+          le: '100'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 40.0
+      - labels:
+          le: '1000'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 47.5
+      - labels:
+          le: '10000'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+      - labels:
+          le: '5000'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+      - labels:
+          le: '9223372036854775807'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+  meter_envoy_gw_cp_ins_resource_apply_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          kind: 'Service'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+          status: 'success'
+        value: 3.0
+  meter_envoy_gw_cp_ins_resource_apply_latency_percentile:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          le: '1'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 5.0
+      - labels:
+          le: '10'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 30.0
+      - labels:
+          le: '100'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 45.0
+      - labels:
+          le: '1000'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+      - labels:
+          le: '10000'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+      - labels:
+          le: '5000'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+      - labels:
+          le: '9223372036854775807'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+  meter_envoy_gw_cp_ins_resource_delete_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          kind: 'Service'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+          status: 'success'
+        value: 1.0
+  meter_envoy_gw_cp_ins_reconcile_debounce_pending:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 5.0
+  meter_envoy_gw_cp_ins_reconcile_debounce_delay_percentile:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          le: '100'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 40.0
+      - labels:
+          le: '1000'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+      - labels:
+          le: '25'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 25.0
+      - labels:
+          le: '250'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 46.0
+      - labels:
+          le: '5'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 10.0
+      - labels:
+          le: '500'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 48.0
+      - labels:
+          le: '9223372036854775807'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 50.0
+  meter_envoy_gw_cp_ins_wasm_cache_entries:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 3.0
+  meter_envoy_gw_cp_ins_wasm_remote_fetch_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+          status: 'success'
+        value: 60.0
+  meter_envoy_gw_cp_ins_wasm_cache_lookup_rate:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          hit: 'true'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 240.0
+  meter_envoy_gw_cp_ins_cpu_usage:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 100.0
+  meter_envoy_gw_cp_ins_resident_memory:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 1.048576E8
+  meter_envoy_gw_cp_ins_go_heap_inuse:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 5.24288E7
+  meter_envoy_gw_cp_ins_go_goroutines:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 64.0
+  meter_envoy_gw_cp_ins_workqueue_depth:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          name: 'gatewayapi'
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 2.0
+  meter_envoy_gw_cp_ins_k8s_client_latency_avg:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: 'envoy-gateway.envoy-gateway-system'
+        instance: 'envoy-gateway-pod-1'
+        layer: ENVOY_GATEWAY_CP
+    samples:
+      - labels:
+          service_instance_id: 'envoy-gateway-pod-1'
+          service_name: 'envoy-gateway.envoy-gateway-system'
+        value: 40.0

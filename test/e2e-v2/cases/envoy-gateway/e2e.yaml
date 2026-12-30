@@ -113,7 +113,10 @@ setup:
         export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
         READY=false
         for i in $(seq 1 60); do
-          if kubectl -n envoy-gateway-system wait --for=condition=Ready pod \
+          COUNT=$(kubectl -n envoy-gateway-system get pods \
+            -l gateway.envoyproxy.io/owning-gateway-name=eg,gateway.envoyproxy.io/owning-gateway-namespace=default \
+            --no-headers 2>/dev/null | wc -l | tr -d ' ')
+          if [ "${COUNT:-0}" -eq 2 ] && kubectl -n envoy-gateway-system wait --for=condition=Ready pod \
             -l gateway.envoyproxy.io/owning-gateway-name=eg,gateway.envoyproxy.io/owning-gateway-namespace=default \
             --timeout=5s >/dev/null 2>&1; then
             READY=true
@@ -169,8 +172,11 @@ setup:
                     - -c
                     - |
                       while true; do
-                        curl -s -o /dev/null http://${EG_SVC}.envoy-gateway-system.svc.cluster.local/ok || true
                         curl -s -o /dev/null http://${EG_SVC}.envoy-gateway-system.svc.cluster.local/error || true
+                        for i in 1 2 3 4 5 6; do
+                          curl -s -o /dev/null http://${EG_SVC}.envoy-gateway-system.svc.cluster.local/ok || true
+                        done
+                        curl -s -o /dev/null http://${EG_SVC}.envoy-gateway-system.svc.cluster.local:9000/ok || true
                         sleep 1
                       done
         EOF
