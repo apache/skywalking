@@ -29,6 +29,8 @@ header:
     - '.gitmodules'
     - '.lift'
     - '.mvn'
+    # A link to .claude/skills. The check can't read a link to a folder, and the files are checked where they are.
+    - '.agents/skills'
     - 'apm-protocol/apm-network/src/main/proto/.gitignore'
     - 'apm-protocol/apm-network/src/main/proto'
     - 'oap-server/server-query-plugin/query-graphql-plugin/src/main/resources/query-protocol'

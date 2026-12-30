@@ -30,7 +30,12 @@
      ==== 🆕 Remove this line WHEN AND ONLY WHEN you're adding a new feature, follow the checklist 👆 ==== -->
 
 - [ ] If this pull request closes/resolves/fixes an existing issue, replace the issue number. Closes #<issue number>.
-- [ ] Update the [`CHANGES` log](https://github.com/apache/skywalking/blob/master/docs/en/changes/changes.md).
+
+<!-- Don't edit docs/en/changes/changes.md. The changelog is written at release time, from what you state here. -->
+- Release note:
+  - User-visible effect: <what a user or operator notices, and for a bug, what went wrong and when; or "None">.
+  - Breaking change: <what no longer works as before, or "None">.
+  - Upgrade step: <what to do when upgrading, or "None">.
 
 <!-- The GraalVM distro (https://github.com/apache/skywalking-graalvm-distro) builds the OAP as a native image from this
      repo. Impact doesn't block this PR; it tells the distro's next sync what to adapt. Check one and keep the ways that apply. -->
