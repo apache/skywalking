@@ -176,6 +176,13 @@ jobs:
           echo "Files that have changed or modified:"
           echo "OAP: ${{ steps.filter.outputs.oap_files }}"
           echo "POM: ${{ steps.filter.outputs.pom_files }}"
+      # Only informs. With a merge conflict there is no test merge, so GitHub doesn't start this workflow at all.
+      - name: Show how far the pull request is behind
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        # HEAD is the merge of the pull request (HEAD^2) into the base branch as it was when this run was created (HEAD^1).
+        run: tools/ci/pr-gap.sh "origin/${GITHUB_BASE_REF}" HEAD^2 HEAD^1
 
   dist-tar:
     if: |
