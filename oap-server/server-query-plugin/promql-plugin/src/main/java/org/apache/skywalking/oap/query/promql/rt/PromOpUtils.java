@@ -217,6 +217,24 @@ public class PromOpUtils {
         return comparedResult;
     }
 
+    /**
+     * The operator that gives the same result when the two sides change places: {@code 1 < x} is {@code x > 1}.
+     */
+    static int swapOperands(int compareOpType) {
+        switch (compareOpType) {
+            case PromQLParser.GT:
+                return PromQLParser.LT;
+            case PromQLParser.LT:
+                return PromQLParser.GT;
+            case PromQLParser.GTE:
+                return PromQLParser.LTE;
+            case PromQLParser.LTE:
+                return PromQLParser.GTE;
+            default:
+                return compareOpType;
+        }
+    }
+
     private static int boolToInt(boolean v) {
         return v ? 1 : 0;
     }
@@ -343,7 +361,13 @@ public class PromOpUtils {
         return values;
     }
 
+    /**
+     * The value in a response, with two decimals. Prometheus writes an infinite value as {@code +Inf} or {@code -Inf}.
+     */
     public static String formatDoubleValue(double v) {
+        if (Double.isInfinite(v)) {
+            return v > 0 ? "+Inf" : "-Inf";
+        }
         DecimalFormat format = new DecimalFormat("#.##");
         return format.format(v);
     }
