@@ -29,15 +29,14 @@ run, so the manager starts it.
 Pull requests don't edit `docs/en/changes/changes.md`. You write it here, following
 [Write the changelog](../../../docs/en/guides/How-to-release.md#write-the-changelog):
 
-1. List the merged pull requests that need an entry with the guide's `git log` command, in a full clone, and note the
-   commit of `master` that the list ends with. It leaves out those that changed `changes.md` themselves, so no pull request
-   is listed twice. Check the ones that only reworded an entry, as the guide says: they may still need their own.
-   Work on a branch from the noted commit. An entry that is there already can cover a listed pull request. Change it only
-   when a later pull request made it wrong, and say so in your report.
+1. List all merged pull requests since the last release with the guide's `git log` command, in a full clone, and note the commit of
+   `master` that the list ends with. Work on a branch from that commit.
 2. Compare the merged pull requests, and the issues they close, with the milestone. Report the differences and let the
    manager fix the milestone.
 3. Read the title, the description and the diff of every listed pull request. Don't write an entry from the
    title alone. When the description and the diff disagree, the diff is right: say so in your report.
+   A pull request without a release note may have written an entry into `changes.md`, which was removed later: `git show <commit>`
+   shows it. Use it as a source, and check that no later pull request made it wrong.
 4. Group the entries as the sections `Project`, `OAP Server`, `UI` and `Documentation` do, one line of prose per bullet.
    State what a user notices and since which version, with the exact names of settings, metrics and APIs.
 5. Look for breaking changes yourself, also where the description says "None": removed or renamed settings, metrics,

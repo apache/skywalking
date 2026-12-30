@@ -13,16 +13,13 @@ Pull requests don't edit `docs/en/changes/changes.md`. It is written once per re
 and must be merged to `master` before the release script runs: the script releases the latest `master` and only changes the version, and
 the source package and the vote email both carry the file.
 
-1. List the pull requests that need an entry, in the order they were merged, and note the commit of `master` that the list
-   ends with. Use a full clone, a shallow one gives a shorter list. A pull request that changed `changes.md` itself brought
-   its own entry, so it is left out here and is not listed twice. One that only reworded an entry of another pull request is
-   left out as well: look for it with `git log -p $LAST_TAG..origin/master -- docs/en/changes/changes.md`.
+1. List the merged pull requests, in the order they were merged, and note the commit of `master` that the list ends with. Use a
+   full clone, a shallow one gives a shorter list.
    ```shell
    export LAST_TAG=va.b.c RELEASE_VERSION=x.y.z
    git fetch origin master --tags
    git rev-parse origin/master
-   git log --reverse --format='%h %s' $LAST_TAG..origin/master |
-     grep -vf <(git log --format='^%h ' $LAST_TAG..origin/master -- docs/en/changes/changes.md)
+   git log --reverse --format='%h %s' $LAST_TAG..origin/master
    ```
 2. Compare all merged pull requests with the milestone, and set the milestone where it is missing. The first command
    lists the numbers merged since the last release, the second the numbers in the milestone. The third one lists commits
@@ -33,23 +30,27 @@ the source package and the vote email both carry the file.
    git log --format='%h %s' $LAST_TAG..origin/master | grep -vE '#[0-9]+\)$'
    ```
    The issues that the pull requests close need the milestone as well, see `Closes #<number>` in the descriptions.
-3. For each listed pull request, read the title, the description and the diff. The description states the user-visible
-   effect, any breaking change and the upgrade step. Check them against the diff, which is what ships.
+3. For each listed pull request, read the title, the description and the diff. The commit log alone is not enough: a subject
+   doesn't name the effect, a breaking change or the upgrade step. The description does. Check it against the diff, which is
+   what ships.
    ```shell
    gh pr view <number> -R apache/skywalking --json title,body
    git show <commit>
    ```
-4. Create a branch from the commit of step 1, and read the entries that are there already. One of them can cover a listed
-   pull request, for example when several of them build one feature. One can also be out of date, for example an upgrade
-   step that a later pull request made unnecessary: correct it. Add the missing entries to the existing sections, at the
-   end of each, in the order the pull requests were merged:
-   - `Project`: build, CI, tests, dependencies and the release itself.
-   - `OAP Server`: everything that changes how the server behaves.
-   - `UI`: what users see in the web UI, such as the dashboards and menus of a new layer.
-   - `Documentation`: changes of the docs alone.
+   The older pull requests of 11.2.0 have no release note in the description. They wrote an entry into `changes.md`
+   instead, which was removed later and is part of their diff. Use it in the same way. A later pull request can have made it
+   wrong.
+4. Create a branch from the commit of step 1. In `changes.md`, keep the title and the link at the end, and replace the text between
+   them with these sections. Leave out a section without entries.
+   - `#### Project`: build, CI, tests, dependencies and the release itself.
+   - `#### OAP Server`: everything that changes how the server behaves.
+   - `#### UI`: what users see in the web UI, such as the dashboards and menus of a new layer.
+   - `#### Documentation`: changes of the docs alone.
 
-   Write one bullet per user-visible change, with its **prose on one line** and sub-bullets for its parts. Pull requests
-   that build one feature share a bullet. A fix of something that was never released needs none.
+   Write one bullet per user-visible change, in the order the pull requests were merged, with its **prose on one line** and
+   sub-bullets for its parts. Pull requests that build one feature share a bullet. A fix of something that was never released
+   needs none. Describe what ships now: when a later pull request changed a feature or an upgrade step again, only the last state
+   counts.
 5. Start the bullet of a breaking change with `**Breaking Change**`, and end it with the upgrade step.
 6. Open a pull request with the changelog. Its description names the commit of `master` from step 1, and lists the pull
    requests that got no entry, each with the reason.
