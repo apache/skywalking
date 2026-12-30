@@ -452,8 +452,8 @@ public class SampleFamily {
                       this.context.getMetricName(),
                       sample.getName(),
                       (lowerBoundValue, lowerBoundTime) -> {
-                          final long timeDiff = (sample.timestamp - lowerBoundTime) / 1000;
-                          return timeDiff < 1L ? 0.0 : (sample.value - lowerBoundValue) / timeDiff;
+                          final double timeDiff = (sample.timestamp - lowerBoundTime) / 1000.0;
+                          return timeDiff < 1.0 ? 0.0 : (sample.value - lowerBoundValue) / timeDiff;
                       }
                   ))
                   .toArray(Sample[]::new)
@@ -471,8 +471,8 @@ public class SampleFamily {
                       this.context.getMetricName(),
                       sample.getName(),
                       (lowerBoundValue, lowerBoundTime) -> {
-                          final long timeDiff = (sample.timestamp - lowerBoundTime) / 1000;
-                          return timeDiff < 1L ? 0.0 : (sample.value - lowerBoundValue) / timeDiff;
+                          final double timeDiff = (sample.timestamp - lowerBoundTime) / 1000.0;
+                          return timeDiff < 1.0 ? 0.0 : (sample.value - lowerBoundValue) / timeDiff;
                       }
                   ))
                   .toArray(Sample[]::new)
