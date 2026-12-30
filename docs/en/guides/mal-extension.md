@@ -89,6 +89,17 @@ _metric = com.example.MyExtension.scale(_metric, 2.0);
 return _metric;
 ```
 
+## Extensions and Counter Functions
+
+`increase()`, `rate()` and `irate()` compare the [received series](../concepts-and-designs/mal.md#how-the-counter-functions-work)
+with their earlier values. The compiler can't see what an extension does, so what it returns counts as a new series:
+
+- `metric.myext::scale(2.0).rate('PT1M')` compares the results of `scale` with each other, by the labels they have. Keep the
+  labels that tell the senders apart.
+- `metric.sum(['svc']).rate('PT1M').myext::scale(2.0)` is not affected. An extension that changes no value of a single
+  series belongs after the counter function.
+- In Java, change the value of a sample with `Sample.newValue(...)` and its labels with `Sample.withLabels(...)`.
+
 ## Compile-Time Validation
 
 The compiler validates at expression compilation time:

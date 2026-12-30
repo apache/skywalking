@@ -66,6 +66,7 @@ public class IncreaseTest {
                     ).build())
                 ),
                 "http_success_request.increase('PT5M')",
+                // Scaled to the range once the series is known for it: 330 s and 350.02 s to 300 s.
                 asList(
                     Result.success(SampleFamilyBuilder.newBuilder(
                         Sample.builder().name("http_success_request").labels(of("svc", "product"))
@@ -81,15 +82,15 @@ public class IncreaseTest {
                     ).build()),
                     Result.success(SampleFamilyBuilder.newBuilder(
                         Sample.builder().name("http_success_request").labels(of("svc", "product"))
-                            .timestamp(parse("2020-09-11T11:16:31.00Z").toEpochMilli()).value(330).name("http_success_request").build(),
+                            .timestamp(parse("2020-09-11T11:16:31.00Z").toEpochMilli()).value(300).name("http_success_request").build(),
                         Sample.builder().name("http_success_request").labels(of("svc", "catalog"))
-                            .timestamp(parse("2020-09-11T11:16:31.00Z").toEpochMilli()).value(660).name("http_success_request").build()
+                            .timestamp(parse("2020-09-11T11:16:31.00Z").toEpochMilli()).value(600).name("http_success_request").build()
                     ).build()),
                     Result.success(SampleFamilyBuilder.newBuilder(
                         Sample.builder().name("http_success_request").labels(of("svc", "product"))
-                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(1050).name("http_success_request").build(),
+                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(1050 * 300_000D / 350_020).name("http_success_request").build(),
                         Sample.builder().name("http_success_request").labels(of("svc", "catalog"))
-                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(1400).name("http_success_request").build()
+                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(1400 * 300_000D / 350_020).name("http_success_request").build()
                     ).build())
                 ),
                 false,
