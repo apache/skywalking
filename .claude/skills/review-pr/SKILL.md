@@ -305,7 +305,7 @@ One comment, before the merge. Post results, not logs.
 **Environment:** only what can change a result, as above. For macOS add the chip, and the CPUs and memory that Docker gets.
 
 **Never post** an IP address, a host or user name, a home directory, an email address, a token, the name of a cloud project,
-region or instance, an internal registry or mirror, or a raw log. This has to print nothing before you post:
+region or instance, an internal registry or mirror, or a raw log. Before you post, this has to print nothing but the version of a JDK, such as 17.0.21.1:
 
 ```bash
 grep -nE '([0-9]{1,3}\.){3}[0-9]{1,3}|/(home|Users|root)/|[[:alnum:]._%+-]+@[[:alnum:]-]+\.|gh[pousr]_|github_pat_' report.md
