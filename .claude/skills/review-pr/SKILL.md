@@ -152,17 +152,20 @@ PASSED=<head commit before your push, with a green Required>
 # commit the fix on pr-$N, then:
 git push https://github.com/<author>/skywalking.git pr-$N:<branch of the pull request>
 SHA=$(git rev-parse pr-$N)
-git diff "$PASSED" "$SHA"                          # only what the first list allows
+diff <(git diff origin/master...$PASSED) <(git diff origin/master...$SHA)   # only what the first list allows
 ./mvnw -B -q checkstyle:check && license-eye header check   # when a source file changed; also compile its module
 gh pr review $N --approve                          # the push has dismissed the approval
 gh api repos/apache/skywalking/statuses/$SHA -f state=success -f context=Required \
   -f description="Docs and comments only since ${PASSED:0:10}, which passed" -f target_url=<link of the run that passed>
-gh pr merge $N --squash --match-head-commit "$SHA"
+gh pr merge $N --squash --match-head-commit "$SHA" --subject "<title> (#$N)" --body-file message.txt
 gh run list --commit "$SHA" --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' |
   xargs -n 1 gh run cancel                         # only after the merge
 ```
 
 - **Say on the pull request** in one sentence what you pushed, so that the author sees it.
+- **Write the squash message yourself,** see [step 6](#steps) of a merge on a local run.
+- **A conflict in `changes.md`:** merge `master`, take its version of the file, and move the text of the entry to the release note in
+  the description.
 - **A conflict in a doc** brings all of `master` into the branch. Check `tools/ci/pr-gap.sh` first: when other files changed on both sides
   too, it isn't small any more.
 - **The author has to allow edits by maintainers.** Otherwise, merge the pull request as it is and fix the doc in one of your own.
@@ -179,6 +182,7 @@ All of these hold:
 
 1. **CI is blocked, not red.** Jobs wait for hours, or they fail for a reason outside the change, such as a registry that
    can't be reached. A test that fails on GitHub and passes locally is no reason to override: find out why first.
+   You also needn't wait when everything else passed, and only E2E cases are left that the change can't affect.
 2. The pull request is approved, has no conflict, and has its milestone.
 3. **You read the whole diff.** The run executes the code of the pull request on your machine, with your access.
 4. The result is for **the exact head commit**, merged into a named commit of `master`. After a new commit it is void.
@@ -222,8 +226,12 @@ All of these hold:
    ```bash
    gh api repos/apache/skywalking/statuses/$SHA -f state=success -f context=Required \
      -f description='Passed in a local run, see the comment' -f target_url=<link of the comment>
-   gh pr merge $N --squash --match-head-commit "$SHA"
+   gh pr merge $N --squash --match-head-commit "$SHA" --subject "<title> (#$N)" --body-file message.txt
    ```
+
+   Write `message.txt` yourself, from the final diff: what was wrong or missing, what the change does, and what a user must know.
+   The default message is built from all commits of the branch. The message credits people only, with a `Co-authored-by` line for each
+   other person who wrote a part of it, and no AI tool.
 
 7. **Then cancel the run on GitHub,** never before the merge. The jobs of a cancelled run count as failed, so its `Required` job
    fails, and GitHub wants both the job and the status to be green.
@@ -232,6 +240,9 @@ All of these hold:
    gh run list --commit "$SHA" --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' |
      xargs -n 1 gh run cancel
    ```
+
+   A run with many waiting jobs can stay in the queue after that, and hold up the others. When it hasn't ended after a minute:
+   `gh api -X POST repos/apache/skywalking/actions/runs/<run id>/force-cancel`.
 
 If GitHub refuses the merge, stop. Re-run the failed jobs there. Never change the branch protection for a single merge.
 
@@ -242,7 +253,7 @@ One comment, before the merge. Post results, not logs.
 ```markdown
 ### Local run instead of GitHub Actions
 
-GitHub Actions is blocked: <what is stuck and since when, with the link of the run>.
+<What is stuck on GitHub Actions and since when, or which cases are left and why the change can't affect them. The link of the run.>
 
 - Head commit: <full SHA>
 - Merged into: <full SHA of master>
