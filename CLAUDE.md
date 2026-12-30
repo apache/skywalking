@@ -342,6 +342,11 @@ If existing test code (UT, IT, or E2E) fails to pass, try to fix it. If any test
 Read the `graalvm-distro-impact` skill (`.claude/skills/graalvm-distro-impact/SKILL.md`) when changing OAP code,
 when reviewing a change, and when filling the PR template's "GraalVM distro impact" item.
 
+## Reviewing Pull Requests
+
+Use the `review-pr` skill (`.claude/skills/review-pr/SKILL.md`). It lists the tradeoffs the project has accepted, what a change has to
+prove, and how a maintainer merges on a local run when CI is blocked.
+
 ## Submitting Pull Requests
 
 Use the `/gh-pull-request` skill for committing and pushing to a PR branch. It runs pre-flight checks (compile, checkstyle, license headers) before every push, and creates the PR if one doesn't exist yet.

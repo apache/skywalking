@@ -16,8 +16,9 @@ skill is started there depends on the agent. An agent without skill support can 
 | Pull Request | `/gh-pull-request` | Commit, push, and create a PR with pre-flight checks (compile, checkstyle, license headers) |
 | E2E Debug | `/ci-e2e-debug <RUN_ID or URL>` | Download and inspect CI e2e test logs from GitHub Actions artifacts |
 | Generate Classes | `/generate-classes <mal\|oal\|lal\|hierarchy\|all>` | Generate bytecode classes from DSL scripts for inspection |
-| Run E2E | `/run-e2e [test-case-path]` | Run SkyWalking e2e tests locally |
+| Run E2E | `/run-e2e [test-case-path]` | Run SkyWalking e2e tests locally, on Linux or macOS |
 | Package | `/package` | Rebuild the distribution and the OAP Docker image after source changes |
+| Review | `/review-pr <PR number>` | Review a pull request, and merge on a local run when CI is blocked |
 | Release | `/release [changelog\|test\|script\|vote\|publish]` | Write the changelog and drive a release |
 | New Monitoring Feature | `/new-monitoring-feature` | Add a new monitoring target or layer |
 | TAL | `/tal` | Write, compile and verify Trace Analysis Language rules |
