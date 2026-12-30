@@ -359,6 +359,38 @@ public class SumHistogramPercentileFunctionTest {
         );
     }
 
+    @Test
+    public void testP99LargeCounts() {
+        final PercentileFunctionInst day = new PercentileFunctionInst();
+        day.accept(
+            MeterEntity.newService("service-test", Layer.GENERAL),
+            new PercentileArgument(
+                new BucketedValues(
+                    new long[] {10, 1000},
+                    new long[] {1_568_000L * 1440L, 32_000L * 1440L}
+                ),
+                new int[] {50, 99}
+            )
+        );
+        day.calculate();
+        Assertions.assertEquals(new DataTable("{p=50},10|{p=99},1000"), day.getValue());
+
+        // total * 99 exceeds Long.MAX_VALUE when total = 1e17.
+        final PercentileFunctionInst huge = new PercentileFunctionInst();
+        huge.accept(
+            MeterEntity.newService("service-test", Layer.GENERAL),
+            new PercentileArgument(
+                new BucketedValues(
+                    new long[] {10, 1000},
+                    new long[] {98_000_000_000_000_000L, 2_000_000_000_000_000L}
+                ),
+                new int[] {50, 99}
+            )
+        );
+        huge.calculate();
+        Assertions.assertEquals(new DataTable("{p=50},10|{p=99},1000"), huge.getValue());
+    }
+
     private static class PercentileFunctionInst extends SumHistogramPercentileFunction {
         @Override
         public AcceptableValue<PercentileArgument> createNew() {

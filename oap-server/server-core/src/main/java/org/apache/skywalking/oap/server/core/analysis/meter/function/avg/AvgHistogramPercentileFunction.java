@@ -243,9 +243,13 @@ public abstract class AvgHistogramPercentileFunction extends Meter implements Ac
                         return;
                     }
 
-                    int[] roofs = new int[ranks.size()];
+                    final long q = total / 100;
+                    final long r = total % 100;
+                    final long[] roofs = new long[ranks.size()];
                     for (int i = 0; i < ranks.size(); i++) {
-                        roofs[i] = Math.round(total * ranks.get(i) * 1.0f / 100);
+                        // Avoid float rounding, int clamping, and total * rank long overflow.
+                        final long rank = ranks.get(i);
+                        roofs[i] = q * rank + (r * rank + 50) / 100;
                     }
 
                     long count = 0;
@@ -258,7 +262,7 @@ public abstract class AvgHistogramPercentileFunction extends Meter implements Ac
 
                         count += value;
                         for (int rankIdx = loopIndex; rankIdx < roofs.length; rankIdx++) {
-                            int roof = roofs[rankIdx];
+                            final long roof = roofs[rankIdx];
 
                             if (count >= roof) {
                                 labels.put(PERCENTILE_LABEL_NAME, String.valueOf(ranks.get(rankIdx)));

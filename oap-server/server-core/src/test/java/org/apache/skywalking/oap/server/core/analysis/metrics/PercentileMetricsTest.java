@@ -116,6 +116,38 @@ public class PercentileMetricsTest {
         }, metricsMocker.getValues());
     }
 
+    @Test
+    public void percentileLargeCountsTest() {
+        final PercentileMetricsMocker day = new PercentileMetricsMocker();
+        day.setPrecision(precision);
+        day.getDataset().put("1", 1_568_000L * 1440L);
+        day.getDataset().put("100", 32_000L * 1440L);
+        day.calculate();
+
+        Assertions.assertArrayEquals(new int[] {
+            10,
+            10,
+            10,
+            10,
+            1000
+        }, day.getValues());
+
+        // total * 99 exceeds Long.MAX_VALUE when total = 1e17.
+        final PercentileMetricsMocker huge = new PercentileMetricsMocker();
+        huge.setPrecision(precision);
+        huge.getDataset().put("1", 98_000_000_000_000_000L);
+        huge.getDataset().put("100", 2_000_000_000_000_000L);
+        huge.calculate();
+
+        Assertions.assertArrayEquals(new int[] {
+            10,
+            10,
+            10,
+            10,
+            1000
+        }, huge.getValues());
+    }
+
     public class PercentileMetricsMocker extends PercentileMetrics {
 
         @Override

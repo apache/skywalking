@@ -125,6 +125,34 @@ public class DataTableKeysTest {
         assertNotSame(key(first.getDataset(), "2000"), key(second.getDataset(), "2000"));
     }
 
+    @Test
+    public void p99HandlesRanksExceedingIntegerMaxValueAndLongProductOverflow() {
+        final Percentile2 minute = new Percentile2();
+        minute.setPrecision(10);
+        minute.getDataset().put("1", 1_568_000L);
+        minute.getDataset().put("100", 32_000L);
+        minute.calculate();
+        assertEquals(1000L, minute.getValue().get("{p=99}"));
+
+        final Percentile2 day = new Percentile2();
+        day.setPrecision(10);
+        for (int i = 0; i < 1440; i++) {
+            day.combine(minute);
+        }
+        day.calculate();
+        assertEquals(10L, day.getValue().get("{p=50}"));
+        assertEquals(1000L, day.getValue().get("{p=99}"));
+
+        // total * 99 exceeds Long.MAX_VALUE when total = 1e17.
+        final Percentile2 huge = new Percentile2();
+        huge.setPrecision(10);
+        huge.getDataset().put("1", 98_000_000_000_000_000L);
+        huge.getDataset().put("100", 2_000_000_000_000_000L);
+        huge.calculate();
+        assertEquals(10L, huge.getValue().get("{p=50}"));
+        assertEquals(1000L, huge.getValue().get("{p=99}"));
+    }
+
     private static String key(DataTable table, String key) {
         for (String k : table.keys()) {
             if (k.equals(key)) {
