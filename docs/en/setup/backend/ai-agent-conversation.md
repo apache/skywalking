@@ -195,7 +195,7 @@ session under the named sender, so the session is the caller's to choose, within
 
 | Parameter or header | Meaning |
 |---|---|
-| `service`, `instance`, `coldStage` | as for the view route. When the `hide` setting names anything, a file is served with what it holds of those names masked, as [Withholding](#withholding) says, and every file of the session up to the highest seq asked for is read first, to rebuild its requests |
+| `service`, `instance`, `coldStage` | as for the view route. When the `hide` setting names anything, a file is served with what it holds of those names masked, as [Withholding](#withholding) says, and the route scans earlier files in seq order to rebuild requests, sending the requested files as each window is read |
 | `session` | required, the session the files belong to |
 | `seq` | required, one to 32 times, a file's landed seq. The Sessionizer cuts a file at 2 MiB by default, so a response is usually no more than about 64 MiB; a file holding one larger record is larger, up to `maxFileBytes`. A reader wanting more files asks again |
 | `Accept` | chooses the format. There is one, which any `Accept` gets: `application/vnd.skywalking.asz.files+ndjson` |

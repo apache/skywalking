@@ -28,6 +28,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -106,10 +107,12 @@ public class KafkaFetcherHandlerRegister {
         builder = null;
 
         createTopicIfNeeded(handlerMap.keySet(), properties);
+        final ThreadFactory pollThreadFactory = new CustomThreadFactory("KafkaConsumer-Poll");
         for (KafkaConsumer<String, Bytes> consumer : consumers) {
             consumer.subscribe(handlerMap.keySet());
             consumer.seekToEnd(consumer.assignment());
-            executor.submit(() -> runTask(consumer));
+            // A poll loop never ends. In the executor, it would take a thread away from the handlers for good.
+            pollThreadFactory.newThread(() -> runTask(consumer)).start();
         }
     }
 

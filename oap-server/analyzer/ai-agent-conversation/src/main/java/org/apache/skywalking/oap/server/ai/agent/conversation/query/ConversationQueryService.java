@@ -184,12 +184,14 @@ public class ConversationQueryService implements IConversationQueryService {
             return true;
         }
         final long[] range = fileRange(serviceId, serviceInstanceId, conversation, headRound, alive, coldStage);
-        if (!hide.isEmpty()) {
-            readWithheld(serviceId, serviceInstanceId, session, seqs, range, coldStage, alive, sink);
-            return true;
-        }
+        final TreeSet<Long> wanted = new TreeSet<>(seqs);
+        // A body can refer to any earlier file. Scan that prefix only when masking, and never beyond the
+        // intact round. Without one, read just the requested runs and withhold bodies that cannot be rebuilt.
+        final BodyStore store = hide.isEmpty() ? null : new BodyStore(config.getMaxResponseBytes());
+        final List<long[]> ranges = store != null && range[2] > 0
+            ? Collections.singletonList(new long[] {1, Math.min(wanted.last(), range[2])}) : runs(wanted);
         final int window = config.getReadWindow();
-        for (final long[] run : runs(new TreeSet<>(seqs))) {
+        for (final long[] run : ranges) {
             long last = -1;
             for (final long[] w : windows(run[0], run[1], window)) {
                 if (!alive.getAsBoolean()) {
@@ -215,73 +217,34 @@ public class ConversationQueryService implements IConversationQueryService {
                         continue;
                     }
                     last = f.getSeq();
+                    if (store != null) {
+                        if (!alive.getAsBoolean()) {
+                            throw new IOException("the caller of session " + session + " is gone");
+                        }
+                        addProviderBody(store, f, session);
+                        if (!wanted.contains(f.getSeq())) {
+                            continue;
+                        }
+                    }
+                    final Withholding.Served served = Withholding.file(f.getBody(), hide, store);
                     sink.accept(new ConversationFile(
-                        dataFileId(f.getBody(), session, f.getSeq()), f.getSeq(), f.getDigest(), f.getBody(),
-                        copies.getOrDefault(f.getSeq(), 1)));
+                        dataFileId(f.getBody(), session, f.getSeq()), f.getSeq(), f.getDigest(), served.getBytes(),
+                        copies.get(f.getSeq()), served.isChanged() ? hide : Collections.emptyList(),
+                        served.isChanged() ? Digests.sha256Hex(served.getBytes()) : null));
                 }
             }
         }
         return true;
     }
 
-    /**
-     * The chosen files with what the reader withholds masked inside them, as {@link Withholding} says. A request
-     * body is rebuilt before it is masked, and a body refers only to the session's earlier bodies, so every file
-     * of the session up to the highest seq asked for is read first, as the view reads them all, and its
-     * <code>provider_body</code> files are added to one store in seq order. The files are then served from that
-     * read, in seq order, the first copy of each seq.
-     */
-    private void readWithheld(final String serviceId, final String serviceInstanceId, final String session,
-                              final Collection<Long> seqs, final long[] range, final boolean coldStage,
-                              final BooleanSupplier alive, final FileSink sink) throws IOException {
-        final TreeSet<Long> wanted = new TreeSet<>(seqs);
-        // Every file up to the last one asked for, but no further than the head round reaches: a seq past it names
-        // no file the conversation holds, and a read up to a number the caller chose would otherwise scan the
-        // storage window by window to it. When no round is intact, nothing says how far the files reach, so only
-        // the runs asked for are read, as they are without a hide; a request whose earlier bodies are not among
-        // them is then withheld whole, since it cannot be rebuilt.
-        final List<AIAgentSessionDataRecord> read = new ArrayList<>();
-        if (range[2] > 0) {
-            read.addAll(readFiles(serviceId, serviceInstanceId, session, range[0], range[1], 1, Math.min(wanted.last(), range[2]), coldStage, alive));
-        } else {
-            for (final long[] run : runs(wanted)) {
-                read.addAll(readFiles(serviceId, serviceInstanceId, session, range[0], range[1], run[0], run[1], coldStage, alive));
+    private static void addProviderBody(final BodyStore store, final AIAgentSessionDataRecord file, final String session) {
+        try {
+            if (Manifest.KIND.equals(SessionDataFile.header(file.getBody()).getKind())) {
+                store.add(SessionDataFile.parse(file.getBody()));
             }
-        }
-        read.sort(Comparator.comparingLong(AIAgentSessionDataRecord::getSeq));
-        final Map<Long, AIAgentSessionDataRecord> first = new TreeMap<>();
-        final Map<Long, Integer> copies = new HashMap<>();
-        for (final AIAgentSessionDataRecord f : read) {
-            first.putIfAbsent(f.getSeq(), f);
-            copies.merge(f.getSeq(), 1, Integer::sum);
-        }
-        // one rebuild holds no more than a storage answer may, and neither do the bodies kept for later copies; a
-        // request that would is withheld whole rather than built
-        final BodyStore store = new BodyStore(config.getMaxResponseBytes());
-        for (final AIAgentSessionDataRecord f : first.values()) {
-            if (!alive.getAsBoolean()) {
-                throw new IOException("the caller of session " + session + " is gone");
-            }
-            try {
-                if (Manifest.KIND.equals(SessionDataFile.header(f.getBody()).getKind())) {
-                    store.add(SessionDataFile.parse(f.getBody()));
-                }
-            } catch (final RuntimeException e) {
-                // a file that does not read holds no body a later one could refer to; it is served as the masking
-                // reads it, which is as far as any reader does
-                log.debug("session {} file seq {} does not read: {}", session, f.getSeq(), e.getMessage());
-            }
-        }
-        for (final long seq : wanted) {
-            final AIAgentSessionDataRecord f = first.get(seq);
-            if (f == null) {
-                continue;
-            }
-            final Withholding.Served served = Withholding.file(f.getBody(), hide, store);
-            sink.accept(new ConversationFile(
-                dataFileId(f.getBody(), session, seq), seq, f.getDigest(), served.getBytes(),
-                copies.getOrDefault(seq, 1), served.isChanged() ? hide : Collections.emptyList(),
-                served.isChanged() ? Digests.sha256Hex(served.getBytes()) : null));
+        } catch (final RuntimeException e) {
+            // An unreadable file contributes no body to later requests. Withholding handles the file itself.
+            log.debug("session {} file seq {} does not read: {}", session, file.getSeq(), e.getMessage());
         }
     }
 
