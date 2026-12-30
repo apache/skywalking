@@ -139,7 +139,7 @@ public class PromQLExprQueryVisitorTest {
                 PromQLApiHandler.QueryType.RANGE,
                 "service_cpm{service='serviceA', layer='GENERAL'} / 3",
                 ParseResultType.METRICS_RANGE,
-                List.of(new TimeValuePair(TIME_2023022010, "0.0"),
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
                         new TimeValuePair(TIME_2023022011, "0.3333333333333333"),
                         new TimeValuePair(TIME_2023022012, "0.6666666666666666"))
             },
@@ -148,9 +148,9 @@ public class PromQLExprQueryVisitorTest {
                 PromQLApiHandler.QueryType.RANGE,
                 "service_cpm{service='serviceA', layer='GENERAL'} / 3 * 3",
                 ParseResultType.METRICS_RANGE,
-                List.of(new TimeValuePair(TIME_2023022010, "0.0"),
-                        new TimeValuePair(TIME_2023022011, "1.0"),
-                        new TimeValuePair(TIME_2023022012, "2.0"))
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
+                        new TimeValuePair(TIME_2023022011, "1"),
+                        new TimeValuePair(TIME_2023022012, "2"))
             },
             {
                 "ChainedMatrixMatrixAndScalarOperationsPreserveIntermediatePrecision",
@@ -158,9 +158,18 @@ public class PromQLExprQueryVisitorTest {
                 "(service_cpm{service='serviceA', layer='GENERAL'} / 3 + "
                     + "service_cpm{service='serviceA', layer='GENERAL'} / 3) * 3",
                 ParseResultType.METRICS_RANGE,
-                List.of(new TimeValuePair(TIME_2023022010, "0.0"),
-                        new TimeValuePair(TIME_2023022011, "2.0"),
-                        new TimeValuePair(TIME_2023022012, "4.0"))
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
+                        new TimeValuePair(TIME_2023022011, "2"),
+                        new TimeValuePair(TIME_2023022012, "4"))
+            },
+            {
+                "DivisionByZeroFollowedByAnotherOperation",
+                PromQLApiHandler.QueryType.RANGE,
+                "service_cpm{service='serviceA', layer='GENERAL'} / 0 * 2",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "NaN"),
+                        new TimeValuePair(TIME_2023022011, "Infinity"),
+                        new TimeValuePair(TIME_2023022012, "Infinity"))
             },
             {
                 "ScalarMetricsBinaryOp",
