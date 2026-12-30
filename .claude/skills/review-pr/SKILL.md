@@ -273,6 +273,21 @@ All of these hold:
 6. **[Finish the merge](#finish-the-merge),** with "Passed in a local run, see the comment" as the description of the status, and the link
    of the comment.
 
+### Several pull requests at the same time
+
+One run doesn't fill a machine with many CPUs. When several pull requests wait, review and test them in parallel there, for example with one
+agent for each. Start with two. Add a third or a fourth only while the load average stays well below the number of CPUs, and memory and
+disk have room: a machine that is too busy makes tests fail for a reason outside the change.
+
+- **Each pull request has its own** worktree, `$RUN` folder with a private Maven repository, tag of the OAP image, and Compose project.
+  Give each a limit of CPUs and memory, such as `--cpus` and `--memory` of a container that runs Maven.
+- **`make docker` and a kind cluster can't run twice,** because they use fixed names. Run them one after the other.
+- **Two E2E cases can't publish the same port of the host,** and every case with BanyanDB publishes 17912 and 17913. Let Docker choose the
+  port: in the Compose files of the worktree, write `17912` instead of `17912:17912`, and name this change in the report. A case that
+  calls a fixed port, such as `127.0.0.1:17128`, has to keep it. Run these one after the other.
+- **Merge one after the other.** Each merge moves `master`, so [check the gap](#steps) again for the next pull request, and run its tests of
+  the same area again on the merge of both.
+
 ### What to post
 
 One comment, before the merge. Post results, not logs.
