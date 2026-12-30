@@ -11,7 +11,7 @@ Run an E2E test case using `skywalking-infra-e2e`. The user provides a test case
 
 ## Linux and macOS
 
-CI runs every case on Linux x86_64. Most cases run on macOS too, with these differences:
+CI runs the cases of its matrix on Linux x86_64. Most cases run on macOS too, with these differences:
 
 | | Linux x86_64 | macOS, and Linux on arm64 |
 |---|---|---|
@@ -41,6 +41,9 @@ one. Before you start, check that nobody else uses this Docker for a case:
 docker ps --filter name=skywalking_e2e --format '{{.Names}} {{.Status}}'
 kind get clusters
 ```
+
+**A kind case deletes the cluster that has its name, also one that it didn't create.** The name is in the `kind.yaml` of the case, and is
+`kind` when the file has none. Don't start the case while `kind get clusters` lists that name, whatever the cluster is used for.
 
 ## Prerequisites
 
@@ -150,22 +153,23 @@ Set required environment variables and run:
 export SW_AGENT_JDK_VERSION=8
 export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
 export DOCKER_API_VERSION=$(docker version --format '{{.Server.APIVersion}}')
-e2e run -c test/e2e-v2/cases/<case-path>/e2e.yaml -l <folder for the container logs>
+export SW_INFRA_E2E_LOG_DIR=<absolute path of a new folder>   # some cases collect their files there
+e2e run -c test/e2e-v2/cases/<case-path>/e2e.yaml -l "$SW_INFRA_E2E_LOG_DIR"
 ```
 
 - **Run it from the root of the repository.** The steps of a case use paths from there.
 - **Take the environment of the case from the workflow.** An entry of the matrix in `.github/workflows/skywalking.yaml` can have an
   `env`, and the Istio jobs set `ISTIO_VERSION`, `KUBERNETES_VERSION` and `ALS_ANALYZER`. Without them, you test something else than CI.
 - **An entry with `docker`** needs its image first: `docker build -t <name> -f <base>/<file> <base>`.
-- **The `cleanup.on` of the case decides if the containers stay.** With `always` they are removed also after a failure, so only the folder
-  of `-l` is left. With `never` they stay also after a success, so run `e2e cleanup` before the next case. Without the setting, a local run
-  cleans up only on success, and CI always.
+- **Don't count on the containers after a failure.** With `cleanup.on: always` in the case they are removed at once. Without the setting, a
+  local run doesn't remove them, but the reaper of Testcontainers can. Only with `never` they stay, also after a success, so run
+  `e2e cleanup` before the next case.
 
 ### 5. If the test fails
 
-Do NOT run cleanup immediately. When the case has `cleanup.on: always`, its containers are gone already. Read the logs in the folder of
-`-l`. To look at the containers, copy its `e2e.yaml` to a file next to it, set `on: never` in the copy, and run the copy. Such a run is only
-for the diagnosis and is no result. Delete the copy afterwards. Otherwise:
+Read the logs in the folder of `-l` first. To look at the running containers, copy the `e2e.yaml` to a file next to it, set
+`cleanup.on: never` in the copy, and run the copy. Such a run is only for the diagnosis and is no result. Use the copy
+instead of `e2e.yaml` in these steps, and delete it at the end:
 
 1. Check container logs:
    ```bash

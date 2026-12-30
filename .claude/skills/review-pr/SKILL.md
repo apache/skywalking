@@ -13,7 +13,8 @@ For reviewers and maintainers. The first four sections apply to every review. [F
 posts a comment, approves, sets a status, merges or cancels only when that person asked for it on this pull request. "Review it" asks for
 none of these.
 
-In the commands, `origin` is `apache/skywalking`. Go on to the next command only when the one before succeeded.
+In the commands, `origin` is `apache/skywalking`. Go on to the next command only when the one before did what it should. `diff` also ends
+with 1 when it shows a difference, and `grep` when it finds nothing.
 
 ## 1. Before you read the code
 
@@ -23,15 +24,18 @@ gh pr view $N --json title,body,mergeable,reviewDecision,headRefOid,files
 SHA=$(gh pr view $N --json headRefOid --jq .headRefOid)
 git fetch origin master "$SHA"
 tools/ci/pr-gap.sh origin/master "$SHA" <tested base>      # from your own checkout: an older pull request doesn't have the script
-git worktree add --detach ../review-$N "$SHA" && cd ../review-$N && git submodule update --init --recursive
+DIR=../review-$N-$(date +%m%d-%H%M%S)
+git worktree add --detach $DIR "$SHA" && cd $DIR && git submodule update --init --recursive
 ```
 
-**Read and test in that worktree,** so that every skill and every test sees the pull request and not `master`.
+**Read and test in that worktree,** so that every skill and every test sees the pull request and not `master`. Docker images are shared by
+all worktrees: before an E2E case, build the dist tar and the image from this one, see step 3 of the [`run-e2e` skill](../run-e2e/SKILL.md).
 
 - **A conflict** has to be solved by the author first. Don't spend CI time on it. Only a conflict in `changes.md` or in another doc can be
   solved by a maintainer, see [Fix small things yourself](#fix-small-things-yourself).
 - **The tested base** is the commit of `master` that the green run merged the pull request into. The summary of its `changes` job names it.
-  In an older run, the checkout step of a job logs `Merge <head> into <tested base>`.
+  In an older run, the checkout step of a job logs `Merge <head> into <tested base>`. Without a run, as with a conflict, leave it out:
+  there is no result of CI to rely on yet.
 - **A green run says nothing about what landed after its tested base,** and nobody is forced to update. Before you approve or merge, look
   at these commits: do they change the same files, or an API, a default or a rule that the pull request uses? Then read both changes,
   and run the tests of that area on the merge of both.
@@ -45,7 +49,7 @@ These are decisions, not defects. Don't ask a contributor to change them, and de
 
 | Tradeoff | What we accept for it | Still a bug |
 |---|---|---|
-| **OAP nodes aren't kept in sync.** They agree after the next refresh. The defaults: cluster list, network aliases and profiling tasks 10 s, runtime rules 30 s, continuous profiling policies 60 s, dynamic configuration 60 s, or 20 s with gRPC. | Nodes answer differently for that time. No locks, broadcasts or invalidation across nodes to shorten it. | The difference lasts longer than the configured refresh, or than the recovery time that the docs give. A new call between nodes on the receive path. |
+| **OAP nodes aren't kept in sync.** They agree after the next refresh. The defaults: cluster list, network aliases and profiling tasks 10 s, runtime rules 30 s, continuous profiling policies 60 s, dynamic configuration 60 s, or 20 s with gRPC, while Apollo pushes it. | Nodes answer differently for that time. No locks, broadcasts or invalidation across nodes to shorten it. | The difference lasts longer than the configured refresh, or than the recovery time that the docs give. A new call between nodes on the receive path. |
 | **Metrics persistence trusts the memory of its node,** because one entity goes to one node. | Some points of a minute can be lost when a read or write fails or the cluster changes. No extra buffer, copy or read in every flush to cover that. | Wrong values without a failure or a cluster change. |
 | **Records are written once:** traces, logs, profiling data and tasks. | They are lost when the write fails. No retry, and no copy in memory. | They are lost although the write succeeded. |
 | **Streaming stored traces needs a storage that streams.** | Other storages answer 501, and the client uses the existing query API. OAP doesn't imitate a stream by paging. | A 501 that comes after the storage was queried. A 501 for Pod logs: they come from Kubernetes, whatever the storage is. |
@@ -95,8 +99,8 @@ names the class, engine, setting or file. A wrong or missing item is a finding. 
 
 CI runs the unit tests, the integration tests and every E2E case of its matrix, but nothing of it for a change of docs only. Run a part
 yourself when commits landed after the tested base that belong to the same area, when the change is one that
-[section 3](#3-what-a-change-has-to-prove) lists, or when a job failed and its log doesn't show why. The tests run the code of the pull request on your
-machine, so read the whole diff first.
+[section 3](#3-what-a-change-has-to-prove) lists, or when a job failed and its log doesn't show why. The tests run the code of the pull
+request on your machine, so read the whole diff first.
 
 | Changed | Run |
 |---|---|
@@ -185,8 +189,10 @@ Push the fix to its branch, merge, and cancel the CI run that the push started.
    PASSED=$SHA; SHA=$(git rev-parse HEAD)
    changed_lines() { git diff "origin/master...$1" | grep '^[-+]'; }
    diff <(changed_lines $PASSED) <(changed_lines $SHA)
-   ./mvnw -B -q checkstyle:check && license-eye header check   # when a source file changed; also compile its module
    ```
+
+   When a source file changed, also run the pre-flight checks of the [`gh-pull-request` skill](../gh-pull-request/SKILL.md): code style,
+   compile with Javadoc, and license headers. A wrong tag in a Javadoc comment breaks the dist tar.
 
 4. **Push, never with force.** When GitHub rejects it, the author has pushed something: review that first.
 
@@ -231,9 +237,9 @@ All of these hold:
 1. **Prepare the commit** in a new worktree for each attempt, so that nothing else gets into the result.
 
    ```bash
-   SHA=$(gh pr view $N --json headRefOid --jq .headRefOid)
-   git fetch origin master "$SHA" && BASE=$(git rev-parse origin/master) && RUN_DIR=../local-run-$N-${BASE:0:9}
-   git worktree add --detach "$RUN_DIR" "$BASE" && cd "$RUN_DIR" &&
+   test "$(gh pr view $N --json headRefOid --jq .headRefOid)" = "$SHA"   # the commit that you read. Otherwise, read the new one first
+   git fetch origin master "$SHA" && BASE=$(git rev-parse origin/master) && DIR=../local-run-$N-$(date +%m%d-%H%M%S)
+   git worktree add --detach $DIR "$BASE" && cd $DIR &&
      git merge --no-ff --no-edit "$SHA" && git submodule update --init --recursive
    ```
 
@@ -285,9 +291,8 @@ One comment, before the merge. Post results, not logs.
 
 **Not run**
 - Unit test on macOS and Windows: no such machine here
-- E2E of the alarms, the events, the browser and the AI agents: not affected, only the GraphQL trace query changed
-- E2E of the language agents and Kafka: they query traces too. `storage/banyandb` sends the same data through the changed code, and passed
-- <checks>: <reason>
+- <group of E2E cases>: not affected, because <what changed, and why these cases don't reach it>
+- <group of E2E cases>: affected, but <case> stands for them and passed. The change is in <shared code>, and both send <data> through it
 
 **Environment**
 - OS: Ubuntu 24.04, kernel 6.8, x86_64
