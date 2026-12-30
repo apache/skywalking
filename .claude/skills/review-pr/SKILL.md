@@ -6,8 +6,8 @@ argument-hint: "<PR number>"
 
 # Review a pull request
 
-For reviewers and maintainers. The first four sections apply to every review. [Merge on a local run](#merge-on-a-local-run)
-is for maintainers only.
+For reviewers and maintainers. The first four sections apply to every review. [Fix small things yourself](#fix-small-things-yourself)
+and [Merge on a local run](#merge-on-a-local-run) are for maintainers only.
 
 An agent that uses this skill reports to the person it works for. It posts a comment, approves, sets a status, merges or
 cancels only when that person said so for this pull request.
@@ -97,6 +97,47 @@ CI runs everything. Run a part yourself when the pull request is far behind, whe
 
 The [`run-e2e` skill](../run-e2e/SKILL.md) says how to run a case on Linux and macOS. The names of all jobs, with their
 environment, are in `.github/workflows/skywalking.yaml`.
+
+## Fix small things yourself
+
+For maintainers. When the review leaves only small things, don't send the pull request back, and don't wait for another CI round.
+Push the fix to its branch, merge, and cancel the CI run that the push started.
+
+**It is small** when the push changes only:
+
+- docs, such as a wrong word, a broken link or an outdated page, and a conflict in `changes.md`
+- comments and Javadoc
+- a nit that can't change what the program does, such as an empty line or the order of imports
+
+**It is not small,** and needs its tests first, when it changes:
+
+- a statement, a name, a log message, a default, a dependency, a workflow or a test
+- a rule file (OAL, MAL, LAL, TAL, hierarchy), also only a comment in it: tests and generated class names contain its line numbers
+- a doc that a unit test reads: `oal.md`, `mal.md`, `lal.md`, `tal.md` and `service-hierarchy-configuration.md` in
+  `docs/en/concepts-and-designs/`. Run the test that names the page first: `git grep -l '<page>' -- '*Test.java'`
+
+**The commit before the push must have passed CI.** Your fix adds nothing to test, but it doesn't replace a run that never passed.
+
+```bash
+PASSED=<head commit before your push, with a green Required>
+# commit the fix on pr-$N, then:
+git push https://github.com/<author>/skywalking.git pr-$N:<branch of the pull request>
+SHA=$(git rev-parse pr-$N)
+git diff "$PASSED" "$SHA"                          # only what the first list allows
+./mvnw -B -q checkstyle:check && license-eye header check   # when a source file changed; also compile its module
+gh pr review $N --approve                          # the push has dismissed the approval
+gh api repos/apache/skywalking/statuses/$SHA -f state=success -f context=Required \
+  -f description="Docs and comments only since ${PASSED:0:10}, which passed" -f target_url=<link of the run that passed>
+gh pr merge $N --squash --match-head-commit "$SHA"
+gh run list --commit "$SHA" --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' |
+  xargs -n 1 gh run cancel                         # only after the merge
+```
+
+- **Say on the pull request** in one sentence what you pushed, so that the author sees it.
+- **A conflict in a doc** brings all of `master` into the branch. Check `tools/ci/pr-gap.sh` first: when other files changed on both sides
+  too, it isn't small any more.
+- **The author has to allow edits by maintainers.** Otherwise, merge the pull request as it is and fix the doc in one of your own.
+- **In your own pull request** you can't approve again. Ask the reviewer to look at the last commit.
 
 ## Merge on a local run
 
