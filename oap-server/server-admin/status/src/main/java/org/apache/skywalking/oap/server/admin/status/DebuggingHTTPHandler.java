@@ -134,7 +134,7 @@ public class DebuggingHTTPHandler {
 
     @SneakyThrows
     @Get("/debugging/query/mqe")
-    public String execExpression(@Param("dumpDBRsp") boolean dumpStorageRsp,
+    public String execExpression(@Default("false") @Param("dumpDBRsp") boolean dumpStorageRsp,
                                  @Param("expression") String expression,
                                  @Param("startTime") String startTime,
                                  @Param("endTime") String endTime,

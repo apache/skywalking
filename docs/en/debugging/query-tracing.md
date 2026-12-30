@@ -10,7 +10,7 @@ SkyWalking OAP provides the metrics/trace/log/topology query tracing to help use
 | condition | The query conditions                            |
 | startTime | The start time of the trace. In nanoseconds     |
 | endTime   | The end time of the trace. In nanoseconds       |
-| duration  | The operation name of the trace. in nanoseconds |
+| duration  | The duration of the trace. In nanoseconds      |
 | spans     | spans in this trace                             |
 
 - Span
@@ -54,7 +54,7 @@ Gateway-protect the admin port per the
 | endpoint            | The endpoint name                                                           | No                 |               
 | process             | The process name                                                            | No                 |               
 | destService         | The destination service name                                                | No                 |               
-| destServiceInstance | The destination service instance name                                       | No                 |               
+| destServiceLayer    | The destination service layer name                                          | No                 |               
 | destServiceInstance | The destination service instance name                                       | No                 |               
 | destEndpoint        | The destination endpoint name                                               | No                 |               
 | destProcess         | The destination process name                                                | No                 |               
@@ -185,7 +185,7 @@ childSpans:
 
 #### Tracing SkyWalking API queryBasicTraces
 
-- URL: HTTP GET `http://{admin-server host}:{admin-server port}/debugging/query/queryBasicTraces?{parameters}`.
+- URL: HTTP GET `http://{admin-server host}:{admin-server port}/debugging/query/trace/queryBasicTraces?{parameters}`.
 - Parameters
 
   | Field              | Description                                                               | Required |
