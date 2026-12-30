@@ -51,7 +51,8 @@ the source package and the vote email both carry the file.
    sub-bullets for its parts. Pull requests that build one feature share a bullet. A fix of something that was never released
    needs none. Describe what ships now: when a later pull request changed a feature or an upgrade step again, only the last state
    counts.
-5. Start the bullet of a breaking change with `**Breaking Change**`, and end it with the upgrade step.
+   How to write one is in [How to write an entry](#how-to-write-an-entry).
+5. Start the bullet of a breaking change with `**Breaking Change** — `, and end it with the upgrade step.
 6. Open a pull request with the changelog. Its description names the commit of `master` from step 1, and lists the pull
    requests that got no entry, each with the reason.
    A committer reviews every entry against its pull request, also when an AI agent wrote them.
@@ -62,6 +63,56 @@ the source package and the vote email both carry the file.
    git fetch origin master
    git log --oneline <commit of step 1>..origin/master
    ```
+
+### How to write an entry
+The reader runs SkyWalking and decides whether to upgrade. They don't know the code.
+
+- **Start with what changes for them:** `Fix ...` names what went wrong and when, `Add ...` or `Support ...` what they can do now, and
+  `Remove ...` what is gone.
+- **One to three sentences.** How the code worked, the names of classes and threads, and how it was tested belong in the pull request.
+- **Exact names in backticks:** the setting with its environment variable and default, the metric, the API, the rule file. Someone
+  will search for them.
+- **Say who is affected** when it isn't everyone: the storage, the receiver, the version it broke in, the size of the cluster.
+- **A changed stored value or default is a breaking change,** also when the new one is right: dashboards and alarms depend on it.
+- **For dependencies,** the old and the new version: `kafka-clients` `3.9.2` → `4.2.2`. Put several small ones into one bullet.
+
+| | Entry |
+|---|---|
+| Too much | Fix OAP running out of memory when receiving Envoy metrics from a large mesh. Converting a metric name went through a cache capped at 1,000 names, the cache kept missing, and every miss took a lock shared by all streams; the blocked streams piled up gRPC threads until ... |
+| Too little | Fix Envoy metrics memory issue. |
+| Right | Fix OAP running out of memory when it receives Envoy metrics from a large mesh, with many more than 1,000 different metric names. |
+| Breaking change | **Breaking Change** — TAL rules of OpenTelemetry traces write their records with `source {}`. The `outputType` key and the `sink {}` block are removed. Upgrade: in a custom rule file written for 11.1.0, move the record to a `source {}`, otherwise the file fails to load. |
+
+## Test before the release
+Run these on the commit that becomes the release, and keep a list of what ran, on which commit, with the result. A failed test, or one
+that wasn't run, goes into the vote mail with its reason.
+
+**1. Everything that CI has.** The nightly run of `master` starts at 18:17 UTC and runs all unit and integration tests, also on macOS and
+Windows, and all E2E cases with every Java, Istio and Kubernetes version. Find the run of your commit:
+
+```shell
+gh run list -R apache/skywalking --workflow CI --event schedule --branch master --json databaseId,headSha,conclusion,createdAt
+```
+
+- Only the changelog may have landed after the commit it tested.
+- It has to be green. Read the log of each failed job, and run only the failed jobs again, at most twice:
+  `gh run rerun <run id> --failed`. A job that still fails is a bug to fix before the release.
+
+**2. What CI doesn't test.** Run it by hand, with the binary package and an image built from it:
+
+| Test | How | Passed when |
+|---|---|---|
+| Upgrade with data, for BanyanDB, Elasticsearch, MySQL and PostgreSQL | Run the last release (`apache/skywalking-oap-server:<last version>`) with an agent for some minutes, stop it, and start the new one on the same storage. CI does this for Elasticsearch alone, and only for the check before the installation | OAP starts without an error in the log, the old traces and metrics are still there, and new ones are added |
+| Every breaking change | Follow its upgrade step in the changelog word by word, on a setup of the last release | The step is complete, and what happens without it is what the entry says |
+| Rolling upgrade | A cluster of two nodes on the last release. Replace one, wait some minutes, then the other | The errors between the nodes end once both are new, and the metrics have no gap besides the restarts |
+| Start scripts | Unpack the package and run `bin/startup.sh`, and `bin\startup.bat` on Windows, with the default settings and a running BanyanDB | OAP answers on port 12800, and the log has no error |
+| Released agents | The latest released Java agent, and one more language. CI uses fixed commits instead of releases | Services, topology and traces show up |
+| Released UI | The latest [Horizon UI](https://github.com/apache/skywalking-horizon-ui) release against the new OAP | The pages of a service, the topology, traces, logs and alarms open without an error |
+| Performance, when the release changes a hot path, a storage or a rule engine | The same load on the last release and on the new one, on the same machine | CPU, memory and storage traffic are not clearly higher, or the changelog says why |
+
+**3. The staged files,** after the release script ran: the [Vote Check](#vote-check).
+
+**4. The published images,** after the release: pull each tag for `linux/amd64` and `linux/arm64`, and start it once.
 
 ## Run the release script
 
@@ -97,7 +148,7 @@ The release script generates the vote email automatically. Send it to `dev@skywa
 ## Vote Check
 All PMC members and committers should check these before casting +1 votes.
 
-1. Features test.
+1. Features test. [Test before the release](#test-before-the-release) lists what the release manager ran. Test what you use yourself.
 1. Source code and distribution package (`apache-skywalking-x.y.z-src.tar.gz`, `apache-skywalking-bin-x.y.z.tar.gz`, `apache-skywalking-bin-x.y.z.zip`)
 are found in `https://dist.apache.org/repos/dist/dev/skywalking/x.y.z` with `.asc` and `.sha512`.
 1. `LICENSE` and `NOTICE` are in the source code and distribution package.

@@ -3,12 +3,26 @@
 This file provides guidance for AI assistants working with the Apache SkyWalking codebase. The skills it names live in
 `.claude/skills/<name>/SKILL.md`, readable as plain instructions by agents without skill support.
 
-**Every `CLAUDE.md` in this repo has an `AGENTS.md` symlink next to it** (`ln -s CLAUDE.md AGENTS.md`, committed as a
-git symlink), so agents that read `AGENTS.md` get the same guide. Edit the `CLAUDE.md`, never the link, and add the
-link in the same change whenever you add a `CLAUDE.md`. Check: every `CLAUDE.md` that `git ls-files` lists has a
-sibling `AGENTS.md` that `readlink` resolves to `CLAUDE.md`. The root `pom.xml` keeps `AGENTS.md` out of every jar
-(`maven-jar-plugin` excludes), because a jar stores the link as a symlink to the absolute build path; a module that
-sets its own jar `excludes` appends to that list (`<excludes combine.children="append">`, as `server-starter` does).
+**Every agent gets the same instructions, through links that are committed to git.** Edit only the Claude files, never a link:
+
+- **Every `CLAUDE.md` has an `AGENTS.md` next to it:** `ln -s CLAUDE.md AGENTS.md`. Add it in the same change whenever you add a
+  `CLAUDE.md`.
+- **`.agents/skills` links to `.claude/skills`,** where Codex, Antigravity and other agents look for skills. It covers every skill, so a
+  new one needs no link of its own. Its header has to work for all of them: `name` is the name of its folder, and `description` has
+  at most 1024 characters.
+
+This prints nothing when all links are right:
+
+```bash
+git ls-files | grep -E '(^|/)CLAUDE\.md$' | while read -r f; do
+  [ "$(readlink "$(dirname "$f")/AGENTS.md")" = CLAUDE.md ] || echo "missing link: $(dirname "$f")/AGENTS.md"
+done
+[ "$(readlink .agents/skills)" = ../.claude/skills ] || echo "missing link: .agents/skills"
+```
+
+The root `pom.xml` keeps `AGENTS.md` out of every jar (`maven-jar-plugin` excludes), because a jar stores the link as a symlink to
+the absolute build path; a module that sets its own jar `excludes` appends to that list (`<excludes combine.children="append">`, as
+`server-starter` does).
 
 ## Project Overview
 
