@@ -267,9 +267,10 @@ New **child entries** only need template JSON + `menu.yaml`. A new **top-level g
 | `docs/en/setup/backend/<feature>-monitoring.md` | User-facing setup guide. Required SDK / collector, required env vars, sample OTLP payload, metrics / log tags list. |
 | `docs/menu.yml` | Add the guide to the docs navigation tree. |
 | `docs/en/security/README.md` | **Client-side monitoring**: mobile / browser / mini-program endpoints accept data from the public internet without auth by default. Add a rate-limit + abuse-protection note. Agent-side monitoring over private VPC usually doesn't need this. |
-| `docs/en/changes/changes.md` | Per-release changelog. Add under `#### OAP Server` for features/bug-fixes, `#### UI` if the submodule bumps, `#### Documentation` if new guides. |
 | `docs/en/swip/SWIP-<N>.md` | Design doc for non-trivial features; keep reconciled with final code after review. |
 | `docs/en/swip/readme.md` | Move SWIP from "Proposed" to "Accepted" once merged. |
+
+Leave `docs/en/changes/changes.md` alone: it is written at release time. Describe the feature in the release note of the PR description instead.
 
 ---
 
