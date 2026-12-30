@@ -18,11 +18,12 @@
 
 package org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CounterFunctionTest {
 
@@ -33,6 +34,15 @@ class CounterFunctionTest {
         assertEquals(60, lastOf(CounterFunction.increase("PT1M"), seconds), 1e-9);
         assertEquals(1, lastOf(CounterFunction.rate("PT1M"), seconds), 1e-9);
         assertEquals(1, lastOf(CounterFunction.irate(), seconds), 1e-9);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {1_500, 15_020, 15_999})
+    void ratesUseTheFractionsOfASecond(final long millis) {
+        for (final CounterFunction function : List.of(CounterFunction.rate("PT1M"), CounterFunction.irate())) {
+            assertEquals(2, function.resultOf(2 * millis / 1000d, millis, false), 1e-9);
+            assertEquals(1000d / millis, function.factorOf(millis, false), 1e-9);
+        }
     }
 
     @Test

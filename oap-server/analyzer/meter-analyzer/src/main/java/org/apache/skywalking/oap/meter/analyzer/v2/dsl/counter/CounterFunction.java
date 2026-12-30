@@ -101,7 +101,7 @@ public final class CounterFunction {
         if (kind == Kind.INCREASE) {
             return scaled ? difference * rangeMillis / elapsedMillis : difference;
         }
-        return difference / (elapsedMillis / 1000);
+        return difference / (elapsedMillis / 1000d);
     }
 
     /**
@@ -113,7 +113,7 @@ public final class CounterFunction {
         if (kind == Kind.INCREASE) {
             return scaled ? (double) rangeMillis / elapsedMillis : 1;
         }
-        return 1d / (elapsedMillis / 1000);
+        return 1d / (elapsedMillis / 1000d);
     }
 
     long distanceToRange(final long elapsedMillis) {

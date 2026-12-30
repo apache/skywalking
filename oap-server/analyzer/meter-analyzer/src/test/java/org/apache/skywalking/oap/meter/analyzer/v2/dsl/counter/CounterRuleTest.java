@@ -62,6 +62,16 @@ class CounterRuleTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"r.sum(['svc']).irate()", "r.sum(['svc']).rate('PT1M')"})
+    void aRateUsesTheFractionsOfASecond(final String expression) throws Exception {
+        final Rule rule = new Rule(expression);
+        rule.push(sample("r", 100, "svc", "a", "pod", "1"), sample("r", 200, "svc", "a", "pod", "2"));
+        // Both count two a second, but the second pod is 0.4 seconds late.
+        assertResult(List.of(4D), rule.push(atMillis("r", 15_500, 131, "svc", "a", "pod", "1"),
+                                            atMillis("r", 15_900, 231.8, "svc", "a", "pod", "2")));
+    }
+
     @Test
     void twoRulesWithOneNameDoNotShareAWindow() throws Exception {
         final Rule read = new Rule("r.tagEqual('type', 'read').sum(['svc']).increase('PT1M')");
@@ -820,11 +830,15 @@ class CounterRuleTest {
     }
 
     private static Sample at(final String name, final int second, final double value, final String... labels) {
+        return atMillis(name, second * 1000L, value, labels);
+    }
+
+    private static Sample atMillis(final String name, final long millis, final double value, final String... labels) {
         final Map<String, String> map = new HashMap<>();
         for (int i = 0; i < labels.length; i += 2) {
             map.put(labels[i], labels[i + 1]);
         }
-        return Sample.builder().name(name).labels(ImmutableMap.copyOf(map)).timestamp(START + second * 1000L)
+        return Sample.builder().name(name).labels(ImmutableMap.copyOf(map)).timestamp(START + millis)
                      .value(value).build();
     }
 
