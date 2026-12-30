@@ -226,6 +226,14 @@ public class PromQLExprQueryVisitor extends PromQLParserBaseVisitor<ParseResult>
     }
 
     @Override
+    public ParseResult visitBadRange(PromQLParser.BadRangeContext ctx) {
+        ParseResult result = new ParseResult();
+        result.setErrorType(ErrorType.BAD_DATA);
+        result.setErrorInfo("Range expression must be applied to a metric selector, not a scalar: " + ctx.getText());
+        return result;
+    }
+
+    @Override
     public ParseResult visitNumberLiteral(PromQLParser.NumberLiteralContext ctx) {
         ScalarResult result = new ScalarResult();
         double value = Double.parseDouble(ctx.NUMBER().getText());
