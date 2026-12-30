@@ -42,7 +42,9 @@ github:
   protected_branches:
     master:
       required_status_checks:
-        strict: true
+        # A pull request doesn't have to be up to date with master. Each update repeats the whole CI, about 40 runner
+        # hours. The summary of the `changes` job shows how far it is behind; see tools/ci/pr-gap.sh.
+        strict: false
         contexts:
           - Required
       required_pull_request_reviews:

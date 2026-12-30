@@ -51,10 +51,10 @@ public class CLRMetricReportServiceHandler extends CLRMetricReportServiceGrpc.CL
         builder.setService(namingControl.formatServiceName(builder.getService()));
         builder.setServiceInstance(namingControl.formatInstanceName(builder.getServiceInstance()));
 
-        request.getMetricsList().forEach(metrics -> {
+        builder.getMetricsList().forEach(metrics -> {
             long minuteTimeBucket = TimeBucket.getMinuteTimeBucket(metrics.getTime());
             clrSourceDispatcher.sendMetric(
-                request.getService(), request.getServiceInstance(), minuteTimeBucket, metrics);
+                builder.getService(), builder.getServiceInstance(), minuteTimeBucket, metrics);
         });
 
         responseObserver.onNext(Commands.newBuilder().build());
