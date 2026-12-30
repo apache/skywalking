@@ -7,7 +7,7 @@ argument-hint: "<PR number>"
 # Review a pull request
 
 For reviewers and maintainers. The first four sections apply to every review. [Fix small things yourself](#fix-small-things-yourself),
-[Merge on a local run](#merge-on-a-local-run) and [Finish the merge](#finish-the-merge) are for maintainers only.
+[Take over a pull request](#take-over-a-pull-request), [Merge on a local run](#merge-on-a-local-run) and [Finish the merge](#finish-the-merge) are for maintainers only.
 
 **An agent that uses this skill reads, tests locally, and reports to the person it works for.** It pushes a commit, edits a description,
 posts a comment, approves, sets a status, merges or cancels only when that person asked for it on this pull request. "Review it" asks for
@@ -211,6 +211,22 @@ Push the fix to its branch, merge, and cancel the CI run that the push started.
 6. **[Finish the merge](#finish-the-merge),** with "Docs and comments only since <the commit that passed>" as the description of the status,
    and the link of the run that passed.
 
+## Take over a pull request
+
+For maintainers. When the change is right and only little is missing, but it isn't [small](#fix-small-things-yourself) because it changes code,
+you can finish it yourself instead of sending it back. It saves a round when the author is slow, or when CI is.
+
+1. **Commit the rest** on top of the head of the author, with the merge of `master` and the solved conflicts. Add commits, never rewrite
+   those of the author, who stays the author of the pull request.
+2. **Review and test it like a change of your own.** Then [merge on a local run](#merge-on-a-local-run) of the new head commit. Don't approve
+   its waiting CI run.
+3. **Tell the author** in the approval what you changed and why, in one or two sentences.
+
+Send it back when the design is open, when an existing test would have to change, or when a conflict can affect a feature or the performance.
+
+**A bug that you find beside the change** doesn't belong into this pull request. Verify it with a test that fails on `master`, and fix it in a
+pull request of its own.
+
 ## Merge on a local run
 
 GitHub Actions must not hold up a merge when its queue doesn't move or its runners fail. A maintainer can then run the
@@ -282,7 +298,7 @@ disk have room: a machine that is too busy makes tests fail for a reason outside
 - **Each pull request has its own** worktree, `$RUN` folder with a private Maven repository, tag of the OAP image, and Compose project.
   Give each a limit of CPUs and memory, such as `--cpus` and `--memory` of a container that runs Maven.
 - **`make docker` and a kind cluster can't run twice,** because they use fixed names. Run them one after the other.
-- **Two E2E cases can't publish the same port of the host,** and every case with BanyanDB publishes 17912 and 17913. Let Docker choose the
+- **Two E2E cases can't publish the same port of the host,** and nearly every case with BanyanDB publishes 17912 and 17913. Let Docker choose the
   port: in the Compose files of the worktree, write `17912` instead of `17912:17912`, and name this change in the report. A case that
   calls a fixed port, such as `127.0.0.1:17128`, has to keep it. Run these one after the other.
 - **Merge one after the other.** Each merge moves `master`, so [check the gap](#steps) again for the next pull request, and run its tests of
