@@ -244,7 +244,9 @@ public enum MetadataRegistry {
         schemaBuilder.topNSpecs(parseTopNSpecs(
             model, schemaMetadata.group, schemaMetadata.name(),
             config.getTopNConfigs().get(model.getName()),
-            new HashSet<>(schemaBuilder.tags$key)
+            new HashSet<>(schemaBuilder.tags$key),
+            // BanyanDB shards a measure by its sharding key, or by its entity when it declares none.
+            CollectionUtils.isNotEmpty(shardingKeyColumns) ? shardingKeyColumns : seriesIDColumns
         ));
         registry.put(schemaMetadata.name(), schemaBuilder.build());
         return new MeasureModel(builder.build(), indexRules);
@@ -331,7 +333,8 @@ public enum MetadataRegistry {
                                                                       final String group,
                                                                       final String measureName,
                                                                       final Map<String, BanyanDBStorageConfig.TopN> topNConfig,
-                                                                      final Set<String> tags) throws StorageException {
+                                                                      final Set<String> tags,
+                                                                      final List<String> shardingTags) throws StorageException {
         if (topNConfig == null) {
             return null;
         }
@@ -363,6 +366,7 @@ public enum MetadataRegistry {
                 });
                 topNAggregation.addAllGroupByTagNames(topN.getGroupByTagNames());
             }
+            checkGroupByCoversShardingKey(model.getName(), topN.getName(), topNAggregation.getGroupByTagNamesList(), shardingTags);
 
             switch (model.getDownsampling()) {
                 case Minute:
@@ -401,6 +405,27 @@ public enum MetadataRegistry {
             topNAggregations.put(key, topNAggregation.build());
         });
         return topNAggregations;
+    }
+
+    /**
+     * BanyanDB pre-aggregates a TopN apart on each liaison, chosen by the shard of the source data, and keeps only one
+     * of the results written for the same group. A group therefore has to stay within one shard, which holds only when
+     * the group-by tags include every tag the measure is sharded by. Otherwise entries are lost without any error.
+     */
+    private static void checkGroupByCoversShardingKey(final String metricName,
+                                                      final String ruleName,
+                                                      final List<String> groupByTagNames,
+                                                      final List<String> shardingTags) {
+        final List<String> missing = shardingTags.stream()
+                                                 .filter(tag -> !groupByTagNames.contains(tag))
+                                                 .collect(Collectors.toList());
+        if (!missing.isEmpty()) {
+            throw new IllegalArgumentException(
+                "In file [bydb-topn.yml], TopN rule " + ruleName + " of metric " + metricName + " has groupByTagNames "
+                    + groupByTagNames + ", which don't include all of the metric's sharding key tags " + shardingTags
+                    + " (its entity when it has no sharding key). Add " + missing + " to its groupByTagNames, or remove "
+                    + "the rule, then a top-N query which no rule matches ranks the metric's own data.");
+        }
     }
 
     static DownSampling deriveFromStep(Step step) {

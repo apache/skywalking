@@ -159,16 +159,18 @@ public class BanyanDBAggregationQueryIT {
     }
 
     @Test
-    public void ranksThroughThePreBuiltTopNOfALayer() throws IOException {
+    public void ranksALayerFromTheRawMeasure() throws IOException {
+        // No rule groups by the layer, which doesn't cover the service_id the endpoint metrics are sharded by.
         final TopNCondition general = top(ENDPOINT_CPM, Scope.Endpoint, 10, Order.DES);
         general.setAttributes(Collections.singletonList(new AttrCondition("attr0", "GENERAL", true)));
-        await().atMost(150, TimeUnit.SECONDS).pollInterval(5, TimeUnit.SECONDS).untilAsserted(
-            () -> assertEquals(Arrays.asList(endpoint(1, 60), endpoint(0, 50), endpoint(2, 10)),
-                               records(QUERY_DAO.preBuilt(general, null, ImmutableSet.of("attr0")))));
         final TopNCondition mesh = top(ENDPOINT_CPM, Scope.Endpoint, 10, Order.DES);
         mesh.setAttributes(Collections.singletonList(new AttrCondition("attr0", "MESH", true)));
-        assertEquals(Collections.singletonList(IDManager.EndpointID.buildId(OTHER_SERVICE_ID, "/endpoint-0") + "=1000"),
-                     records(QUERY_DAO.sortMetrics(mesh, valueColumn(ENDPOINT_CPM), minutes(RECENT_MINUTE), null)));
+        await().atMost(30, TimeUnit.SECONDS).untilAsserted(() -> {
+            assertEquals(Arrays.asList(endpoint(1, 60), endpoint(0, 50), endpoint(2, 10)),
+                         records(QUERY_DAO.sortMetrics(general, valueColumn(ENDPOINT_CPM), minutes(RECENT_MINUTE), null)));
+            assertEquals(Collections.singletonList(IDManager.EndpointID.buildId(OTHER_SERVICE_ID, "/endpoint-0") + "=1000"),
+                         records(QUERY_DAO.sortMetrics(mesh, valueColumn(ENDPOINT_CPM), minutes(RECENT_MINUTE), null)));
+        });
     }
 
     @Test

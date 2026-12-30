@@ -505,7 +505,26 @@ Note that this composes with ingest-side sampling — enabling both multiplies t
 
 ### TopN Rules Configuration
 The BanyanDB storage supports TopN pre-aggregation in the BanyanDB server side, which trades off more disk_volume for pre-aggregation to save CPU cost, and perform faster query in the query stage. 
-You can define the TopN rules for different metrics. The configuration is defined in the `bydb-topn.yaml` file:
+You can define the TopN rules for different metrics. The configuration is defined in the `bydb-topn.yml` file.
+
+**The `groupByTagNames` of a rule must include every tag of the metric's sharding key, or of its entity when the metric
+has no sharding key.** Each BanyanDB liaison pre-aggregates only the shards it handles, and BanyanDB keeps only one result
+for each group, so a group which spans the shards of several liaisons loses entries without any error. OAP checks every rule against the schema of its metric, and
+refuses to start on a rule which fails the check.
+
+| Metrics | Sharded by | `groupByTagNames` must include |
+|---------|------------|--------------------------------|
+| Endpoint, Kubernetes service endpoint and browser app page metrics | `service_id` | `service_id` |
+| Other metrics, including the MAL metrics | `entity_id` | `entity_id` |
+
+A rule may group by more tags than these. A top-N query which no rule matches still works: it ranks the metric's own
+data, for example `top_n(endpoint_cpm, 10, des, attr0='GENERAL')`, at a higher query cost than a pre-aggregated one.
+
+**Upgrade note:** the rules `endpoint_cpm-layer`, `endpoint_sla-layer` and `endpoint_resp_time-layer` are removed,
+because they group by the layer (`attr0`) while these metrics are sharded by `service_id`. If you keep your own
+`bydb-topn.yml`, remove these rules and any other rule which fails the check, including a rule without
+`groupByTagNames`, otherwise OAP no longer starts. OAP deletes the removed rules from BanyanDB when it starts, unless
+`cleanupUnusedTopNRules` is `false` or it runs in `no-init` mode.
 
 ```yaml
 # This file is used to configure the TopN rules for BanyanDB in SkyWalking OAP server.
@@ -513,7 +532,8 @@ You can define the TopN rules for different metrics. The configuration is define
 #
 # - name: Required. The name of the TopN rule, uniquely identifies the rule.
 # - metricName: Required. The name of the metric to be aggregated.
-# - groupByTagNames: Optional, default `[]`. The tag names to group the metrics by. If not specified, the metrics will sort without grouped.
+# - groupByTagNames: Required. The tag names to group the metrics by. They MUST include all the tags of the
+#                    metric's sharding key, or of its entity when it has no sharding key, otherwise OAP refuses to start.
 # - countersNumber: Optional, default `1000`. The max size of entries in a time window for the pre-aggregation.
 
 # The size of LRU determines the maximally tolerated time range.
@@ -529,41 +549,16 @@ You can define the TopN rules for different metrics. The configuration is define
 
 TopN-Rules:
    # endpoint metrics
-   # `attr0` is defined in the `EndpointDecorator` as the Layer.
-  - name: endpoint_cpm
-    metricName: endpoint_cpm
-    sort: des
-  - name: endpoint_cpm-layer
-    metricName: endpoint_cpm
-    groupByTagNames:
-      - attr0
-    sort: des
   - name: endpoint_cpm-service
     metricName: endpoint_cpm
     groupByTagNames:
       - service_id
     sort: des
-  - name: endpoint_sla
-    metricName: endpoint_sla
-    sort: asc
-  - name: endpoint_sla-layer
-    metricName: endpoint_sla
-    groupByTagNames:
-      - attr0
-    sort: asc
   - name: endpoint_sla-service
     metricName: endpoint_sla
     groupByTagNames:
       - service_id
     sort: asc
-  - name: endpoint_resp_time
-    metricName: endpoint_resp_time
-    sort: des
-  - name: endpoint_resp_time-layer
-    metricName: endpoint_resp_time
-    groupByTagNames:
-      - attr0
-    sort: des
   - name: endpoint_resp_time-service
     metricName: endpoint_resp_time
     groupByTagNames:
@@ -586,7 +581,7 @@ TopN-Rules:
       - service_id
     sort: des
 # The following rule can be used to filter out the mesh endpoints.
-# You MUST add `attr0!= MESH` to the MQE topN query to hit this rule.
+# To hit this rule, an MQE topN query MUST run in one service and add `attr0!='MESH'`.
 #  - name: endpoint_cpm-service
 #    metricName: endpoint_cpm
 #    groupByTagNames:

@@ -18,7 +18,9 @@
 #
 # - name: Required. The name of the TopN rule, uniquely identifies the rule.
 # - metricName: Required. The name of the metric to be aggregated.
-# - groupByTagNames: Optional, default `[]`. The tag names to group the metrics by. If not specified, the metrics will sort without grouped.
+# - groupByTagNames: Required. The tag names to group the metrics by. They MUST include all the tags of the
+#                    metric's sharding key, or of its entity when it has no sharding key, otherwise OAP refuses to start.
+#                    The endpoint and browser app page metrics are sharded by `service_id`, most other metrics by `entity_id`.
 # - countersNumber: Optional, default `1000`. The max size of entries in a time window for the pre-aggregation.
 
 # The size of LRU determines the maximally tolerated time range.
@@ -34,12 +36,6 @@
 
 TopN-Rules:
    # endpoint metrics
-   # `attr0` is defined in the `EndpointDecorator` as the Layer.
-  - name: endpoint_cpm-layer
-    metricName: endpoint_cpm
-    groupByTagNames:
-      - attr0
-    sort: des
   - name: endpoint_cpm-service
     metricName: endpoint_cpm
     groupByTagNames:
@@ -48,21 +44,11 @@ TopN-Rules:
     excludes:
       - tag: attr0
         value: MESH
-  - name: endpoint_sla-layer
-    metricName: endpoint_sla
-    groupByTagNames:
-      - attr0
-    sort: asc
   - name: endpoint_sla-service
     metricName: endpoint_sla
     groupByTagNames:
       - service_id
     sort: asc
-  - name: endpoint_resp_time-layer
-    metricName: endpoint_resp_time
-    groupByTagNames:
-      - attr0
-    sort: des
   - name: endpoint_resp_time-service
     metricName: endpoint_resp_time
     groupByTagNames:

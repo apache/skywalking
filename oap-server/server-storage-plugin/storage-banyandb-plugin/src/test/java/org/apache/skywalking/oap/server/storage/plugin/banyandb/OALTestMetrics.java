@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import javassist.ClassPool;
 import org.apache.skywalking.oal.v2.generator.CodeGenModel;
 import org.apache.skywalking.oal.v2.generator.MetricDefinitionEnricher;
@@ -41,7 +42,8 @@ import org.apache.skywalking.oap.server.core.storage.StorageBuilderFactory;
 import org.apache.skywalking.oap.server.core.storage.type.StorageBuilder;
 
 /**
- * The metrics classes OAP generates from the shipped {@code core.oal}, generated the same way at test time, so an IT
+ * The metrics classes OAP generates from the shipped {@code core.oal} and the browser app page metrics of
+ * {@code browser.oal}, generated the same way at test time, so a test
  * reads a metric through the schema, the value columns and the name a real OAP has — including the names the TopN
  * rules in {@code bydb-topn.yml} refer to.
  */
@@ -49,6 +51,9 @@ final class OALTestMetrics {
     private static final String SOURCE_PACKAGE = "org.apache.skywalking.oap.server.core.source.";
     private static final String METRICS_PACKAGE = "org.apache.skywalking.oap.server.core.source.oal.rt.metrics.";
     private static final String CORE_OAL = "oal/core.oal";
+    private static final String BROWSER_SOURCE_PACKAGE = "org.apache.skywalking.oap.server.core.browser.source.";
+    private static final String BROWSER_OAL = "oal/browser.oal";
+    private static final String BROWSER_PAGE_SOURCE = "BrowserAppPageTraffic";
     private static final String[] STARTER_RESOURCES = {
         "../../server-starter/src/main/resources/",
         "oap-server/server-starter/src/main/resources/",
@@ -67,14 +72,14 @@ final class OALTestMetrics {
     private OALTestMetrics() {
     }
 
-    /** The class OAP generates for the {@code core.oal} metric of this name. */
+    /** The class OAP generates for the metric of this name. */
     static synchronized Class<? extends Metrics> metricsClass(String name) throws Exception {
         if (CLASSES == null) {
             CLASSES = generate();
         }
         final Class<? extends Metrics> metricsClass = CLASSES.get(name);
         if (metricsClass == null) {
-            throw new IllegalArgumentException("core.oal has no metric " + name);
+            throw new IllegalArgumentException("No class is generated for the metric " + name);
         }
         return metricsClass;
     }
@@ -126,36 +131,54 @@ final class OALTestMetrics {
             decorators.addIfAsSourceDecorator(Class.forName(SOURCE_PACKAGE + decorator));
         }
 
-        final OALDefine define = new OALDefine(CORE_OAL, SOURCE_PACKAGE, "") {
+        try {
+            scopes.notify(Class.forName(BROWSER_SOURCE_PACKAGE + BROWSER_PAGE_SOURCE));
+        } catch (Exception alreadyRegistered) {
+            // Another test in this JVM registered it first.
+        }
+
+        final Map<String, Class<? extends Metrics>> classes = new HashMap<>();
+        generate(CORE_OAL, SOURCE_PACKAGE, definition -> true, classes);
+        generate(BROWSER_OAL, BROWSER_SOURCE_PACKAGE,
+                 definition -> BROWSER_PAGE_SOURCE.equals(definition.getSource().getName()), classes);
+        return classes;
+    }
+
+    private static void generate(String oal,
+                                 String sourcePackage,
+                                 Predicate<MetricDefinition> wanted,
+                                 Map<String, Class<? extends Metrics>> classes) throws Exception {
+        final OALDefine define = new OALDefine(oal, sourcePackage, "") {
         };
         final List<MetricDefinition> definitions;
-        try (Reader reader = new FileReader(coreOAL())) {
-            definitions = OALScriptParserV2.parse(reader, CORE_OAL).getMetrics();
+        try (Reader reader = new FileReader(shippedFile(oal))) {
+            definitions = OALScriptParserV2.parse(reader, oal).getMetrics();
         }
-        final MetricDefinitionEnricher enricher = new MetricDefinitionEnricher(SOURCE_PACKAGE, METRICS_PACKAGE);
+        final MetricDefinitionEnricher enricher = new MetricDefinitionEnricher(sourcePackage, METRICS_PACKAGE);
         final List<CodeGenModel> models = new ArrayList<>();
         for (final MetricDefinition definition : definitions) {
-            models.add(enricher.enrich(definition));
+            if (wanted.test(definition)) {
+                models.add(enricher.enrich(definition));
+            }
         }
         final OALClassGeneratorV2 generator = new OALClassGeneratorV2(define, new ClassPool(true));
         generator.setStorageBuilderFactory(new StorageBuilderFactory.Default());
         final List<Class> metricsClasses = new ArrayList<>();
         generator.generateClassAtRuntime(models, new ArrayList<>(), metricsClasses, new ArrayList<>());
 
-        final Map<String, Class<? extends Metrics>> classes = new HashMap<>();
         for (final Class<?> metricsClass : metricsClasses) {
             classes.put(metricsClass.getAnnotation(Stream.class).name(), metricsClass.asSubclass(Metrics.class));
         }
-        return classes;
     }
 
-    private static File coreOAL() {
+    /** A file the OAP distribution ships, read from the server-starter module. */
+    static File shippedFile(String name) {
         for (final String resources : STARTER_RESOURCES) {
-            final File file = new File(resources + CORE_OAL);
+            final File file = new File(resources + name);
             if (file.isFile()) {
                 return file;
             }
         }
-        throw new IllegalStateException("Cannot find the shipped " + CORE_OAL + " from " + new File("").getAbsolutePath());
+        throw new IllegalStateException("Cannot find the shipped " + name + " from " + new File("").getAbsolutePath());
     }
 }
