@@ -17,6 +17,7 @@
 
 package org.apache.skywalking.library.elasticsearch.bulk;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.linecorp.armeria.common.HttpData;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.util.Exceptions;
@@ -35,7 +36,9 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import lombok.AllArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
@@ -45,6 +48,8 @@ import org.apache.skywalking.library.elasticsearch.requests.UpdateRequest;
 import org.apache.skywalking.library.elasticsearch.requests.factory.Codec;
 import org.apache.skywalking.library.elasticsearch.requests.factory.RequestFactory;
 import org.apache.skywalking.library.elasticsearch.response.bulk.BulkItemResult;
+import org.apache.skywalking.library.elasticsearch.response.bulk.BulkItemStatus;
+import org.apache.skywalking.library.elasticsearch.response.bulk.BulkItemsResponse;
 import org.apache.skywalking.library.elasticsearch.response.bulk.BulkResponse;
 import org.apache.skywalking.oap.server.library.util.CollectionUtils;
 import org.apache.skywalking.oap.server.library.util.RunnableWithExceptionProtection;
@@ -54,6 +59,10 @@ import static java.util.Objects.requireNonNull;
 
 @Slf4j
 public final class BulkProcessor {
+    private static final TypeReference<BulkItemsResponse<BulkItemStatus>> STATUS_RESPONSE =
+        new TypeReference<BulkItemsResponse<BulkItemStatus>>() {
+        };
+
     private final ArrayBlockingQueue<Holder> requests;
 
     private final AtomicReference<ElasticSearch> es;
@@ -104,18 +113,25 @@ public final class BulkProcessor {
     }
 
     public CompletableFuture<Void> add(IndexRequest request) {
-        return internalAdd(request);
+        return internalAdd(request, null);
+    }
+
+    /**
+     * @param itemListener receives the response item of the request right after its future completes successfully
+     */
+    public CompletableFuture<Void> add(IndexRequest request, Consumer<BulkItemResult> itemListener) {
+        return internalAdd(request, itemListener);
     }
 
     public CompletableFuture<Void> add(UpdateRequest request) {
-        return internalAdd(request);
+        return internalAdd(request, null);
     }
 
     @SneakyThrows
-    private CompletableFuture<Void> internalAdd(Object request) {
+    private CompletableFuture<Void> internalAdd(Object request, Consumer<BulkItemResult> itemListener) {
         requireNonNull(request, "request");
         final CompletableFuture<Void> f = new CompletableFuture<>();
-        requests.put(new Holder(f, request));
+        requests.put(new Holder(f, request, itemListener));
         flushIfNeeded();
         return f;
     }
@@ -207,7 +223,7 @@ public final class BulkProcessor {
                             }
                             try (final HttpData responseContent = response.content();
                                  final InputStream is = responseContent.toInputStream()) {
-                                completeHolders(chunkHolders, v.codec().decode(is, BulkResponse.class));
+                                completeHolders(chunkHolders, decode(v.codec(), is, chunkHolders));
                             } catch (Exception e) {
                                 Exceptions.throwUnsafely(e);
                             }
@@ -234,19 +250,34 @@ public final class BulkProcessor {
         }
     }
 
-    static void completeHolders(final List<Holder> holders, final BulkResponse bulkResponse) {
+    /**
+     * Decodes the {@code _index} and {@code _id} of the items only when a request of the chunk listens to its item.
+     */
+    static BulkItemsResponse<? extends BulkItemStatus> decode(final Codec codec,
+                                                              final InputStream is,
+                                                              final List<Holder> holders) throws Exception {
+        if (holders.stream().anyMatch(holder -> holder.itemListener != null)) {
+            return codec.decode(is, BulkResponse.class);
+        }
+        return codec.decode(is, STATUS_RESPONSE);
+    }
+
+    static <T extends BulkItemStatus> void completeHolders(final List<Holder> holders,
+                                                           final BulkItemsResponse<T> bulkResponse) {
+        final List<Map<String, T>> items = bulkResponse.getItems();
         if (!bulkResponse.isErrors()) {
-            holders.forEach(it -> it.future.complete(null));
+            for (int i = 0; i < holders.size(); i++) {
+                holders.get(i).complete(items, i);
+            }
             return;
         }
 
         final Map<String, Integer> rejections = new LinkedHashMap<>();
         final List<Holder> rejected = new ArrayList<>();
-        final List<Map<String, BulkItemResult>> items = bulkResponse.getItems();
         for (int i = 0; i < holders.size(); i++) {
-            final BulkItemResult result = itemResultOf(items, i);
+            final T result = itemResultOf(items, i);
             if (result != null && result.getError() == null) {
-                holders.get(i).future.complete(null);
+                holders.get(i).complete(items, i);
                 continue;
             }
             final String group = result == null
@@ -268,11 +299,11 @@ public final class BulkProcessor {
         rejected.forEach(it -> it.future.completeExceptionally(failure));
     }
 
-    static BulkItemResult itemResultOf(final List<Map<String, BulkItemResult>> items, final int index) {
+    static <T extends BulkItemStatus> T itemResultOf(final List<Map<String, T>> items, final int index) {
         if (items == null || index >= items.size()) {
             return null;
         }
-        final Map<String, BulkItemResult> item = items.get(index);
+        final Map<String, T> item = items.get(index);
         if (item == null || item.isEmpty()) {
             return null;
         }
@@ -280,9 +311,29 @@ public final class BulkProcessor {
     }
 
     @RequiredArgsConstructor
+    @AllArgsConstructor
     static class Holder {
         private final CompletableFuture<Void> future;
         private final Object request;
+        private Consumer<BulkItemResult> itemListener;
+
+        private <T extends BulkItemStatus> void complete(final List<Map<String, T>> items, final int index) {
+            future.complete(null);
+            if (itemListener == null) {
+                return;
+            }
+            final T result = itemResultOf(items, index);
+            if (result == null) {
+                return;
+            }
+            // Any throwable escaping here would leave the futures of the rest of the batch incomplete.
+            try {
+                // decode reads the items of a chunk with a listener as BulkItemResult.
+                itemListener.accept((BulkItemResult) result);
+            } catch (Throwable t) {
+                log.error("Bulk item listener failed", t);
+            }
+        }
     }
 
 }

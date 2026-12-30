@@ -213,9 +213,9 @@ through different SampleFamily, this aggregation would NOT work.**
 In the best practice for this scenario, build the metric with labels that represent each instance/node. Then use the 
 [AggregateLabels Operation in MQE](../api/metrics-query-expression.md#aggregatelabels-operation) to aggregate the metrics.
 
-This matters most for `increase`, `rate` and `irate`. They compare a counter with its own earlier value, and find that value
-by the labels left after the aggregation. If the aggregation drops the label of the instance/node, all of them share one
-history, and the counter of one is compared with the earlier value of another.
+`increase`, `rate` and `irate` compare every received series with its own earlier value, so the counters of two instances never
+mix, see [How the counter functions work](#how-the-counter-functions-work). But when the aggregation drops the label of the
+instance/node, every push still gives a result of its own, and the metric gets the average of the instances and not their sum.
 ___
 
 ### Function
@@ -234,13 +234,61 @@ Examples:
  - "-P-6H+3M"  -- parses as "+6 hours and -3 minutes"
 
 #### increase
-`increase(Duration)`: Calculates the increase in the time range.
+`increase(Duration)`: Calculates the increase of a counter in the time range.
 
 #### rate
-`rate(Duration)`: Calculates the per-second average rate of increase in the time range.
+`rate(Duration)`: Calculates the per-second average rate of increase of a counter in the time range.
 
 #### irate
-`irate()`: Calculates the per-second instant rate of increase in the time range.
+`irate()`: Calculates the per-second instant rate of increase of a counter, from its last two values.
+
+#### How the counter functions work
+`increase`, `rate` and `irate` are applied to every series as it was received, which is the metric name with all its labels.
+Aggregations, sums, differences and factors work on their results, also when they are written first. So
+`requests.sum(['svc']).increase('PT1M')` is what PromQL writes as `sum by (svc) (increase(requests[1m]))`:
+
+| Received at | pod A | pod B | increase of A | increase of B | result |
+|-------------|-------|-------|---------------|---------------|--------|
+| 10:00 | 1000 | 50000 | - | - | nothing is stored |
+| 10:01 | 1060 | 50006 | 60 | 6 | 66 |
+| 10:02 | 1120 | 3, restarted | 60 | - | 60 |
+| 10:03 | 1180 | 9 | 60 | 6 | 66 |
+
+- **The older value** is the one nearest to the start of the range. When the interval of the pushes does not fit the range,
+  `increase` is scaled to the range: a counter that grows by one a second gives `increase('PT1M')` = 60 with a push every 15 seconds,
+  every 45 seconds and every 5 minutes. A series that is not known for the whole range yet gives its growth so far.
+- **No older value, no result.** The first push of a series stores nothing. Neither does a series that is lower than its older
+  value, because its process restarted: it has no result until the range has passed the restart. It is left out of a sum, and the
+  other series count. When one bucket of a received histogram is lower, all its buckets are left out. A restart is not noticed
+  when the counter has passed its older value again within the range.
+- **A ratio, a product or a difference needs all series.** It is not stored while a series is left out on either side, as the other
+  side can still have the growth of that sender. So when one pod restarts, the error rate of its service pauses until the range
+  has passed the restart, for one minute with `PT1M`, and the request rate goes on without the pod. A ratio or a product is still
+  stored as 0 when its left side is 0 and complete.
+- **A new series among known ones**, such as a status code that appears for the first time, counts from 0 when the function is
+  written after the aggregation, as if its sender had sent 0 in every earlier push of the others. When others missed some of these
+  pushes, or one arrives after the new series, the two sides of a ratio can start at different times, and the ratio is not exact
+  until the range has passed. A function that is written before the aggregation does not know the others, and the first value is
+  left out. For example, a service had 10 more requests that took 10 seconds, and in the same minute its first 5 failed ones, which
+  took 20 seconds. The average `d.sum(['svc']).increase('PT1M') / t.sum(['svc']).increase('PT1M') * 1000` is 2,000 ms.
+  `d.increase('PT1M').sum(['svc']) / t.increase('PT1M').sum(['svc']) * 1000` is 1,000 ms.
+- **A series nobody sends** for one hour, or for twice the range if that is longer, is forgotten.
+- **Chained functions** are applied one after the other to every received series: `r.increase('PT1M').increase('PT5M')` tells how
+  much more the counter grew in the last minute than in the minute 5 minutes ago. A product, a quotient or a value filter is not
+  allowed before the inner function.
+- **A product or quotient of two metrics and a value filter** work on the results only when they are written after the function.
+  Before it, they work on the received values: when `r` grows from 100 to 106 and `t` from 10 to 12,
+  `(r * t).increase('PT1M')` is 1272 - 1000 = 272, and `r.increase('PT1M') * t.increase('PT1M')` is 6 * 2 = 12.
+
+The metric has to meet these conditions:
+
+- **It is a counter**, a total that only grows until its process restarts. Delta sums and delta histograms of OpenTelemetry,
+  and metrics with one value for each log or span, already are the increase. Use them without these functions, with
+  [`downsampling(SUM)`](#down-sampling-operation).
+- **Its labels tell the senders apart.** Two senders with the same name and labels are one series, and their values mix. Keep a label of
+  the instance or host on the metric.
+- **A sum over several pods or indices needs them in one push.** If the batch processor of the OpenTelemetry Collector splits a
+  scrape (`send_batch_max_size`), every part gives a sum of its own, and the metric gets their average.
 
 #### tag
 `tag({allTags -> })`: Updates tags of samples. User can add, drop, rename and update tags.

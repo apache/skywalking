@@ -38,6 +38,7 @@ oap-server/analyzer/meter-analyzer/
     MALClassGenerator.java            — Public API + orchestration (compile, compileFilter, compileFromModel)
     MALExprCodegen.java               — Expression → Java source (variable-per-expression model)
     MALMethodChainCodegen.java        — Method chain codegen: built-in .method() + extension ::method() + args
+    MALCounterCodegen.java            — Where a metric is read into the windows of its counter function
     MALMetadataExtractor.java         — Static AST analysis → ExpressionMetadata + metadata() source
     MALBytecodeHelper.java            — Javassist: class naming, debug output, LineNumberTable, LocalVariableTable
     MALClosureCodegen.java            — Companion class codegen: closure body inlined in SAM method
@@ -234,6 +235,52 @@ public SampleFamily run(java.util.Map samples) {
   return _metric;
 }
 ```
+
+### Counter functions
+
+**Input**: `metric.tagEqual('k', 'v').sum(['svc']).rate('PT1M')`
+
+```java
+public final SeriesWindows windows1 = new SeriesWindows(new CounterFunction[]{CounterFunction.rate("PT1M")});
+
+public SampleFamily run(java.util.Map samples) {
+  SampleFamily _metric = ((SampleFamily) samples.getOrDefault("metric", SampleFamily.EMPTY));
+  _metric = _metric.tagEqual(new String[]{"k", "v"});
+  _metric = _metric.readWindows(this.windows1);
+  _metric = _metric.sum(java.util.Arrays.asList(new String[]{"svc"}));
+  _metric = _metric.applyCounterFunction();
+  return _metric;
+}
+```
+
+Only a series as received is a counter, a sum of counters is not: it falls when one of them ends. So a counter function is
+applied to the received series although it is written after the steps:
+
+- `readWindows` stores each received series (`SeriesKey`: name and labels before any step) in its own window and gives the sample two
+  values, the one now and the one at the start of the range (`CounterValue`). Every step runs on both, and
+  `applyCounterFunction` takes the difference.
+- `MALCounterCodegen` decides where: after the leading label steps, so the windows hold no series the rule drops, and
+  before the first step that needs a value. Each metric that goes into a counter call has windows of its own, as instance
+  fields. No other rule, call or older version of the rule can write into them.
+- `count` and extension functions return new series, which get windows after them. Chained functions are all applied when the
+  window is read. No inner result older than the last one used is calculated again, because the values that told whether it
+  had one can be dropped already.
+- A sample without an older value has `missing` set and the value 0, which no step changes. `Analyzer` does not store it.
+- A series that is lower than its older value restarted. It is left out, and every value it would be in has `seriesLeftOut`
+  set, through all later steps. A sum goes on without the series, but a ratio, product or difference has a result only when neither
+  side has left out one (`Arithmetic.isMissing`). Do not compare which series the sides have left out: optional labels and a
+  sender that lost only some of its series make different growth look the same.
+- A new series in a known group was 0 in every earlier push of the group. Its window gets a 0 at each time that any known series
+  of the group has (`EarlierPushes`), before the group is calculated (`CounterValue.calculate`), and is like any other window
+  from then on. So a result must be the same as if the sender had sent these zeros. Don't take the times from one of the known
+  series, which one would depend on the order, and don't treat a new series in a special way in a later step. A function before the
+  aggregation has no group and leaves the first value out.
+- The first push of a group can have several times. A series is new there when it starts at the second value of another one or
+  later (`EarlierPushes.isNew`). An older time alone doesn't make it new: the senders in one push can have different times, and an
+  old counter that counts from 0 is a huge peak.
+- A step that builds a new `Sample` has to use `toBuilder()`, `withLabels` or `newValue`, or it loses the received series
+  and the older value.
+- `CounterWindow` is used only by Java code that calls `SampleFamily.rate()`, `increase()` or `irate()` directly.
 
 ### Closure
 

@@ -17,9 +17,10 @@
 
 package org.apache.skywalking.oap.meter.analyzer.v2.compiler;
 
-import java.util.LinkedList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Queue;
+import java.util.Map;
 import org.apache.skywalking.oap.meter.analyzer.v2.compiler.rt.MalExtensionRegistry;
 import org.apache.skywalking.oap.server.core.dsl.DslJavaSourceText;
 
@@ -42,15 +43,17 @@ import org.apache.skywalking.oap.server.core.dsl.DslJavaSourceText;
 final class MALMethodChainCodegen {
 
     private final MALExprCodegen exprCodegen;
+    private final MALCounterCodegen counterCodegen;
 
     /**
-     * Queue of pre-computed temp variable names for complex expression arguments.
-     * Filled before each method call, consumed by {@link #generateArgument} in order.
+     * Pre-computed temp variable names of complex expression arguments.
+     * Filled before each method call, read by {@link #generateArgument}.
      */
-    private Queue<String> preComputedArgs;
+    private Map<MALExpressionModel.Argument, String> preComputedArgs = Collections.emptyMap();
 
-    MALMethodChainCodegen(final MALExprCodegen exprCodegen) {
+    MALMethodChainCodegen(final MALExprCodegen exprCodegen, final MALCounterCodegen counterCodegen) {
         this.exprCodegen = exprCodegen;
+        this.counterCodegen = counterCodegen;
     }
 
     // ==================== Chain codegen ====================
@@ -60,9 +63,11 @@ final class MALMethodChainCodegen {
      *
      * <p>For {@code _metric} with chain {@code .sum(['svc']).rate("PT1M")}, generates:
      * <pre>
+     *   _metric = _metric.readWindows(this.windows1);
      *   _metric = _metric.sum(java.util.Arrays.asList(new String[]{"svc"}));
-     *   _metric = _metric.rate("PT1M");
+     *   _metric = _metric.applyCounterFunction();
      * </pre>
+     * {@link MALCounterCodegen} tells where the metric is read into its windows.
      *
      * <p>For extension calls like {@code .test::scale(2.0)}, generates:
      * <pre>
@@ -72,12 +77,17 @@ final class MALMethodChainCodegen {
      * @param sb   the output buffer
      * @param var  the variable name to chain on (e.g. {@code "_metric"})
      * @param chain the method calls to emit
+     * @param functionsAfter the counter functions still ahead before the first call and after each one, see
+     *                       {@link MALCounterCodegen#functionsAfter}
      */
     void emitChainStatements(final StringBuilder sb,
                               final String var,
-                              final List<MALExpressionModel.MethodCall> chain) {
+                              final List<MALExpressionModel.MethodCall> chain,
+                              final List<List<String>> functionsAfter) {
         final String rule = exprCodegen.getRuleName();
-        for (final MALExpressionModel.MethodCall mc : chain) {
+        for (int i = 0; i < chain.size(); i++) {
+            final MALExpressionModel.MethodCall mc = chain.get(i);
+            final List<String> functions = functionsAfter.get(i + 1);
             // Verbatim ANTLR slice of this chain segment, e.g.
             // "sum(['service_name', 'step'])" or "tagEqual('region', 'us-east-1')".
             // Captured directly from the input stream at parse time so the UI
@@ -87,17 +97,37 @@ final class MALMethodChainCodegen {
 
             if (mc.isExtension()) {
                 emitExtensionCall(sb, var, mc);
+                if (!functions.isEmpty()) {
+                    sb.append("  ").append(var).append(" = ").append(var).append(".asReceived();\n");
+                    counterCodegen.addUnread(var, functions);
+                }
                 MALCodegenHelper.emitCaptureStage(sb, rule, stageText, var);
                 continue;
             }
+            if (MALCounterCodegen.isCounterFunction(mc)) {
+                counterCodegen.emitRead(sb, var);
+                // The windows have applied an inner function of a chain already.
+                if (functions.isEmpty()) {
+                    sb.append("  ").append(var).append(" = ").append(var).append(".applyCounterFunction();\n");
+                }
+                MALCodegenHelper.emitCaptureStage(sb, rule, stageText, var);
+                continue;
+            }
+            MALCounterCodegen.checkChained(mc, functions);
+            counterCodegen.emitReadBefore(sb, var, mc);
             // Pre-compute complex expression arguments to temp variables
-            preComputedArgs = preComputeComplexArgs(sb, mc.getArguments());
+            final Map<MALExpressionModel.Argument, String> temps = preComputeComplexArgs(
+                sb, mc, MALCounterCodegen.makesNewSeries(mc) ? Collections.emptyList() : functions);
+            preComputedArgs = temps;
 
             sb.append("  ").append(var).append(" = ")
               .append(var).append('.').append(mc.getName()).append('(');
             emitBuiltinArgs(sb, var, mc);
             sb.append(");\n");
-            preComputedArgs = null;
+            preComputedArgs = Collections.emptyMap();
+            if (MALCounterCodegen.makesNewSeries(mc)) {
+                counterCodegen.addUnread(var, functions);
+            }
             // Capture the SampleFamily after this chain stage runs.
             MALCodegenHelper.emitCaptureStage(sb, rule, stageText, var);
         }
@@ -371,6 +401,8 @@ final class MALMethodChainCodegen {
                 sb.append("Double.valueOf(");
                 MALExprCodegen.emitScalarRaw(sb, innerExpr);
                 sb.append(')');
+            } else if (preComputedArgs.containsKey(arg)) {
+                sb.append(preComputedArgs.get(arg));
             } else if (innerExpr instanceof MALExpressionModel.MetricExpr
                     && ((MALExpressionModel.MetricExpr) innerExpr)
                         .getMethodChain().isEmpty()) {
@@ -390,15 +422,8 @@ final class MALMethodChainCodegen {
                       .append(".EMPTY))");
                 }
             } else {
-                // Complex expression — use pre-computed temp variable
-                final String temp = preComputedArgs != null
-                    ? preComputedArgs.poll() : null;
-                if (temp != null) {
-                    sb.append(temp);
-                } else {
-                    throw new IllegalStateException(
-                        "Complex expression argument not pre-computed");
-                }
+                throw new IllegalStateException(
+                    "Complex expression argument not pre-computed");
             }
         } else if (arg instanceof MALExpressionModel.ClosureArgument) {
             sb.append(exprCodegen.nextClosureFieldName());
@@ -411,24 +436,30 @@ final class MALMethodChainCodegen {
 
     /**
      * Scans arguments for complex expressions and pre-computes them to temp variables.
-     * Returns a queue of temp names consumed by {@link #generateArgument} in order.
+     * Returns the temp names read by {@link #generateArgument}. A bare metric is one of them when it goes through
+     * a counter function, because it has to be read into its windows.
      */
-    private Queue<String> preComputeComplexArgs(
+    private Map<MALExpressionModel.Argument, String> preComputeComplexArgs(
             final StringBuilder sb,
-            final List<MALExpressionModel.Argument> args) {
-        final Queue<String> temps = new LinkedList<>();
-        for (final MALExpressionModel.Argument arg : args) {
+            final MALExpressionModel.MethodCall mc,
+            final List<String> functions) {
+        final Map<MALExpressionModel.Argument, String> temps = new IdentityHashMap<>();
+        // The argument of downsampling(MAX) looks like a metric.
+        final boolean counters = !functions.isEmpty() && !"downsampling".equals(mc.getName());
+        for (final MALExpressionModel.Argument arg : mc.getArguments()) {
             if (!(arg instanceof MALExpressionModel.ExprArgument)) {
                 continue;
             }
             final MALExpressionModel.Expr expr =
                 ((MALExpressionModel.ExprArgument) arg).getExpr();
-            if (isSimpleExprArg(expr)) {
+            if (isSimpleExprArg(expr) && (!counters || MALExprCodegen.isScalar(expr))) {
                 continue;
             }
-            temps.add(exprCodegen.emitExpr(sb, expr));
+            final String temp = exprCodegen.emitExpr(sb, expr, functions);
+            counterCodegen.emitRead(sb, temp);
+            temps.put(arg, temp);
         }
-        return temps.isEmpty() ? null : temps;
+        return temps;
     }
 
     private static boolean isSimpleExprArg(

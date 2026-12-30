@@ -30,6 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.apm.network.pprof.v10.PprofCollectionResponse;
 import org.apache.skywalking.apm.network.pprof.v10.PprofData;
 import org.apache.skywalking.apm.network.pprof.v10.PprofProfilingStatus;
+import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.query.type.PprofEventType;
 import org.apache.skywalking.oap.server.core.query.type.PprofTask;
 import org.apache.skywalking.oap.server.core.query.type.PprofTaskLogOperationType;
@@ -47,6 +48,7 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
     private final IPprofTaskQueryDAO taskDAO;
     private final StreamObserver<PprofCollectionResponse> responseObserver;
     private final SourceReceiver sourceReceiver;
+    private final NamingControl namingControl;
     private final int pprofMaxSize;
     private PprofCollectionMetaData taskMetaData;
     private Path tempFile;
@@ -58,10 +60,12 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
 
     public PprofFileCollectionObserver(IPprofTaskQueryDAO taskDAO,
                                        StreamObserver<PprofCollectionResponse> responseObserver,
-                                       SourceReceiver sourceReceiver, int pprofMaxSize) {
+                                       SourceReceiver sourceReceiver, NamingControl namingControl,
+                                       int pprofMaxSize) {
         this.taskDAO = taskDAO;
         this.responseObserver = responseObserver;
         this.sourceReceiver = sourceReceiver;
+        this.namingControl = namingControl;
         this.pprofMaxSize = pprofMaxSize;
     }
 
@@ -73,7 +77,7 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
         }
         if (Objects.isNull(taskMetaData) && pprofData.hasMetadata()) {
             try {
-                taskMetaData = parseMetaData(pprofData.getMetadata(), taskDAO);
+                taskMetaData = parseMetaData(pprofData.getMetadata(), taskDAO, namingControl);
             } catch (IOException e) {
                 uploadRejected = true;
                 log.error("Error parsing pprof metadata", e);

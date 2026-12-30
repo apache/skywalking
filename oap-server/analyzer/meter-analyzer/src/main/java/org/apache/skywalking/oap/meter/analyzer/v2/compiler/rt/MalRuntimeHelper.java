@@ -543,9 +543,7 @@ public final class MalRuntimeHelper {
         final Sample[] original = sf.samples;
         final Sample[] result = new Sample[original.length];
         for (int i = 0; i < original.length; i++) {
-            result[i] = original[i].toBuilder()
-                .value(numerator / original[i].getValue())
-                .build();
+            result[i] = original[i].newValue(value -> numerator / value);
         }
         return SampleFamilyBuilder.newBuilder(result).build();
     }

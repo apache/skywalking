@@ -17,14 +17,5 @@
 
 package org.apache.skywalking.library.elasticsearch.response.bulk;
 
-import java.util.List;
-import java.util.Map;
-import lombok.Getter;
-import lombok.Setter;
-
-@Getter
-@Setter
-public final class BulkResponse {
-    private boolean errors;
-    private List<Map<String, BulkItemResult>> items;
+public final class BulkResponse extends BulkItemsResponse<BulkItemResult> {
 }

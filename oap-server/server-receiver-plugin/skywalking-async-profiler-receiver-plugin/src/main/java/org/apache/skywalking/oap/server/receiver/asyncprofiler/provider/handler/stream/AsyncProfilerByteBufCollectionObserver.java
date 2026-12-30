@@ -26,6 +26,7 @@ import org.apache.skywalking.oap.server.library.jfr.type.Arguments;
 import org.apache.skywalking.apm.network.language.asyncprofiler.v10.AsyncProfilerCollectionResponse;
 import org.apache.skywalking.apm.network.language.asyncprofiler.v10.AsyncProfilerData;
 import org.apache.skywalking.apm.network.language.asyncprofiler.v10.AsyncProfilingStatus;
+import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.query.type.AsyncProfilerTask;
 import org.apache.skywalking.oap.server.core.query.type.AsyncProfilerTaskLogOperationType;
 import org.apache.skywalking.oap.server.core.source.JFRProfilingData;
@@ -47,6 +48,7 @@ import static org.apache.skywalking.oap.server.receiver.asyncprofiler.provider.h
 public class AsyncProfilerByteBufCollectionObserver implements StreamObserver<AsyncProfilerData> {
     private final IAsyncProfilerTaskQueryDAO taskDAO;
     private final SourceReceiver sourceReceiver;
+    private final NamingControl namingControl;
     private final int jfrMaxSize;
     private final StreamObserver<AsyncProfilerCollectionResponse> responseObserver;
 
@@ -59,8 +61,10 @@ public class AsyncProfilerByteBufCollectionObserver implements StreamObserver<As
 
     public AsyncProfilerByteBufCollectionObserver(IAsyncProfilerTaskQueryDAO taskDAO,
                                                   StreamObserver<AsyncProfilerCollectionResponse> responseObserver,
-                                                  SourceReceiver sourceReceiver, int jfrMaxSize) {
+                                                  SourceReceiver sourceReceiver, NamingControl namingControl,
+                                                  int jfrMaxSize) {
         this.sourceReceiver = sourceReceiver;
+        this.namingControl = namingControl;
         this.taskDAO = taskDAO;
         this.responseObserver = responseObserver;
         this.jfrMaxSize = jfrMaxSize;
@@ -73,7 +77,7 @@ public class AsyncProfilerByteBufCollectionObserver implements StreamObserver<As
         }
         try {
             if (Objects.isNull(taskMetaData) && asyncProfilerData.hasMetaData()) {
-                taskMetaData = parseMetaData(asyncProfilerData.getMetaData(), taskDAO);
+                taskMetaData = parseMetaData(asyncProfilerData.getMetaData(), taskDAO, namingControl);
                 handleMetaData();
             } else if (asyncProfilerData.hasContent()) {
                 writeContent(asyncProfilerData);

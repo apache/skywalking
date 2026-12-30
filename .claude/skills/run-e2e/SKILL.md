@@ -32,14 +32,27 @@ CI runs the cases of its matrix on Linux x86_64. Most cases run on macOS too, wi
   file and install the tool yourself.
 - **Images without an arm64 build** run emulated on an Apple chip, and slowly. A timeout there says nothing about the change.
   Repeat the case on Linux x86_64.
+- **Privileged containers:** the `profiling/async-profiler` and `profiling/pprof` cases start one, the eBPF cases do in their cluster, and
+  `make docker` builds the image in one. On a machine that isn't yours alone, ask before you run them.
 
 **Run one case at a time on one Docker.** Outside of GitHub Actions, every run uses the Compose project `skywalking_e2e`, and
 `base-compose.yml` publishes fixed ports, such as 17912 and 17913 of BanyanDB. A second run would change the containers of the first
 one. Before you start, check that nobody else uses this Docker for a case:
 
 ```bash
-docker ps --filter name=skywalking_e2e --format '{{.Names}} {{.Status}}'
+docker ps -a --filter label=com.docker.compose.project=skywalking_e2e --format '{{.Names}} {{.Status}}'
+docker volume ls --filter label=com.docker.compose.project=skywalking_e2e --format '{{.Name}}'
+docker network ls --filter label=com.docker.compose.project=skywalking_e2e --format '{{.Name}}'
 kind get clusters
+```
+
+**The cleanup of a case removes every container, volume and network of the project `skywalking_e2e`,** also those of an earlier run. When
+one of the first three commands lists something, ask whose it is before you start.
+
+**Write down what Docker has before the first build,** because later nobody can tell what the run has added:
+
+```bash
+tools/ci/docker-objects.sh > <new file outside of the repository>
 ```
 
 **A kind case deletes the cluster that has its name, also one that it didn't create.** The name is in the `kind.yaml` of the case, and is
@@ -165,6 +178,9 @@ e2e run -c test/e2e-v2/cases/<case-path>/e2e.yaml -l "$SW_INFRA_E2E_LOG_DIR"
   local run doesn't remove them, but the reaper of Testcontainers can. Only with `never` they stay, also after a success, so run
   `e2e cleanup` before the next case.
 
+**Images stay after every run,** also after a passed one, and an interrupted run leaves its containers, volumes and kind cluster too. Remove
+what the run has added when you don't need it any more, see [Clean up](../review-pr/SKILL.md#clean-up).
+
 ### 5. If the test fails
 
 Read the logs in the folder of `-l` first. To look at the running containers, copy the `e2e.yaml` to a file next to it, set
@@ -184,8 +200,9 @@ instead of `e2e.yaml` in these steps, and delete it at the end:
 
 3. Only cleanup when done debugging:
    ```bash
-   e2e cleanup -c test/e2e-v2/cases/<case-path>/e2e.yaml
+   KUBECONFIG="${TMPDIR:-/tmp}/e2e-k8s.config" e2e cleanup -c test/e2e-v2/cases/<case-path>/e2e.yaml
    ```
+   Without `KUBECONFIG`, the cleanup of a kind case removes the context of the same name from your own configuration.
 
 ### 6. Manually fire each verify query (fast triage)
 
@@ -221,27 +238,7 @@ For queries that *don't* use `swctl` (raw `curl` against `/loki/...`, Zipkin, Pr
 curl "http://localhost:$(docker ps --filter name=skywalking_e2e-oap --format '{{.Ports}}' | grep -oE '[0-9]+->3100' | head -1 | cut -d'-' -f1)/loki/api/v1/labels"
 ```
 
-### 7. UI template changes require a fresh DB
-
-`UITemplateInitializer.initTemplate()` (in `oap-server/server-core`) calls `uiTemplateManagementService.addIfNotExist(setting)` — keyed by the `id` field in each `ui-initialized-templates/**/*.json`. Same ID → skipped. So edits to an *existing* template JSON (adding widgets, relabeling, changing expressions) will **not** be applied on an already-initialized OAP, even after a container restart, because the old copy still lives in storage.
-
-To pick up dashboard JSON changes:
-
-```bash
-# Remove both containers — BanyanDB stores state inside the container FS in the
-# e2e compose (no named volume), so removing the container wipes state cleanly.
-docker rm -f skywalking_e2e-oap-1 skywalking_e2e-banyandb-1
-
-# For compose setups that use a named volume, also:
-# docker volume rm <volume-name>
-
-# Then re-run — OAP sees empty storage, loads the new template JSON.
-e2e run -c test/e2e-v2/cases/<case>/e2e.yaml
-```
-
-Symptom to watch for: you edit the JSON, rebuild, redeploy — dashboard in the UI still shows the pre-edit layout. That's not a caching bug; that's `addIfNotExist` doing exactly what its name says.
-
-### 8. Author the expected YAML from live output
+### 7. Author the expected YAML from live output
 
 For a new verify case, the workflow is:
 
@@ -250,7 +247,7 @@ For a new verify case, the workflow is:
 3. Write the expected file. If the response is a list, wrap the items in `{{- contains . }} ... {{- end }}` so ordering and extra actual items don't fail the match.
 4. Re-run `e2e verify` alone (the containers are still up from the previous run); iterate on the expected file without rebuilding.
 
-### 9. Expected-file authoring traps
+### 8. Expected-file authoring traps
 
 These burn CI cycles and pass locally. Each was learned the hard way.
 

@@ -43,6 +43,7 @@ import org.apache.skywalking.oap.server.telemetry.api.MetricsTag;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -116,9 +117,9 @@ public class TelegrafServiceHandler {
 
         List<ImmutableMap<String, SampleFamily>> res = new ArrayList<>();
 
-        // Grouping all samples by timestamp name
+        // Grouping all samples by timestamp, the oldest first, as a counter function reads them in this order
         Map<Long, List<Sample>> sampleFamilyByTime = allSamples.stream()
-                .collect(Collectors.groupingBy(Sample::getTimestamp));
+                .collect(Collectors.groupingBy(Sample::getTimestamp, TreeMap::new, Collectors.toList()));
 
         // Grouping all samples with the same timestamp by name
         for (List<Sample> s : sampleFamilyByTime.values()) {

@@ -28,6 +28,7 @@ import org.antlr.v4.runtime.tree.ParseTree;
 import org.apache.skywalking.oap.query.promql.entity.LabelValuePair;
 import org.apache.skywalking.oap.query.promql.entity.TimeValuePair;
 import org.apache.skywalking.oap.query.promql.handler.PromQLApiHandler;
+import org.apache.skywalking.oap.query.promql.rt.PromOpUtils;
 import org.apache.skywalking.oap.query.promql.rt.result.ParseResultType;
 import org.apache.skywalking.oap.query.promql.rt.result.MetricsRangeResult;
 import org.apache.skywalking.oap.query.promql.rt.result.ParseResult;
@@ -50,6 +51,7 @@ import org.apache.skywalking.promql.rt.grammar.PromQLLexer;
 import org.apache.skywalking.promql.rt.grammar.PromQLParser;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
@@ -71,6 +73,27 @@ public class PromQLExprQueryVisitorTest {
     private static final long TIME_2023022012 = DurationUtils.INSTANCE.parseToDateTime(
                                                                 Step.HOUR, 2023022012)
                                                                      .getMillis() / 1000;
+
+    @Test
+    public void testFinalValueFormattingRemainsUnchanged() {
+        Assertions.assertEquals("0.33", PromOpUtils.formatDoubleValue(1.0 / 3));
+    }
+
+    @Test
+    public void testChainedMatrixScalarArithmeticRetainsIntermediatePrecision() {
+        String expression = "service_cpm{service='serviceA', layer='GENERAL'} / 3 * 3";
+        PromQLLexer lexer = new PromQLLexer(CharStreams.fromString(expression));
+        PromQLParser parser = new PromQLParser(new CommonTokenStream(lexer));
+        PromQLExprQueryVisitor visitor = new PromQLExprQueryVisitor(
+            metricsQueryService, recordQueryService, aggregationQueryService, duration, PromQLApiHandler.QueryType.RANGE);
+
+        MetricsRangeResult result = (MetricsRangeResult) visitor.visit(parser.expression());
+
+        Assertions.assertTrue(result.isCalculated());
+        Assertions.assertEquals(1.0,
+                                Double.parseDouble(result.getMetricDataList().get(0).getValues().get(1).getValue()),
+                                0.0);
+    }
 
     public static Collection<Object[]> data() {
         return Arrays.asList(new Object[][] {
@@ -112,6 +135,43 @@ public class PromQLExprQueryVisitorTest {
                         new TimeValuePair(TIME_2023022012, "102"))
             },
             {
+                "MetricsScalarDivisionPreservesIntermediatePrecision",
+                PromQLApiHandler.QueryType.RANGE,
+                "service_cpm{service='serviceA', layer='GENERAL'} / 3",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
+                        new TimeValuePair(TIME_2023022011, "0.3333333333333333"),
+                        new TimeValuePair(TIME_2023022012, "0.6666666666666666"))
+            },
+            {
+                "ChainedMetricsScalarOperationsPreserveIntermediatePrecision",
+                PromQLApiHandler.QueryType.RANGE,
+                "service_cpm{service='serviceA', layer='GENERAL'} / 3 * 3",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
+                        new TimeValuePair(TIME_2023022011, "1"),
+                        new TimeValuePair(TIME_2023022012, "2"))
+            },
+            {
+                "ChainedMatrixMatrixAndScalarOperationsPreserveIntermediatePrecision",
+                PromQLApiHandler.QueryType.RANGE,
+                "(service_cpm{service='serviceA', layer='GENERAL'} / 3 + "
+                    + "service_cpm{service='serviceA', layer='GENERAL'} / 3) * 3",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
+                        new TimeValuePair(TIME_2023022011, "2"),
+                        new TimeValuePair(TIME_2023022012, "4"))
+            },
+            {
+                "DivisionByZeroFollowedByAnotherOperation",
+                PromQLApiHandler.QueryType.RANGE,
+                "service_cpm{service='serviceA', layer='GENERAL'} / 0 * 2",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "NaN"),
+                        new TimeValuePair(TIME_2023022011, "Infinity"),
+                        new TimeValuePair(TIME_2023022012, "Infinity"))
+            },
+            {
                 "ScalarMetricsBinaryOp",
                 PromQLApiHandler.QueryType.RANGE,
                 "100 - service_cpm{service='serviceA', layer='GENERAL'}",
@@ -148,6 +208,67 @@ public class PromQLExprQueryVisitorTest {
                 "service_cpm{service='serviceA', layer='GENERAL'} > bool 1",
                 ParseResultType.METRICS_RANGE,
                 List.of(new TimeValuePair(TIME_2023022010, "0"), new TimeValuePair(TIME_2023022011, "0"),
+                        new TimeValuePair(TIME_2023022012, "1"))
+            },
+            {
+                "ScalarMetricsCompareOp",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 < service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022012, "2"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_LT",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 < bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
+                        new TimeValuePair(TIME_2023022011, "0"),
+                        new TimeValuePair(TIME_2023022012, "1"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_LTE",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 <= bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
+                        new TimeValuePair(TIME_2023022011, "1"),
+                        new TimeValuePair(TIME_2023022012, "1"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_GT",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 > bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "1"),
+                        new TimeValuePair(TIME_2023022011, "0"),
+                        new TimeValuePair(TIME_2023022012, "0"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_GTE",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 >= bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "1"),
+                        new TimeValuePair(TIME_2023022011, "1"),
+                        new TimeValuePair(TIME_2023022012, "0"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_DEQ",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 == bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
+                        new TimeValuePair(TIME_2023022011, "1"),
+                        new TimeValuePair(TIME_2023022012, "0"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_NEQ",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 != bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "1"),
+                        new TimeValuePair(TIME_2023022011, "0"),
                         new TimeValuePair(TIME_2023022012, "1"))
             },
             {

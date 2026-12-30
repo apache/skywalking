@@ -17,12 +17,15 @@
 
 package org.apache.skywalking.library.elasticsearch.response.bulk;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.Setter;
 
 @Getter
 @Setter
-public final class BulkItemResult {
-    private int status;
-    private BulkItemError error;
+public final class BulkItemResult extends BulkItemStatus {
+    @JsonProperty("_index")
+    private String index;
+    @JsonProperty("_id")
+    private String id;
 }
