@@ -385,7 +385,8 @@ Each merge starts the workflow `publish-docker`, which waits in the same queue a
 commits. A maintainer can push one from their own machine instead.
 
 1. **Pick one commit,** the latest merge. When more merges follow right away, wait for the last of them. The commits before it need no image
-   of their own, so cancel their runs. Keep the run of the picked commit until your push has worked.
+   of their own, so cancel their runs, also one that has started: when it ends last, it moves the tag `latest` back to its older commit.
+   Keep the run of the picked commit until your push has worked.
 
    ```bash
    gh run list --workflow publish-docker --branch master --json databaseId,status,headSha,createdAt
@@ -393,9 +394,17 @@ commits. A maintainer can push one from their own machine instead.
 
 2. **Build the dist tar** in a new worktree of exactly this commit, with the JDK that the workflow uses, and without tests:
    `umask 022 && ./mvnw clean package -Dmaven.test.skip=true`.
+   The jars keep the mode that they have in your local Maven repository. If that was filled with a strict umask, only root can read them in the
+   image, and an OAP that runs as another user doesn't start. This has to print nothing:
+
+   ```bash
+   tar -tvzf dist/apache-skywalking-apm-bin.tar.gz | grep -v '^.r..r..r'
+   ```
+
 3. **Log in** to `ghcr.io` with a token that has `write:packages`. Point `DOCKER_CONFIG` to an empty folder with mode 700 first, so that your own
    login stays as it is, and remove the folder at the end.
-4. **Push the same images as the workflow, in its order,** because each push also moves the tag `latest`, which has to end on the default image.
+4. **Look at the run once more.** When it has started in the meantime, let it finish, and don't push: both would write the same tags.
+5. **Push the same images as the workflow, in its order,** because each push also moves the tag `latest`, which has to end on the default image.
    `make` builds for amd64 and arm64. On Linux, arm64 needs QEMU on the host, and the builder of `make` is a privileged container.
 
    ```bash
@@ -404,8 +413,9 @@ commits. A maintainer can push one from their own machine instead.
      TAG=$SHA make docker.push && TAG=$SHA make push.docker.data-generator
    ```
 
-5. **Check it, then cancel the run** of the picked commit: `docker buildx imagetools inspect ghcr.io/apache/skywalking/oap:$SHA` lists both
-   platforms, `latest` has the same digest, and an OAP of this image starts. Add to the report on the pull request that the image comes from a local build.
+6. **Check it, then cancel the run** of the picked commit: `docker buildx imagetools inspect ghcr.io/apache/skywalking/oap:$SHA` lists both
+   platforms, `latest` has the same digest, and an OAP of this image starts, also with `--user 1000`. Add to the report on the pull request
+   that the image comes from a local build.
 
 Only images of `master` are published this way, never those of a release.
 
