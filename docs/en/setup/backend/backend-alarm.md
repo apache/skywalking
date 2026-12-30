@@ -604,6 +604,36 @@ The [OAP self observability dashboard](dashboards-so11y.md) charts these metrics
 `meter_oap_instance_alarm_http_delivery_latency_percentile`, and the OAP
 [Grafana dashboards](backend-telemetry.md#grafana-visualization) chart the raw series.
 
+## Metrics with an implausible time
+The alarm rules evaluate a metric at the time it carries, which usually comes from the clock of the monitored service.
+Metrics whose time doesn't fit are ignored by the rules:
+
+- **Too new**: compared by minute, the metric is two or more minutes ahead of the clock of the OAP server. One minute
+  ahead is accepted. So a service whose clock is always two or more minutes ahead gets no alarms.
+- **Too old**: the metric is before the time window of the rule.
+
+This only affects alarms. The metrics are still stored and can be queried, unless they are older than the
+[TTL](ttl.md).
+
+When the OAP [telemetry](backend-telemetry.md) selector is `prometheus`, these counters show the metrics with such a time:
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `alarm_metrics_too_new_total` | | One increment per metric that is too new. All rules ignore it |
+| `alarm_metrics_too_old_total` | | One increment per metric and rule that ignores it as too old |
+| `metrics_persistent_too_new_total` | | One increment per metric that is too new when it reaches the minute persistence worker, whether an alarm rule matches it or not. It is still stored |
+| `metrics_persistent_expired_total` | `dimensionality` | One increment per metric that is not stored, because it is older than the TTL |
+
+These counters count metrics after the initial aggregation of the OAP server, not the telemetry samples it receives. One
+metric can stand for many samples of an entity in a minute.
+
+If one of the too new counters increases, synchronize the clocks of the monitored services and the OAP servers, for
+example through NTP. The debug log of `NotifyHandler` names the metrics and the entities the alarm rules ignore.
+
+The [OAP self observability dashboard](dashboards-so11y.md) has these metrics as
+`meter_oap_instance_alarm_metrics_too_new_count`, `meter_oap_instance_alarm_metrics_too_old_count`,
+`meter_oap_instance_metrics_persistent_too_new_count` and `meter_oap_instance_metrics_persistent_expired_count`.
+
 ## Update the settings dynamically
 Since 6.5.0, the alerting settings can be updated dynamically at runtime by [Dynamic Configuration](dynamic-config.md),
 which will override the settings in `alarm-settings.yml`.

@@ -21,6 +21,7 @@ package org.apache.skywalking.oap.server.core.analysis.worker;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.CoreModule;
+import org.apache.skywalking.oap.server.core.analysis.ServerClock;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
 import org.apache.skywalking.oap.server.core.exporter.ExportEvent;
 import org.apache.skywalking.oap.server.core.status.ServerStatusService;
@@ -37,7 +38,9 @@ import org.apache.skywalking.oap.server.library.batchqueue.PartitionPolicy;
 import org.apache.skywalking.oap.server.library.batchqueue.ThreadPolicy;
 import org.apache.skywalking.oap.server.library.module.ModuleDefineHolder;
 import org.apache.skywalking.oap.server.telemetry.TelemetryModule;
+import org.apache.skywalking.oap.server.telemetry.api.CounterMetrics;
 import org.apache.skywalking.oap.server.telemetry.api.MetricsCreator;
+import org.apache.skywalking.oap.server.telemetry.api.MetricsTag;
 
 /**
  * MetricsPersistentMinWorker is an extension of {@link MetricsPersistentWorker} and focuses on the
@@ -69,6 +72,12 @@ public class MetricsPersistentMinWorker extends MetricsPersistentWorker {
     private final BatchQueue<Metrics> l2Queue;
 
     /**
+     * The counter of the metrics too far ahead of the OAP clock when they reach this worker. They are persisted anyway.
+     * L1 has aggregated them before, so this isn't the number of telemetry samples received by OAP.
+     */
+    private final CounterMetrics tooNewMetricsCounter;
+
+    /**
      * @since 9.4.0
      */
     private final ServerStatusService serverStatusService;
@@ -91,10 +100,16 @@ public class MetricsPersistentMinWorker extends MetricsPersistentWorker {
         serverStatusService = moduleDefineHolder.find(CoreModule.NAME).provider().getService(ServerStatusService.class);
         serverStatusService.registerWatcher(this);
 
+        final MetricsCreator metricsCreator = moduleDefineHolder.find(TelemetryModule.NAME)
+                                                                .provider()
+                                                                .getService(MetricsCreator.class);
+        tooNewMetricsCounter = metricsCreator.createCounter(
+            "metrics_persistent_too_new_total",
+            "The number of metrics too far ahead of the OAP clock when they reach the minute persistence worker, "
+                + "after the L1 aggregation. They are persisted anyway.",
+            MetricsTag.EMPTY_KEY, MetricsTag.EMPTY_VALUE
+        );
         if (QUEUE_USAGE_GAUGES == null) {
-            final MetricsCreator metricsCreator = moduleDefineHolder.find(TelemetryModule.NAME)
-                                                                    .provider()
-                                                                    .getService(MetricsCreator.class);
             QUEUE_USAGE_GAUGES = new QueueUsageGauges(
                 metricsCreator, "2", "The percentage of queue used in L2 persistence.");
         }
@@ -115,8 +130,12 @@ public class MetricsPersistentMinWorker extends MetricsPersistentWorker {
     public void in(Metrics metrics) {
         final var isExpired = getMetricsDAO().isExpiredCache(getModel(), metrics, System.currentTimeMillis(), getMetricsDataTTL());
         if (isExpired && !isTestingTTL) {
+            getExpiredMetricsCounter().inc();
             log.debug("Receiving expired metrics: {}, time: {}, ignored", metrics.id(), metrics.getTimeBucket());
             return;
+        }
+        if (ServerClock.SYSTEM.isAhead(metrics.getTimeBucket(), ServerClock.TOLERATED_MINUTES_AHEAD)) {
+            tooNewMetricsCounter.inc();
         }
         getAggregationCounter().inc();
         l2Queue.produce(metrics);
