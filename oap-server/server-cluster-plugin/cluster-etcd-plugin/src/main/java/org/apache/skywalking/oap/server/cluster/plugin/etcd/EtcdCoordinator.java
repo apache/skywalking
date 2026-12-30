@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.cluster.plugin.etcd;
 
 import com.google.common.base.Strings;
+import com.google.common.util.concurrent.Uninterruptibles;
 import com.google.gson.Gson;
 import io.etcd.jetcd.ByteSequence;
 import io.etcd.jetcd.Client;
@@ -32,6 +33,7 @@ import io.etcd.jetcd.options.GetOption;
 import io.etcd.jetcd.options.PutOption;
 import io.etcd.jetcd.options.WatchOption;
 import io.etcd.jetcd.watch.WatchResponse;
+import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
@@ -159,12 +161,28 @@ public class EtcdCoordinator extends ClusterCoordinator {
         // Every registration of this node uses this key, so it replaces the previous one.
         final ByteSequence key = buildKey(serviceName, selfAddress, remoteInstance);
         final ByteSequence instance = ByteSequence.from(GSON.toJson(endpoint), Charset.defaultCharset());
-        try {
-            register(key, instance);
-        } catch (Throwable e) {
-            healthChecker.unHealth(e);
-            throw new ServiceRegisterException(e);
+        while (true) {
+            try {
+                register(key, instance);
+                return;
+            } catch (Throwable e) {
+                healthChecker.unHealth(e);
+                if (!isTimeout(e)) {
+                    throw new ServiceRegisterException(e);
+                }
+                // The startup waits for etcd, so OAP can be started before it.
+                log.warn("Etcd did not answer the registration of {} within {} seconds, try again in {} seconds. {}",
+                         selfAddress, REGISTER_TIMEOUT_SECONDS, REGISTER_RETRY_SECONDS, e.toString());
+            }
+            Uninterruptibles.sleepUninterruptibly(REGISTER_RETRY_SECONDS, TimeUnit.SECONDS);
         }
+    }
+
+    /**
+     * The time limit of grant ends with a gRPC status, and the one of put with a TimeoutException.
+     */
+    private static boolean isTimeout(final Throwable e) {
+        return e instanceof TimeoutException || Status.fromThrowable(e).getCode() == Status.Code.DEADLINE_EXCEEDED;
     }
 
     private void register(final ByteSequence key, final ByteSequence instance)

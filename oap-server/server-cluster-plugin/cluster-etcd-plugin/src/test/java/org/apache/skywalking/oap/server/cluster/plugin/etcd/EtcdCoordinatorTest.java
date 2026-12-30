@@ -26,12 +26,14 @@ import io.etcd.jetcd.kv.PutResponse;
 import io.etcd.jetcd.lease.LeaseGrantResponse;
 import io.etcd.jetcd.lease.LeaseKeepAliveResponse;
 import io.etcd.jetcd.options.PutOption;
+import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -54,6 +56,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -172,7 +175,29 @@ class EtcdCoordinatorTest {
     }
 
     /**
-     * OAP must not start with a cluster it can't join, so the first registration is not repeated.
+     * OAP can be started before etcd. Neither grant nor put is answered in time at first.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void waitsForEtcdAtTheFirstRegistration() throws Exception {
+        final CompletableFuture<LeaseGrantResponse> notGranted = new CompletableFuture<>();
+        notGranted.completeExceptionally(new ExecutionException(Status.DEADLINE_EXCEEDED.asRuntimeException()));
+        when(leases.grant(anyLong(), eq(10L), eq(TimeUnit.SECONDS))).thenReturn(notGranted, granted(1), granted(2));
+        final CompletableFuture<PutResponse> unanswered = mock(CompletableFuture.class);
+        when(unanswered.get(10L, TimeUnit.SECONDS)).thenThrow(new TimeoutException());
+        doReturn(unanswered, CompletableFuture.completedFuture(null)).when(kv).put(any(), any(), any());
+
+        coordinator.registerRemote(new RemoteInstance(new Address("10.0.0.1", 11800, true)));
+
+        verify(leases, times(1)).keepAlive(anyLong(), any());
+        verify(leases).keepAlive(eq(2L), any());
+        final InOrder health = inOrder(healthChecker);
+        health.verify(healthChecker, times(2)).unHealth(any(Throwable.class));
+        health.verify(healthChecker).health();
+    }
+
+    /**
+     * OAP must not start with a cluster it can't join, so a first registration that etcd refuses is not repeated.
      */
     @Test
     void reportsAFailedFirstRegistration() {
