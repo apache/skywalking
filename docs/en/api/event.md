@@ -81,7 +81,7 @@ Example of a JSON event record:
         "uuid": "f498b3c0-8bca-438d-a5b0-3701826ae21c",
         "source": {
             "service": "SERVICE-A",
-            "instance": "INSTANCE-1"
+            "serviceInstance": "INSTANCE-1"
         },
         "name": "Reboot",
         "type": "Normal",
