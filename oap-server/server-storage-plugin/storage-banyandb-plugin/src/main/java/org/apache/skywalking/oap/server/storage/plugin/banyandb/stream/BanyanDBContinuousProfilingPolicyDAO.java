@@ -18,7 +18,6 @@
 
 package org.apache.skywalking.oap.server.storage.plugin.banyandb.stream;
 
-import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.banyandb.common.v1.BanyandbCommon;
 import org.apache.skywalking.banyandb.model.v1.BanyandbModel;
 import org.apache.skywalking.library.banyandb.v1.client.TagAndValue;
@@ -28,12 +27,10 @@ import org.apache.skywalking.oap.server.core.storage.profiling.continuous.IConti
 import org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageClient;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
-import java.util.stream.Collectors;
 import org.apache.skywalking.oap.server.storage.plugin.banyandb.MetadataRegistry;
 
-@Slf4j
 public class BanyanDBContinuousProfilingPolicyDAO extends AbstractBanyanDBDAO implements IContinuousProfilingPolicyDAO {
 
     public BanyanDBContinuousProfilingPolicyDAO(BanyanDBStorageClient client) {
@@ -42,11 +39,7 @@ public class BanyanDBContinuousProfilingPolicyDAO extends AbstractBanyanDBDAO im
 
     @Override
     public void savePolicy(ContinuousProfilingPolicy policy) throws IOException {
-        try {
-            this.getClient().apply(applyAll(policy));
-        } catch (IOException e) {
-            log.error("fail to save policy", e);
-        }
+        this.getClient().apply(applyAll(policy));
     }
 
     public Property applyAll(ContinuousProfilingPolicy policy) {
@@ -63,17 +56,15 @@ public class BanyanDBContinuousProfilingPolicyDAO extends AbstractBanyanDBDAO im
 
     @Override
     public List<ContinuousProfilingPolicy> queryPolicies(List<String> serviceIdList) throws IOException {
-        return serviceIdList.stream().map(s -> {
-            try {
-                return getClient().queryProperty(ContinuousProfilingPolicy.INDEX_NAME, s);
-            } catch (IOException e) {
-                log.warn("query policy error", e);
-                return null;
+        final List<ContinuousProfilingPolicy> policies = new ArrayList<>(serviceIdList.size());
+        for (final String serviceId : serviceIdList) {
+            final Property property = getClient().queryProperty(ContinuousProfilingPolicy.INDEX_NAME, serviceId);
+            if (property == null) {
+                continue;
             }
-        }).filter(Objects::nonNull).map(properties -> {
             final ContinuousProfilingPolicy policy = new ContinuousProfilingPolicy();
-            policy.setServiceId(properties.getId());
-            for (BanyandbModel.Tag tag : properties.getTagsList()) {
+            policy.setServiceId(property.getId());
+            for (BanyandbModel.Tag tag : property.getTagsList()) {
                 TagAndValue<?> tagAndValue = TagAndValue.fromProtobuf(tag);
                 if (tagAndValue.getTagName().equals(ContinuousProfilingPolicy.CONFIGURATION_JSON)) {
                     policy.setConfigurationJson((String) tagAndValue.getValue());
@@ -81,7 +72,8 @@ public class BanyanDBContinuousProfilingPolicyDAO extends AbstractBanyanDBDAO im
                     policy.setUuid((String) tagAndValue.getValue());
                 }
             }
-            return policy;
-        }).collect(Collectors.toList());
+            policies.add(policy);
+        }
+        return policies;
     }
 }
