@@ -34,6 +34,8 @@ NAME_STRING: NameLetter+;
 VALUE_STRING: '\'' .*? '\'' | '"' .*? '"' | '`' .*? '`';
 
 // Fragments
-fragment NameLetter: [a-zA-Z0-9_];
+// A label other than service, service_instance, endpoint and trace_id is a log tag key, such as the default
+// searchable `http.status_code`, so the name takes the dot and the hyphen that Loki's own label names don't have.
+fragment NameLetter: [a-zA-Z0-9_.-];
 
 WS : [ \t\r\n]+ -> skip;

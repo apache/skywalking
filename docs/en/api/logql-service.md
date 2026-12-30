@@ -34,10 +34,16 @@ The filter operator supported by LogQL is composed of the following (operator wi
 - [ ] `|~`: Log line contains a match to the regular expression
 - [ ] `!~`: Log line does not contain a match to the regular expression
 
+The labels of the stream selector are `service`, `service_instance`, `endpoint` and `trace_id`. Any other label is the key of a searchable log tag, as [List Labels](#list-labels) returns them. A tag key can have dots and hyphens, such as `http.status_code`.
+
 Here are some typical expressions used in SkyWalking log query:
 ```
 # query service instance logs with specified traceId
 {service="$service", service_instance="$service_instance", trace_id="$trace_id"}
+```
+```
+# query service logs by log tags
+{service="$service", level="ERROR", http.status_code="500"}
 ```
 ```
 # query service instance logs contains keyword in content
