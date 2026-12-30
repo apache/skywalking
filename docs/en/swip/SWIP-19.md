@@ -167,7 +167,8 @@ Routing tags:
   from the Envoy Gateway pod labels `gateway.envoyproxy.io/owning-gateway-name` +
   `gateway.envoyproxy.io/owning-gateway-namespace` (or `gateway.envoyproxy.io/owning-gatewayclass` when
   `mergeGateways: true`) and `service_instance_id` mapped from the pod name.
-- **Access Logs (LAL)**: `service.layer == 'ENVOY_GATEWAY'` in `OpenTelemetryEnvoyProxyAccessLog.resourceAttributes`.
+- **Access Logs (LAL)**: `service.layer == 'ENVOY_GATEWAY'` in `OpenTelemetryEnvoyProxyAccessLog.resourceAttributes`,
+  with `service.name` set per `Gateway` (`<gateway>.<namespace>`, or `<gatewayclass>` when `mergeGateways: true`).
 - **Traces (TAL)**: `service.layer == 'OTLP_GENERAL'` in `OpenTelemetryTracingProvider.resourceAttributes`.
 
 **Why `Endpoint` is keyed on `envoy_cluster_name` rather than `routeStatName`:**
@@ -204,7 +205,6 @@ control-plane infrastructure in `ENVOY_GATEWAY` / `ENVOY_GATEWAY_CP`, and Kubern
 hierarchy:
   OTLP_GENERAL:
     ENVOY_GATEWAY: short-name
-    K8S_SERVICE: short-name
 
   ENVOY_AI_GATEWAY:
     ENVOY_GATEWAY: lower-short-name-remove-ns
@@ -230,9 +230,11 @@ layer-levels:
 
 When `<gateway>.<namespace>` is used as `service.name` (Envoy Gateway's default OTLP tracing naming
 scheme, matching `K8S_SERVICE` naming in `GatewayNamespace` deployment mode or custom `envoyService.name`),
-`OTLP_GENERAL`, `ENVOY_GATEWAY`, and `K8S_SERVICE` auto-match via `short-name`, while `ENVOY_AI_GATEWAY`
-(which defaults `OTEL_SERVICE_NAME` to `<gateway>`) auto-matches `<gateway>.<namespace>` via
-`lower-short-name-remove-ns`.
+`OTLP_GENERAL` links to `ENVOY_GATEWAY` via `short-name` (and `ENVOY_GATEWAY` / `ENVOY_GATEWAY_CP` link to
+`K8S_SERVICE` via `short-name`), while `ENVOY_AI_GATEWAY` (which defaults `OTEL_SERVICE_NAME` to
+`<gateway>`) auto-matches `<gateway>.<namespace>` via `lower-short-name-remove-ns`. `OTLP_GENERAL` does not
+link directly to `K8S_SERVICE` here, avoiding false edges for unrelated OTLP services that happen to use
+`<name>.<namespace>`.
 
 ### 3. MAL Rules for OTLP / Prometheus Metrics
 
@@ -260,7 +262,16 @@ and enable `envoy-gateway/*` by default in `application.yml` (`enabledOtelMetric
    `.sum(['le', ...])` before `.histogram(...)` so `PercentileFunction` sums non-negative bucket counts
    across all pods. For scalar `*_latency_avg` rules, `.rate('PT1M')` runs directly on raw samples (which
    already carry `service_instance_id`) before `.sum([...])` so `MALMetadataExtractor` does not retain
-   `service_instance_id` and misclassify the metric as `LABELED_VALUE`.
+   `service_instance_id` and misclassify the metric as `LABELED_VALUE`. Similarly, binary `+` expressions
+   compute `.rate('PT1M')` on each branch first and then `.sum(...)` each branch to the exact same label
+   set (`['service_name', 'service_instance_id']` for service and instance rules, and
+   `['service_name', 'envoy_cluster_name', 'service_instance_id']` for endpoint rules) before adding,
+   because MAL only adds samples with identical label sets; retaining `service_instance_id` on service and
+   endpoint rules preserves `LABELED_VALUE` for cross-pod `aggregate_labels(..., sum)` at query time. OAP's
+   `OpenTelemetryMetricRequestProcessor` evaluates MAL per pod `ResourceMetrics` (a single
+   `service_instance_id`): if one branch is empty `SampleFamily.plus` returns the non-empty branch, and
+   when both exist their labels match (Envoy's `ClusterTrafficStats` exports both `upstream_cx_overflow`
+   and `upstream_rq_pending_overflow` for every cluster).
 2. **Histogram bucket units:** Control-plane Go OTel histograms record durations in **seconds** and use
    `.histogram()` (default `TimeUnit.SECONDS`, rescaled `* 1000` to milliseconds). Data-plane Envoy
    histograms (`envoy_http_downstream_rq_time`, `envoy_cluster_upstream_rq_time`) record durations in
@@ -330,10 +341,10 @@ and Wasm fetch metrics) use `visibleWhen: { "kind": "mqe", "op": "exists" }` in 
 | `upstream_rq_timeout_rate` | req/min | `envoy_cluster_upstream_rq_timeout` (internal clusters excluded, `.rate('PT1M') * 60`) | Upstream request timeouts/min |
 | `upstream_rq_retry_rate` | req/min | `envoy_cluster_upstream_rq_retry` (internal clusters excluded, `.rate('PT1M') * 60`) | Upstream retries/min |
 | `upstream_cx_connect_fail_rate` | conn/min | `envoy_cluster_upstream_cx_connect_fail` (internal clusters excluded, `.rate('PT1M') * 60`) | Upstream connection failures/min |
-| `ratelimit_limited_rate` | req/min | `(envoy_http_local_rate_limit_rate_limited.rate('PT1M') + envoy_ratelimit_over_limit.rate('PT1M')) * 60` | Requests rate-limited/min (local + global rate limit) |
+| `ratelimit_limited_rate` | req/min | Service & Instance: `(envoy_http_local_rate_limit_rate_limited.rate('PT1M').sum(['service_name', 'service_instance_id']) + envoy_cluster_ratelimit_over_limit.rate('PT1M').sum(['service_name', 'service_instance_id'])) * 60` | Requests rate-limited/min (local + global rate limit) |
 | `xds_connected_state` | state | `envoy_control_plane_connected_state` (`1` = connected, `0` = disconnected) | Proxy connection state to `envoy-gateway` xDS server |
-| `warming_clusters` | count | `envoy_cluster_manager_warming_clusters` | Clusters currently warming and not yet ready |
-| `xds_update_rejected_rate` | ops/min | `(envoy_cluster_manager_cds_update_rejected.rate('PT1M') + envoy_listener_manager_lds_update_rejected.rate('PT1M')) * 60` | CDS/LDS xDS updates rejected/min by the proxy |
+| `warming_clusters` | count | `envoy_cluster_manager_warming_clusters.max(['service_name']).downsampling(MAX)` | Clusters currently warming and not yet ready |
+| `xds_update_rejected_rate` | ops/min | Service & Instance: `(envoy_cluster_manager_cds_update_rejected.rate('PT1M').sum(['service_name', 'service_instance_id']) + envoy_listener_manager_lds_update_rejected.rate('PT1M').sum(['service_name', 'service_instance_id'])) * 60` | CDS/LDS xDS updates rejected/min by the proxy |
 | `tls_cert_expire_remaining_days` | days | `envoy_server_days_until_first_cert_expiring` (`.min([...]).downsampling(MIN)`) | Days remaining until earliest Envoy TLS certificate expiry |
 | `server_live` | state | `envoy_server_live` | Envoy server live gauge (`1` = live) |
 | `server_uptime` *(instance only)* | s | `envoy_server_uptime` | Envoy process uptime in seconds |
@@ -356,7 +367,7 @@ and Wasm fetch metrics) use `visibleWhen: { "kind": "mqe", "op": "exists" }` in 
 | `membership_healthy` | count | `envoy_cluster_membership_healthy` (`.avg(['service_name', 'envoy_cluster_name'])`) | Healthy upstream endpoints in cluster |
 | `membership_degraded` | count | `envoy_cluster_membership_degraded` (`.avg(['service_name', 'envoy_cluster_name'])`) | Degraded upstream endpoints in cluster |
 | `outlier_ejections_active` | count | `envoy_cluster_outlier_detection_ejections_active` (`.avg(['service_name', 'envoy_cluster_name'])`) | Currently ejected upstream endpoints |
-| `circuit_breaker_overflow_rate` | count/min | `(envoy_cluster_upstream_cx_overflow.rate('PT1M') + envoy_cluster_upstream_rq_pending_overflow.rate('PT1M')) * 60` | Circuit-breaker connection and pending-request overflows/min |
+| `circuit_breaker_overflow_rate` | count/min | `(envoy_cluster_upstream_cx_overflow.rate('PT1M').sum(['service_name', 'envoy_cluster_name', 'service_instance_id']) + envoy_cluster_upstream_rq_pending_overflow.rate('PT1M').sum(['service_name', 'envoy_cluster_name', 'service_instance_id'])) * 60` | Circuit-breaker connection and pending-request overflows/min |
 | `upstream_rq_timeout_rate` | req/min | `envoy_cluster_upstream_rq_timeout` (`.rate('PT1M') * 60`) | Upstream request timeouts/min |
 | `upstream_rq_retry_rate` | req/min | `envoy_cluster_upstream_rq_retry` (`.rate('PT1M') * 60`) | Upstream retries/min |
 
@@ -401,8 +412,11 @@ OTLP `LogRecord.trace_id` and `LogRecord.span_id` fields, which `OpenTelemetryLo
 
 #### LAL Rule (`oap-server/server-starter/src/main/resources/lal/envoy-gateway.yaml`)
 
-Enable `envoy-gateway` in `log-analyzer.default.lalFiles` and add `http.status_code,response.flag` to
-`receiver-otel.default.otlpLogSearchableTags` in `application.yml`.
+Enable `envoy-gateway` in `log-analyzer.default.lalFiles` in `application.yml`. Leave
+`receiver-otel.default.otlpLogSearchableTags` at its existing default (`level,severity,ai_route_type`) so
+non-gateway OTLP logs do not incur extra tag-indexing overhead; operators who want searchable tags and
+autocomplete for `http.status_code` and `response.flag` can opt in via
+`SW_OTEL_LOG_SEARCHABLE_TAG_KEYS=level,severity,ai_route_type,http.status_code,response.flag`.
 
 To prevent storage bloat on high-throughput gateways while retaining diagnostic evidence, the proposed LAL
 rule persists only **abnormal or slow requests** under rate-limited samplers:
@@ -493,9 +507,10 @@ rules:
 
 ### 5. OTLP Distributed Tracing Integration
 
-Envoy Gateway's xDS translator (`internal/xds/translator/tracing.go`) automatically sets
-`spawn_upstream_span: true` on `HttpConnectionManager.Tracing` and defaults the OTLP `service.name` to
-`<gateway-name>.<gateway-namespace>`.
+Envoy Gateway's xDS translator (`internal/xds/translator/tracing.go` and `internal/gatewayapi/listener.go`)
+automatically sets `spawn_upstream_span: true` on `HttpConnectionManager.Tracing` and defaults the OTLP
+`service.name` to `<gateway-name>.<gateway-namespace>` (or `<gatewayclass>` when `mergeGateways: true`).
+Leave `tracing.provider.serviceName` unset so this per-gateway default is preserved.
 
 When `EnvoyProxy.spec.telemetry.tracing.provider.openTelemetry.resourceAttributes` sets
 `service.layer: "OTLP_GENERAL"`, Envoy exports both the downstream `SERVER` span and the upstream `CLIENT`
@@ -504,10 +519,15 @@ span per request directly to OAP (`:11800`):
 - SkyWalking's existing `tal/otlp-general.yaml` pairs the caller's `CLIENT` span with the gateway's
   `SERVER` span and the gateway's `CLIENT` span with the backend's `SERVER` span, rendering the real
   `caller -> <gateway>.<namespace> -> <backend>` topology without `gateways.yml`.
-- Horizon UI's `envoy_gateway.json` binds its **Traces** tab to the native OTLP trace store
-  (`"traces": { "sources": ["traceql-otlp"], "stores": { "traceql-otlp": { "serviceLayer": "OTLP_GENERAL" } } }`),
-  allowing operators to query gateway traces directly inside the `ENVOY_GATEWAY` view as well as jump to
-  the `OTLP_GENERAL` topology via Service Hierarchy.
+- Horizon UI's `envoy_gateway.json` binds its **OTLP Traces** tab to the native OTLP trace store
+  (`"traces": { "sources": ["traceql-otlp"], "stores": { "traceql-otlp": { "serviceLayer": "OTLP_GENERAL" } } }`).
+  Because `serviceLayer` only narrows the **Service** picker to `OTLP_GENERAL`, users find the current
+  gateway there by picking its unprefixed `<gateway>.<namespace>` name (or `<gatewayclass>` when
+  `mergeGateways: true`, without the `envoy-gateway::` prefix), or jump straight to a trace via the
+  `↗ trace` link on any sampled access log row. Because `envoy_gateway.json` disables its own
+  `topology` tab (`"topology": false`), Service Hierarchy navigation goes from the **OTLP Service
+  (`OTLP_GENERAL`)** **Topology** view into **Envoy Gateway** (matching `OTLP_GENERAL -> ENVOY_GATEWAY`
+  on `short-name`), and `getServiceHierarchy` exposes the same relationship via the API.
 
 ### 6. Horizon UI Layer Templates (`apache/skywalking-horizon-ui`)
 
@@ -520,6 +540,16 @@ Add two bundled layer templates (plus localized `.i18n.*.json` companions) under
    - `components`: `{ "service": true, "instances": true, "endpoints": true, "topology": false, "traces": true, "logs": true }`.
    - `log`: `{ "scope": "service", "type": "otlp" }`.
    - `traces`: `{ "sources": ["traceql-otlp"], "stores": { "traceql-otlp": { "serviceLayer": "OTLP_GENERAL" } } }`.
+     `serviceLayer: "OTLP_GENERAL"` narrows the **OTLP Traces** tab **Service** picker to the
+     `OTLP_GENERAL` layer, so all `OTLP_GENERAL` services appear in that dropdown. To filter traces for
+     the current gateway, select the unprefixed `<gateway>.<namespace>` entry (or `<gatewayclass>` when
+     `mergeGateways: true`) — matching the current `ENVOY_GATEWAY` service's `shortName` without the
+     `envoy-gateway::` storage prefix (Envoy Gateway's default tracing `service.name`). Operators can also
+     click `↗ trace` on any sampled access log row in the **Logs** tab to open that request's trace
+     directly by `traceId` without using the picker. Because `"topology": false` on `envoy_gateway.json`,
+     Service Hierarchy jump-links run from the **OTLP Service (`OTLP_GENERAL`)** **Topology** view into
+     **Envoy Gateway** (`OTLP_GENERAL -> ENVOY_GATEWAY` matched on `short-name`), and are also available
+     via `getServiceHierarchy`.
    - `layer-header`: Downstream HTTP RPS, Downstream Latency Avg, 5xx RPS, xDS Connected State.
    - `dashboards.service`: Overview KPIs (Live Proxies, xDS Connected State, Warming Clusters, Downstream
      HTTP RPS, 4xx/5xx RPS), Downstream HTTP/TCP traffic & P50–P99 latency & bandwidth, Upstream traffic &
@@ -549,10 +579,10 @@ Add two bundled layer templates (plus localized `.i18n.*.json` companions) under
      and `swctl metrics exec` assertions).
    - `ENVOY_GATEWAY` service, instance, and endpoint (`httproute/...`) metrics, internal cluster exclusion,
      and LAL abnormal access log persistence + normal `200` log dropping.
-   - Service Hierarchy linkage between `OTLP_GENERAL` and `ENVOY_GATEWAY` (with `K8S_SERVICE` and `ENVOY_AI_GATEWAY` rules verified by `HierarchyRuleExecutionTest` and `EnvoyGatewayMonitoringRulesTest`).
-2. Sync default `application.yml` additions (`envoy-gateway/*` in `enabledOtelMetricsRules`, `envoy-gateway`
-   in `lalFiles`, and `http.status_code,response.flag` in `otlpLogSearchableTags`) to
-   `test/e2e-v2/cases/storage/expected/config-dump.yml`.
+   - Service Hierarchy linkage between `OTLP_GENERAL` and `ENVOY_GATEWAY` (plus `ENVOY_GATEWAY` / `ENVOY_GATEWAY_CP` to `K8S_SERVICE` and `ENVOY_AI_GATEWAY` rules verified by `HierarchyRuleExecutionTest` and `EnvoyGatewayMonitoringRulesTest`).
+2. Sync default `application.yml` additions (`envoy-gateway/*` in `enabledOtelMetricsRules` and
+   `envoy-gateway` in `lalFiles`) to `test/e2e-v2/cases/storage/expected/config-dump.yml`.
+   `receiver-otel.default.otlpLogSearchableTags` remains unchanged.
 
 ## Imported Dependencies libs and their licenses.
 
@@ -567,6 +597,10 @@ No new dependencies. All metrics, access logs, and traces are ingested through S
 - **Existing Integrations:** `Layer.MESH`, `Layer.MESH_CP`, `Layer.MESH_DP`, and `Layer.ENVOY_AI_GATEWAY`
   remain untouched. All new MAL rules are scoped by `job_name == 'envoy-gateway-controlplane'` or
   `job_name == 'envoy-gateway-proxy'`, and the new LAL rule is scoped to `layer: ENVOY_GATEWAY`.
+- **OTLP Log Tag Indexing:** `receiver-otel.default.otlpLogSearchableTags` keeps its existing default
+  (`level,severity,ai_route_type`), so non-gateway OTLP logs incur no additional indexing cost. Operators
+  who want indexed search and autocomplete for gateway `http.status_code` and `response.flag` tags can
+  opt in with `SW_OTEL_LOG_SEARCHABLE_TAG_KEYS=level,severity,ai_route_type,http.status_code,response.flag`.
 - **GraalVM Native-Image Distribution:** All proposed MAL closures, LAL rules, and `hierarchy-definition.yml`
   auto-matching expressions use only compile-time whitelisted v2 DSL constructs, so the GraalVM precompiler
   compiles them into static bytecode at build time without reflection or runtime class generation.
@@ -628,11 +662,10 @@ receivers:
               regex: (.+)\.(.+)
               target_label: service_name
               replacement: $1.$2
-            - source_labels: [__meta_kubernetes_pod_label_gateway_envoyproxy_io_owning_gatewayclass, __meta_kubernetes_namespace]
-              separator: .
-              regex: (.+)\.(.+)
+            - source_labels: [__meta_kubernetes_pod_label_gateway_envoyproxy_io_owning_gatewayclass]
+              regex: (.+)
               target_label: service_name
-              replacement: $1.$2
+              replacement: $1
             - source_labels: [__meta_kubernetes_pod_name]
               target_label: service_instance_id
 
@@ -657,11 +690,33 @@ service:
 
 Requires Envoy Gateway `>= v1.7.0` for `openTelemetry.resourceAttributes` on `accessLog` and `tracing`.
 
-Attach an `EnvoyProxy` resource (at the `GatewayClass` or `Gateway` level) configuring OTLP access logs
-(`service.layer: ENVOY_GATEWAY`) and optional OTLP distributed tracing (`service.layer: OTLP_GENERAL`)
-pointing to SkyWalking OAP's gRPC port (`11800`):
+In the default mode (`mergeGateways: false`), attach a dedicated `EnvoyProxy` **per `Gateway`** via
+`Gateway.spec.infrastructure.parametersRef`, setting that gateway's own `resourceAttributes.service.name`
+to `<gateway>.<namespace>` on the `accessLog` sink. Envoy Gateway (`internal/gatewayapi/listener.go`)
+derives a default per-gateway `service.name` for `tracing` only; for OTLP `accessLog`, it sends the static
+`resourceAttributes` verbatim, so sharing one `EnvoyProxy` across multiple non-merged gateways on a
+`GatewayClass` would collapse all their access logs into a single service. Attach `EnvoyProxy` at
+`GatewayClass.spec.parametersRef` **only** when `mergeGateways: true` (setting `service.name` to
+`<gatewayclass>`).
 
 ```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: my-gateway
+  namespace: default
+spec:
+  gatewayClassName: eg
+  infrastructure:
+    parametersRef:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: skywalking-telemetry
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
 metadata:
@@ -706,7 +761,6 @@ spec:
       samplingRate: 100
       provider:
         type: OpenTelemetry
-        serviceName: my-gateway.default
         backendRefs:
           - name: skywalking-oap
             namespace: skywalking
@@ -721,6 +775,10 @@ spec:
             name: ENVOY_POD_NAME
 ```
 
+Omit `tracing.provider.serviceName` so Envoy Gateway keeps its automatic `<gateway>.<namespace>` default
+(or `<gatewayclass>` when `mergeGateways: true`), which matches the Collector's relabeled `service_name`
+for metrics.
+
 Note: If `EnvoyProxy` references `skywalking-oap` across namespaces, create a Gateway API `ReferenceGrant`
 in the `skywalking` namespace permitting `EnvoyProxy` from the gateway namespace to reference the
 `skywalking-oap` `Service`.
@@ -734,7 +792,7 @@ receiver-otel:
   selector: ${SW_OTEL_RECEIVER:default}
   default:
     enabledHandlers: ${SW_OTEL_RECEIVER_ENABLED_HANDLERS:"otlp-traces,otlp-metrics,otlp-logs"}
-    otlpLogSearchableTags: ${SW_OTEL_LOG_SEARCHABLE_TAG_KEYS:level,severity,ai_route_type,http.status_code,response.flag}
+    otlpLogSearchableTags: ${SW_OTEL_LOG_SEARCHABLE_TAG_KEYS:level,severity,ai_route_type}
     enabledOtelMetricsRules: ${SW_OTEL_RECEIVER_ENABLED_OTEL_METRICS_RULES:"...,envoy-gateway/*"}
 
 log-analyzer:
@@ -742,3 +800,7 @@ log-analyzer:
   default:
     lalFiles: ${SW_LOG_LAL_FILES:"...,envoy-gateway,..."}
 ```
+
+`otlpLogSearchableTags` keeps its existing default. To enable indexed search and autocomplete for gateway
+access log tags, set
+`SW_OTEL_LOG_SEARCHABLE_TAG_KEYS=level,severity,ai_route_type,http.status_code,response.flag`.
