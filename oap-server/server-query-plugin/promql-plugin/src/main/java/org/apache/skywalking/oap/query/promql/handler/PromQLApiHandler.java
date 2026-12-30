@@ -890,9 +890,21 @@ public class PromQLApiHandler {
         lexer.addErrorListener(new ParseErrorListener());
         PromQLParser parser = new PromQLParser(new CommonTokenStream(lexer));
         parser.addErrorListener(new ParseErrorListener());
-        ParseTree tree = parser.expression();
-        PromQLMatchVisitor visitor = new PromQLMatchVisitor();
-        return visitor.visit(tree);
+        final PromQLParser.RootContext root = parser.root();
+        if (!(root.expression() instanceof PromQLParser.ExprNodeContext)) {
+            throw invalidMatchExpression(matchString);
+        }
+        final PromQLParser.ExpressionNodeContext expressionNode =
+            ((PromQLParser.ExprNodeContext) root.expression()).expressionNode();
+        if (expressionNode.getChildCount() != 1 || expressionNode.metricInstant() == null) {
+            throw invalidMatchExpression(matchString);
+        }
+        return new PromQLMatchVisitor().visitMetricInstant(expressionNode.metricInstant());
+    }
+
+    private static IllegalArgumentException invalidMatchExpression(final String matchString) {
+        return new IllegalArgumentException(
+            "Invalid match[] expression: expected a metric selector, got " + matchString);
     }
 
     private List<MetricsValues> getMatcherMetricsValues(MatcherSetResult parseResult,  Duration duration) throws IOException {
