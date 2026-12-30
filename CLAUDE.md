@@ -3,12 +3,26 @@
 This file provides guidance for AI assistants working with the Apache SkyWalking codebase. The skills it names live in
 `.claude/skills/<name>/SKILL.md`, readable as plain instructions by agents without skill support.
 
-**Every `CLAUDE.md` in this repo has an `AGENTS.md` symlink next to it** (`ln -s CLAUDE.md AGENTS.md`, committed as a
-git symlink), so agents that read `AGENTS.md` get the same guide. Edit the `CLAUDE.md`, never the link, and add the
-link in the same change whenever you add a `CLAUDE.md`. Check: every `CLAUDE.md` that `git ls-files` lists has a
-sibling `AGENTS.md` that `readlink` resolves to `CLAUDE.md`. The root `pom.xml` keeps `AGENTS.md` out of every jar
-(`maven-jar-plugin` excludes), because a jar stores the link as a symlink to the absolute build path; a module that
-sets its own jar `excludes` appends to that list (`<excludes combine.children="append">`, as `server-starter` does).
+**Every agent gets the same instructions, through links that are committed to git.** Edit only the Claude files, never a link:
+
+- **Every `CLAUDE.md` has an `AGENTS.md` next to it:** `ln -s CLAUDE.md AGENTS.md`. Add it in the same change whenever you add a
+  `CLAUDE.md`.
+- **`.agents/skills` links to `.claude/skills`,** where Codex, Antigravity and other agents look for skills. It covers every skill, so a
+  new one needs no link of its own. Its header has to work for all of them: `name` is the name of its folder, and `description` has
+  at most 1024 characters.
+
+This prints nothing when all links are right:
+
+```bash
+git ls-files | grep -E '(^|/)CLAUDE\.md$' | while read -r f; do
+  [ "$(readlink "$(dirname "$f")/AGENTS.md")" = CLAUDE.md ] || echo "missing link: $(dirname "$f")/AGENTS.md"
+done
+[ "$(readlink .agents/skills)" = ../.claude/skills ] || echo "missing link: .agents/skills"
+```
+
+The root `pom.xml` keeps `AGENTS.md` out of every jar (`maven-jar-plugin` excludes), because a jar stores the link as a symlink to
+the absolute build path; a module that sets its own jar `excludes` appends to that list (`<excludes combine.children="append">`, as
+`server-starter` does).
 
 ## Project Overview
 
@@ -278,13 +292,9 @@ Always use `--recurse-submodules` when cloning or update submodules manually.
 - `setup/` - Installation and configuration guides
 - `api/` - Telemetry and query protocol documentation
 - `guides/` - Contributing guides, build instructions, testing
-- `changes/changes.md` - Changelog (update when making changes). Keep each bullet's **prose on one line**
-  — don't hard-wrap a sentence across source lines (nested sub-bullets `  - …` are fine; they're real list
-  items). The changelog becomes the GitHub release body, which GitHub renders as GFM where a single
-  newline continuing a bullet becomes a `<br>`, so prose-wrapped bullets show jagged mid-sentence breaks on
-  the release page (verified on v10.4.0; the docs website reflows and hides the problem). See
-  `guides/How-to-release.md`. Append a new entry at the **end** of its section, never at the top —
-  the section reads in the order the changes landed.
+- `changes/changes.md` - Changelog. **A pull request doesn't edit it.** It is written once per release from the merged
+  pull requests, see the `release` skill and `guides/How-to-release.md`. The pull request description is its source:
+  state the user-visible effect, any breaking change and the upgrade step there, as the PR template asks.
 - `swip/` - SkyWalking Improvement Proposals
 
 ### SWIP vs. operator docs
@@ -306,7 +316,7 @@ renames a package, moves a class, deletes a constant or changes a class-naming s
 license updating the SWIP to match — not to keep code references accurate, not for internal
 consistency, and not because the same PR already touched it. Ask instead: *would an end user read
 this to learn how the system works today?* If yes it is an operator doc and must be updated; if it
-is a SWIP the answer is no, and the fix belongs in the operator doc plus `changes.md`.
+is a SWIP the answer is no, and the fix belongs in the operator doc.
 
 After that first sync, further metrics, dashboards, and incremental enhancements go into the
 **operator doc**, not the SWIP. Only genuinely small, optional follow-ups may stay under a SWIP's

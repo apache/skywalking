@@ -1,10 +1,10 @@
-# Claude Code Skills for SkyWalking Development
+# AI Agent Skills for SkyWalking Development
 
-[Claude Code](https://docs.anthropic.com/en/docs/claude-code) is Anthropic's CLI tool for AI-assisted coding.
-This project provides a set of Claude Code skills (slash commands) that automate common development workflows.
+This project provides a set of skills for AI coding agents that automate common development workflows.
 
-**Note**: These skills are specific to Claude Code. They are defined in the `.claude/skills/` directory
-and are not recognized by other AI coding tools.
+They are defined in the `.claude/skills/` directory. [Claude Code](https://docs.anthropic.com/en/docs/claude-code) runs them as slash
+commands. `.agents/skills` links to the same directory, so that other agents, such as Codex and Antigravity, find them too. How a
+skill is started there depends on the agent. An agent without skill support can read the `SKILL.md` as plain instructions.
 
 ## Available Skills
 
@@ -17,6 +17,11 @@ and are not recognized by other AI coding tools.
 | E2E Debug | `/ci-e2e-debug <RUN_ID or URL>` | Download and inspect CI e2e test logs from GitHub Actions artifacts |
 | Generate Classes | `/generate-classes <mal\|oal\|lal\|hierarchy\|all>` | Generate bytecode classes from DSL scripts for inspection |
 | Run E2E | `/run-e2e [test-case-path]` | Run SkyWalking e2e tests locally |
+| Package | `/package` | Rebuild the distribution and the OAP Docker image after source changes |
+| Release | `/release [changelog\|test\|script\|vote\|publish]` | Write the changelog and drive a release |
+| New Monitoring Feature | `/new-monitoring-feature` | Add a new monitoring target or layer |
+| TAL | `/tal` | Write, compile and verify Trace Analysis Language rules |
+| GraalVM Distro Impact | `/graalvm-distro-impact` | Evaluate what a change means for the GraalVM native image distro |
 
 ## Typical Workflow
 
