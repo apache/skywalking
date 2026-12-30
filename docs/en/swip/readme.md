@@ -72,7 +72,6 @@ Next SWIP Number: 20
 
 ### Proposed SWIPs
 
-- [SWIP-19 Support Envoy Gateway Monitoring](SWIP-19.md)
 - [SWIP-18 Streaming Query API for Traces, Logs and On-Demand Pod Logs](SWIP-18.md)
 - [SWIP-15 Redesign BanyanDB Self-Observability around the Cluster / Node / Group Model](SWIP-15.md)
 - [SWIP-14 Inspect API for Admin Server](SWIP-14.md)
@@ -80,6 +79,7 @@ Next SWIP Number: 20
 
 ### Accepted SWIPs
 
+- [SWIP-19 Support Envoy Gateway Monitoring](SWIP-19.md)
 - [SWIP-17 Move the Native Trace Analysis from Java Listeners to TAL](SWIP-17.md)
 - [SWIP-16 Support LLM-as-Judge on Top of GenAI Observability](SWIP-16.md)
 - [SWIP-12 Support WeChat & Alipay Mini Program Monitoring](SWIP-12.md)

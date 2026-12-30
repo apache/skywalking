@@ -1,0 +1,109 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Envoy Gateway Control Plane — Service-level metrics
+#
+# Ingested via OpenTelemetry Collector scraping envoy-gateway :19001/metrics and exporting
+# OTLP gRPC to OAP. Histogram durations are reported in seconds and rescaled to ms by
+# .histogram(). High-cardinality labels (nodeID, streamID, name) are aggregated away.
+# service_instance_id is retained on counters/gauges for multi-pod cumulative counter safety.
+
+filter: "{ tags -> tags.job_name == 'envoy-gateway-controlplane' }"
+expSuffix: service(['service_name'], Layer.ENVOY_GATEWAY_CP)
+metricPrefix: meter_envoy_gw_cp_sv
+
+metricsRules:
+  # ===================== xDS Snapshot & Translation =====================
+  - name: xds_snapshot_create_rate
+    exp: xds_snapshot_create_total.sum(['service_name', 'service_instance_id', 'status']).rate('PT1M')
+
+  - name: xds_snapshot_update_rate
+    exp: xds_snapshot_update_total.sum(['service_name', 'service_instance_id', 'status']).rate('PT1M')
+
+  - name: xds_snapshot_publish_rate
+    exp: xds_snapshot_publications_total.sum(['service_name', 'service_instance_id', 'path', 'status']).rate('PT1M')
+
+  - name: xds_nack_rate
+    exp: xds_nack_total.sum(['service_name', 'service_instance_id', 'typeURL']).rate('PT1M') * 60
+
+  - name: xds_endpoint_refresh_latency_percentile
+    exp: xds_endpoint_refresh_duration_seconds.sum(['le', 'service_name', 'service_instance_id']).increase('PT1M').sum(['le', 'service_name']).histogram().histogram_percentile([50,75,90,95,99])
+
+  - name: xds_endpoint_refresh_skipped_rate
+    exp: xds_endpoint_refresh_skipped_total.sum(['service_name', 'service_instance_id', 'path', 'reason']).rate('PT1M') * 60
+
+  # ===================== Watchable Runner Queues =====================
+  - name: watchable_subscribe_rate
+    exp: watchable_subscribe_total.sum(['service_name', 'service_instance_id', 'runner', 'status']).rate('PT1M')
+
+  - name: watchable_publish_rate
+    exp: watchable_publish_total.sum(['service_name', 'service_instance_id', 'runner']).rate('PT1M')
+
+  - name: watchable_subscribe_latency_percentile
+    exp: watchable_subscribe_duration_seconds.sum(['le', 'service_name', 'service_instance_id']).increase('PT1M').sum(['le', 'service_name']).histogram().histogram_percentile([50,75,90,95,99])
+
+  - name: watchable_panics_rate
+    exp: watchable_panics_recovered_total.sum(['service_name', 'service_instance_id']).increase('PT1M')
+
+  # ===================== CRD Status & K8s Reconciliation =====================
+  - name: status_update_rate
+    exp: status_update_total.sum(['service_name', 'service_instance_id', 'kind', 'status']).rate('PT1M')
+
+  - name: status_update_latency_percentile
+    exp: status_update_duration_seconds.sum(['le', 'service_name', 'service_instance_id']).increase('PT1M').sum(['le', 'service_name']).histogram().histogram_percentile([50,75,90,95,99])
+
+  - name: resource_apply_rate
+    exp: resource_apply_total.sum(['service_name', 'service_instance_id', 'kind', 'status']).rate('PT1M')
+
+  - name: resource_apply_latency_percentile
+    exp: resource_apply_duration_seconds.sum(['le', 'service_name', 'service_instance_id']).increase('PT1M').sum(['le', 'service_name']).histogram().histogram_percentile([50,75,90,95,99])
+
+  - name: resource_delete_rate
+    exp: resource_delete_total.sum(['service_name', 'service_instance_id', 'kind', 'status']).rate('PT1M')
+
+  - name: reconcile_debounce_pending
+    exp: reconcile_debounce_pending.max(['service_name']).downsampling(MAX)
+
+  - name: reconcile_debounce_delay_percentile
+    exp: reconcile_debounce_delay_seconds.sum(['le', 'service_name', 'service_instance_id']).increase('PT1M').sum(['le', 'service_name']).histogram().histogram_percentile([50,90,99])
+
+  # ===================== Wasm Module Cache =====================
+  - name: wasm_cache_entries
+    exp: wasm_cache_entries.max(['service_name']).downsampling(MAX)
+
+  - name: wasm_remote_fetch_rate
+    exp: wasm_remote_fetch_total.sum(['service_name', 'service_instance_id', 'status']).rate('PT1M') * 60
+
+  - name: wasm_cache_lookup_rate
+    exp: wasm_cache_lookup_total.sum(['service_name', 'service_instance_id', 'hit']).rate('PT1M') * 60
+
+  # ===================== Runtime & K8s Client =====================
+  - name: cpu_usage
+    exp: (process_cpu_seconds_total * 100).sum(['service_name', 'service_instance_id']).rate('PT1M')
+
+  - name: resident_memory
+    exp: process_resident_memory_bytes.sum(['service_name', 'service_instance_id'])
+
+  - name: go_heap_inuse
+    exp: go_memstats_heap_inuse_bytes.sum(['service_name', 'service_instance_id'])
+
+  - name: go_goroutines
+    exp: go_goroutines.sum(['service_name', 'service_instance_id'])
+
+  - name: workqueue_depth
+    exp: workqueue_depth.sum(['service_name', 'service_instance_id', 'name'])
+
+  - name: k8s_client_latency_avg
+    exp: rest_client_request_duration_seconds_sum.rate('PT1M').sum(['service_name']).safeDiv(rest_client_request_duration_seconds_count.rate('PT1M').sum(['service_name']).valueGreater(0)) * 1000

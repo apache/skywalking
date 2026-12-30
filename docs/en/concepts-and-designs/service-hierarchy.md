@@ -39,6 +39,11 @@ If you want to customize it according to your own needs, please refer to [Servic
 | SO11Y_OAP        | K8S_SERVICE | [SO11Y_OAP On K8S_SERVICE](#so11y_oap-on-k8s_service)             |
 | KONG             | K8S_SERVICE | [KONG On K8S_SERVICE](#kong-on-k8s_service)                       |
 | AIRFLOW          | K8S_SERVICE | [AIRFLOW On K8S_SERVICE](#airflow-on-k8s_service)                 |
+| OTLP_GENERAL     | ENVOY_GATEWAY | [OTLP_GENERAL On ENVOY_GATEWAY](#otlp_general-on-envoy_gateway) |
+| ENVOY_AI_GATEWAY | ENVOY_GATEWAY | [ENVOY_AI_GATEWAY On ENVOY_GATEWAY](#envoy_ai_gateway-on-envoy_gateway) |
+| ENVOY_AI_GATEWAY | K8S_SERVICE | [ENVOY_AI_GATEWAY On K8S_SERVICE](#envoy_ai_gateway-on-k8s_service) |
+| ENVOY_GATEWAY    | K8S_SERVICE | [ENVOY_GATEWAY On K8S_SERVICE](#envoy_gateway-on-k8s_service)     |
+| ENVOY_GATEWAY_CP | K8S_SERVICE | [ENVOY_GATEWAY_CP On K8S_SERVICE](#envoy_gateway_cp-on-k8s_service) |
 
 - The following sections will describe the **default matching rules** in detail and use the `upper-layer On lower-layer` format. 
 - The example service name are based on SkyWalking [Showcase](https://github.com/apache/skywalking-showcase) default deployment.
@@ -237,6 +242,46 @@ If you want to customize it according to your own needs, please refer to [Servic
 - Matched Example:
   - AIRFLOW.service.name: `airflow::airflow.skywalking-showcase`
   - K8S_SERVICE.service.name: `skywalking-showcase::airflow.skywalking-showcase`
+
+#### OTLP_GENERAL On ENVOY_GATEWAY
+- Rule name: `short-name`
+- Matching expression: `{ (u, l) -> u.shortName == l.shortName }`
+- Description: OTLP_GENERAL.service.shortName == ENVOY_GATEWAY.service.shortName
+- Matched Example:
+  - OTLP_GENERAL.service.name: `eg.default`
+  - ENVOY_GATEWAY.service.name: `envoy-gateway::eg.default`
+
+#### ENVOY_AI_GATEWAY On ENVOY_GATEWAY
+- Rule name: `lower-short-name-remove-ns`
+- Matching expression: `{ (u, l) -> u.shortName == l.shortName.substring(0, l.shortName.lastIndexOf('.')) }`
+- Description: ENVOY_AI_GATEWAY.service.shortName == ENVOY_GATEWAY.service.shortName without namespace
+- Matched Example:
+  - ENVOY_AI_GATEWAY.service.name: `eg`
+  - ENVOY_GATEWAY.service.name: `envoy-gateway::eg.default`
+
+#### ENVOY_AI_GATEWAY On K8S_SERVICE
+- Rule name: `lower-short-name-remove-ns`
+- Matching expression: `{ (u, l) -> u.shortName == l.shortName.substring(0, l.shortName.lastIndexOf('.')) }`
+- Description: ENVOY_AI_GATEWAY.service.shortName == K8S_SERVICE.service.shortName without namespace
+- Matched Example:
+  - ENVOY_AI_GATEWAY.service.name: `eg`
+  - K8S_SERVICE.service.name: `default::eg.default`
+
+#### ENVOY_GATEWAY On K8S_SERVICE
+- Rule name: `short-name`
+- Matching expression: `{ (u, l) -> u.shortName == l.shortName }`
+- Description: ENVOY_GATEWAY.service.shortName == K8S_SERVICE.service.shortName (in `GatewayNamespace` deploy mode, the proxy Service is named `<gateway>` in the Gateway's namespace and matches out of the box; in default `ControllerNamespace` mode, it is named `envoy-<ns>-<gw>-<hash>` in the controller namespace and matches only when the Gateway is also in the controller namespace with `EnvoyProxy.spec.provider.kubernetes.envoyService.name: <gateway>`)
+- Matched Example:
+  - ENVOY_GATEWAY.service.name: `envoy-gateway::eg.default`
+  - K8S_SERVICE.service.name: `default::eg.default`
+
+#### ENVOY_GATEWAY_CP On K8S_SERVICE
+- Rule name: `short-name`
+- Matching expression: `{ (u, l) -> u.shortName == l.shortName }`
+- Description: ENVOY_GATEWAY_CP.service.shortName == K8S_SERVICE.service.shortName
+- Matched Example:
+  - ENVOY_GATEWAY_CP.service.name: `envoy-gateway.envoy-gateway-system`
+  - K8S_SERVICE.service.name: `envoy-gateway-system::envoy-gateway.envoy-gateway-system`
 
 ### Build Through Specific Agents
 Use agent tech involved(such as eBPF) and deployment tools(such as operator and agent injector) to detect the service hierarchy relations.

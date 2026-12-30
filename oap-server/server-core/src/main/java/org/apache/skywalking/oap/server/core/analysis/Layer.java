@@ -39,7 +39,7 @@ import org.apache.skywalking.oap.server.core.UnexpectedException;
  * <p>Layers are persisted by ordinal (int). The ordinal space is partitioned by tier so
  * each registration channel has a non-overlapping range:
  * <ul>
- *   <li>{@code 0 – 9_999} — built-in {@code Layer.*} constants. Currently {@code 0..57} in
+ *   <li>{@code 0 – 9_999} — built-in {@code Layer.*} constants. Currently {@code 0..59} in
  *       use; the rest of the range is reserved for future built-ins. Ordinals already
  *       persisted in storage are frozen forever and must never be reused.</li>
  *   <li>{@code 10_000 – 99_999} — boot-time external layers: {@code layer-extensions.yml},
@@ -341,6 +341,17 @@ public final class Layer {
      * counterpart of {@link #VIRTUAL_GATEWAY}, which the agent path gives the same gateway.
      */
     public static final Layer OTLP_VIRTUAL_GATEWAY = register("OTLP_VIRTUAL_GATEWAY", 57, false);
+
+    /**
+     * Envoy Gateway control plane (envoy-gateway controller reconciling Gateway API resources and serving xDS
+     * configurations to managed Envoy Proxy fleets).
+     */
+    public static final Layer ENVOY_GATEWAY_CP = register("ENVOY_GATEWAY_CP", 58, true);
+
+    /**
+     * Envoy Gateway data plane (Envoy Proxy fleets managed by Envoy Gateway).
+     */
+    public static final Layer ENVOY_GATEWAY = register("ENVOY_GATEWAY", 59, true);
 
     private final String name;
     private final int value;

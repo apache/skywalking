@@ -930,6 +930,8 @@ jobs:
             config: test/e2e-v2/cases/activemq/e2e.yaml
           - name: Kong
             config: test/e2e-v2/cases/kong/e2e.yaml
+          - name: Envoy Gateway
+            config: test/e2e-v2/cases/envoy-gateway/e2e.yaml
           - name: Flink
             config: test/e2e-v2/cases/flink/e2e.yaml
           - name: Airflow
