@@ -19,8 +19,10 @@
 package org.apache.skywalking.oap.server.storage.plugin.elasticsearch.query;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,9 +39,13 @@ import org.apache.skywalking.library.elasticsearch.response.Documents;
 import org.apache.skywalking.library.elasticsearch.response.search.SearchHit;
 import org.apache.skywalking.library.elasticsearch.response.search.SearchHits;
 import org.apache.skywalking.library.elasticsearch.response.search.SearchResponse;
+import org.apache.skywalking.oap.server.core.Const;
+import org.apache.skywalking.oap.server.core.UnexpectedException;
+import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.metrics.DataTable;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
 import org.apache.skywalking.oap.server.core.query.PointOfTime;
+import org.apache.skywalking.oap.server.core.query.enumeration.Step;
 import org.apache.skywalking.oap.server.core.query.input.Duration;
 import org.apache.skywalking.oap.server.core.query.input.MetricsCondition;
 import org.apache.skywalking.oap.server.core.query.type.HeatMap;
@@ -55,6 +61,7 @@ import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.EsDAO;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.IndexController;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.IndexFamily;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.IndexNames;
+import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.TimeSeriesReader;
 
 public class MetricsQueryEsDAO extends EsDAO implements IMetricsQueryDAO {
 
@@ -95,7 +102,8 @@ public class MetricsQueryEsDAO extends EsDAO implements IMetricsQueryDAO {
         }).collect(Collectors.toList());
 
         MetricsValues metricsValues = new MetricsValues();
-        Optional<Documents> response = idsDebuggable(indexIdsGroup);
+        Optional<Documents> response = IndexController.INSTANCE.isTimeSeriesIndexMetric(condition.getName())
+            ? readPoints(condition, duration, pointOfTimes, ids) : idsDebuggable(indexIdsGroup);
         if (response.isPresent()) {
             Map<String, Map<String, Object>> idMap = toMap(response.get());
 
@@ -158,7 +166,8 @@ public class MetricsQueryEsDAO extends EsDAO implements IMetricsQueryDAO {
             indexIdsGroup.computeIfAbsent(indexName, v -> new ArrayList<>()).add(id);
         });
 
-        Optional<Documents> response = idsDebuggable(indexIdsGroup);
+        Optional<Documents> response = IndexController.INSTANCE.isTimeSeriesIndexMetric(condition.getName())
+            ? readPoints(condition, duration, pointOfTimes, ids) : idsDebuggable(indexIdsGroup);
         Map<String, DataTable> idMap = new HashMap<>();
 
         if (response.isPresent()) {
@@ -199,13 +208,16 @@ public class MetricsQueryEsDAO extends EsDAO implements IMetricsQueryDAO {
         final List<PointOfTime> pointOfTimes = duration.assembleDurationPoints();
         Map<String, DataTable> idMap = new HashMap<>();
         List<String> ids = new ArrayList<>(pointOfTimes.size());
+        final boolean timeSeries = IndexController.INSTANCE.isTimeSeriesIndexMetric(metricName);
         for (SearchHit searchHit : response.getHits()) {
             if (searchHit.getSource().get(realValueColumn) != null) {
+                // Elasticsearch generates the _id of a document in a time series index: build the OAP one instead.
+                final String id = timeSeries ? oapDocId(metricName, searchHit.getSource()) : searchHit.getId();
                 idMap.put(
-                    searchHit.getId(),
+                    id,
                     new DataTable((String) searchHit.getSource().get(realValueColumn))
                 );
-                ids.add(searchHit.getId());
+                ids.add(id);
             }
         }
         return Util.sortValues(
@@ -296,7 +308,13 @@ public class MetricsQueryEsDAO extends EsDAO implements IMetricsQueryDAO {
 
         HeatMap heatMap = new HeatMap();
 
-        Optional<Documents> response = getClient().ids(indexIdsGroup);
+        Optional<Documents> response;
+        try {
+            response = IndexController.INSTANCE.isTimeSeriesIndexMetric(condition.getName())
+                ? readPoints(condition, duration, pointOfTimes, ids) : getClient().ids(indexIdsGroup);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
         if (!response.isPresent()) {
             return heatMap;
         }
@@ -358,6 +376,68 @@ public class MetricsQueryEsDAO extends EsDAO implements IMetricsQueryDAO {
         sourceBuilder.size(0);
 
         return sourceBuilder;
+    }
+
+    /**
+     * Reads the points of the metric from its time series indices, in place of a get of the documents by ID.
+     *
+     * @param ids the OAP document IDs of the points, in the order of the points
+     * @return the documents found, each with its OAP document ID
+     */
+    private Optional<Documents> readPoints(final MetricsCondition condition,
+                                           final Duration duration,
+                                           final List<PointOfTime> pointOfTimes,
+                                           final List<String> ids) throws IOException {
+        final DownSampling downSampling = downSampling(duration.getStep());
+        final IndexFamily family = IndexFamily.of(condition.getName());
+        final String entityId = condition.getEntity().buildId();
+        final String seriesId = IndexController.INSTANCE.seriesId(
+            condition.getName(), entityId == null ? Const.EMPTY_STRING : entityId);
+        final List<TimeSeriesReader.Point> points = new ArrayList<>(pointOfTimes.size());
+        // The points are a LinkedList, so they are iterated rather than got by position.
+        final Iterator<String> idIterator = ids.iterator();
+        for (final PointOfTime pointOfTime : pointOfTimes) {
+            final long timeBucket = pointOfTime.getPoint();
+            points.add(new TimeSeriesReader.Point(
+                IndexNames.pointIndex(family, timeBucket, duration.getStep()), idIterator.next(), seriesId, timeBucket,
+                IndexController.timeSeriesTimestamp(timeBucket)
+            ));
+        }
+        final List<Document> found = new ArrayList<>();
+        readTimeSeriesDebuggable(condition.getName(), downSampling, points).forEach((id, source) -> {
+            final Document document = new Document();
+            document.setFound(true);
+            document.setId(id);
+            document.setSource(source);
+            found.add(document);
+        });
+        final Documents result = new Documents();
+        result.setDocs(found);
+        return Optional.of(result);
+    }
+
+    private static DownSampling downSampling(final Step step) {
+        switch (step) {
+            case DAY:
+                return DownSampling.Day;
+            case HOUR:
+                return DownSampling.Hour;
+            case MINUTE:
+                return DownSampling.Minute;
+            case SECOND:
+                return DownSampling.Second;
+            default:
+                throw new UnexpectedException("Unsupported step " + step);
+        }
+    }
+
+    /**
+     * The ID OAP gives the document of a metric point outside a time series index.
+     */
+    private static String oapDocId(final String metricName, final Map<String, Object> source) {
+        return IndexController.INSTANCE.seriesId(
+            metricName, ((Number) source.get(Metrics.TIME_BUCKET)).longValue() + Const.ID_CONNECTOR
+                + source.get(Metrics.ENTITY_ID));
     }
 
     private Map<String, Map<String, Object>> toMap(SearchHits hits) {

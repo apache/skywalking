@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 import javassist.CannotCompileException;
 import javassist.ClassPool;
 import javassist.CtClass;
@@ -321,6 +322,7 @@ public final class MALClassGenerator {
         // emitted by MALExprCodegen and MALMethodChainCodegen carry it as their first arg.
         final MALExprCodegen exprCodegen = new MALExprCodegen(closureFieldNames, metricName);
         final String runBody = exprCodegen.generateRunMethod(ast);
+        emitWindowsMembers(ctClass, exprCodegen.getWindowInitializers());
 
         // 4. Extract metadata
         final ExpressionMetadata metadata =
@@ -345,7 +347,8 @@ public final class MALClassGenerator {
         // closure field, two more under debug injection -- so every codegen change had to be
         // mirrored in a constant, and the injection branch that varied it never runs in CI.
         final String expressionSource = wrapMalExpressionSource(
-            ctClass, closureFieldNames, closureInterfaceTypes, runBody, metadataBody);
+            ctClass, closureFieldNames, closureInterfaceTypes, exprCodegen.getWindowInitializers(), runBody,
+            metadataBody);
         bytecodeHelper.addLineNumberTable(runMethod, 1,
             MalGeneratedSourceLines.statementLinesOf(runBody),
             DslGeneratedFileWriter.lineOfMethod(expressionSource, "run"));
@@ -391,6 +394,7 @@ public final class MALClassGenerator {
             final CtClass ctClass,
             final List<String> closureFieldNames,
             final List<String> closureInterfaceTypes,
+            final List<String> windowInitializers,
             final String runBody,
             final String metadataBody) {
         final StringBuilder sb = new StringBuilder();
@@ -400,6 +404,12 @@ public final class MALClassGenerator {
         for (int i = 0; i < closureFieldNames.size(); i++) {
             sb.append("    public static final ").append(closureInterfaceTypes.get(i))
               .append(' ').append(closureFieldNames.get(i)).append(";\n");
+        }
+        for (int i = 0; i < windowInitializers.size(); i++) {
+            sb.append("    ").append(windowsFieldSource(i, windowInitializers.get(i))).append('\n');
+        }
+        if (!windowInitializers.isEmpty()) {
+            sb.append("    ").append(windowsMethodSource(windowInitializers.size())).append('\n');
         }
         if (org.apache.skywalking.oap.server.core.dsl.debug.DSLDebugCodegenSwitch.isInjectionEnabled()) {
             sb.append("    public final org.apache.skywalking.oap.server.core.dsl.debug.GateHolder debug;\n");
@@ -438,6 +448,35 @@ public final class MALClassGenerator {
         ctClass.addMethod(CtNewMethod.make(
             "public " + holderFqcn + " debugHolder() { return this.debug; }",
             ctClass));
+    }
+
+    /**
+     * Adds a field for each metric that goes into a counter function, with its windows, and the {@code windows()}
+     * accessor. They are instance fields: a rule that is compiled again starts with empty windows.
+     */
+    private static void emitWindowsMembers(final CtClass ctClass,
+                                           final List<String> initializers) throws CannotCompileException {
+        if (initializers.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < initializers.size(); i++) {
+            ctClass.addField(CtField.make(windowsFieldSource(i, initializers.get(i)), ctClass));
+        }
+        ctClass.addMethod(CtNewMethod.make(windowsMethodSource(initializers.size()), ctClass));
+    }
+
+    private static String windowsFieldSource(final int index, final String initializer) {
+        return "public final " + MALCounterCodegen.WINDOWS_TYPE + " " + MALCounterCodegen.windowsField(index)
+            + " = " + initializer + ";";
+    }
+
+    private static String windowsMethodSource(final int count) {
+        final StringJoiner fields = new StringJoiner(", ");
+        for (int i = 0; i < count; i++) {
+            fields.add("this." + MALCounterCodegen.windowsField(i));
+        }
+        return "public " + MALCounterCodegen.WINDOWS_TYPE + "[] windows() { return new "
+            + MALCounterCodegen.WINDOWS_TYPE + "[]{" + fields + "}; }";
     }
 
     // ==================== Debug/source generation ====================

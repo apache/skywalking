@@ -320,6 +320,7 @@ public class StorageModuleElasticsearchProvider extends ModuleProvider {
         );
         IndexController.INSTANCE.setLogicSharding(config.isLogicSharding());
         IndexController.INSTANCE.setEnableCustomRouting(config.isEnableCustomRouting());
+        IndexController.INSTANCE.setResultWindowMaxSize(config.getResultWindowMaxSize());
         this.registerServiceImplementation(IHierarchyQueryDAO.class, new HierarchyQueryEsDAO(elasticSearchClient, config));
     }
 

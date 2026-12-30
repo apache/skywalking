@@ -22,12 +22,14 @@ import graphql.kickstart.tools.GraphQLQueryResolver;
 import graphql.schema.DataFetchingEnvironment;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.analysis.IDManager;
@@ -203,14 +205,40 @@ public class AlarmQuery implements GraphQLQueryResolver {
                   .collect(Collectors.groupingBy(this::buildSourceID));
 
         alarms.getMsgs().forEach(a -> {
-            if (isNotEmpty(eventsKeyedBySourceId.get(a.getId()))) {
-                a.getEvents().addAll(eventsKeyedBySourceId.get(a.getId()));
-            }
-            if (isNotEmpty(eventsKeyedBySourceId.get(a.getId1()))) {
-                a.getEvents().addAll(eventsKeyedBySourceId.get(a.getId1()));
+            switch (a.getScopeId()) {
+                case DefaultScopeDefine.ENDPOINT:
+                    findEndpointEvents(a.getId(), eventsKeyedBySourceId).forEach(a.getEvents()::add);
+                    break;
+                case DefaultScopeDefine.ENDPOINT_RELATION:
+                    // Both endpoints can belong to the same service.
+                    Stream.concat(
+                        findEndpointEvents(a.getId(), eventsKeyedBySourceId),
+                        findEndpointEvents(a.getId1(), eventsKeyedBySourceId)
+                    ).distinct().forEach(a.getEvents()::add);
+                    break;
+                default:
+                    if (isNotEmpty(eventsKeyedBySourceId.get(a.getId()))) {
+                        a.getEvents().addAll(eventsKeyedBySourceId.get(a.getId()));
+                    }
+                    if (isNotEmpty(eventsKeyedBySourceId.get(a.getId1()))) {
+                        a.getEvents().addAll(eventsKeyedBySourceId.get(a.getId1()));
+                    }
             }
         });
         return alarms;
+    }
+
+    /**
+     * An endpoint has the events of its service, because {@link #buildSourceID(Event)} has no ID for an endpoint.
+     * Those reported on another endpoint of the service are left out.
+     */
+    private Stream<Event> findEndpointEvents(final String endpointId,
+                                             final Map<String, List<Event>> eventsKeyedBySourceId) {
+        final IDManager.EndpointID.EndpointIDDefinition endpoint = IDManager.EndpointID.analysisId(endpointId);
+        return eventsKeyedBySourceId.getOrDefault(endpoint.getServiceId(), Collections.emptyList())
+                                    .stream()
+                                    .filter(it -> isNullOrEmpty(it.getSource().getEndpoint())
+                                        || it.getSource().getEndpoint().equals(endpoint.getEndpointName()));
     }
 
     private List<Source> buildEventSources(AlarmMessage msg) {

@@ -28,4 +28,5 @@ import org.apache.skywalking.oap.query.promql.entity.MetricRangeData;
 @Data
 public class MetricsRangeResult extends ParseResult {
     private List<MetricRangeData> metricDataList = new ArrayList<>();
+    private boolean calculated;
 }

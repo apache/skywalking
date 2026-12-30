@@ -30,4 +30,6 @@ public final class Document {
 
     @JsonProperty("_source")
     private Map<String, Object> source;
+
+    private Map<String, Object> error;
 }

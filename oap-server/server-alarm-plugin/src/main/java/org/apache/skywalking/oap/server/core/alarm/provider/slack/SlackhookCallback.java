@@ -76,7 +76,8 @@ public class SlackhookCallback extends HttpAlarmCallback {
                 final var jsonObject = new JsonObject();
                 final var jsonElements = new JsonArray();
                 for (AlarmMessage item : messages) {
-                    jsonElements.add(GSON.fromJson(String.format(template, item.getAlarmMessage()), JsonObject.class));
+                    jsonElements.add(GSON.fromJson(
+                        String.format(template, escapeJsonString(item.getAlarmMessage())), JsonObject.class));
                 }
                 jsonObject.add("blocks", jsonElements);
                 final var body = GSON.toJson(jsonObject);

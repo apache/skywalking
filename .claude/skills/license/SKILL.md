@@ -19,7 +19,11 @@ Check and fix license compliance using [skywalking-eyes](https://github.com/apac
 license-eye header check
 ```
 
-- **All valid**: Output shows `valid: N, invalid: 0` — nothing to do.
+- **All valid**: Output shows `valid: N, invalid: 0` with N above 5000 — nothing to do.
+- **`Totally checked 0 files`**: nothing was checked, although the exit code is 0. It happens in a linked worktree with a detached
+  HEAD (`git worktree add --detach`). Run `git switch -c <name>` there and check again. A clone made with `git clone --shared` also
+  gives 0, on a branch too: use a full clone. A `license-eye` from before July 2025, such as the one of the dependency check, crashes
+  there instead.
 - **Invalid files found**: Fix with `license-eye header fix`, then re-check.
 
 ### Header fix (`fix` argument)
@@ -54,8 +58,11 @@ Configuration is in `.licenserc.yaml`:
 ## Installation
 
 ```bash
-# Same version as CI (pinned commit)
-go install github.com/apache/skywalking-eyes/cmd/license-eye@5b7ee1731d036b5aac68f8bd3fc9e6f98ada082e
+# Header check, the same version as CI (pinned commit)
+go install github.com/apache/skywalking-eyes/cmd/license-eye@45b701130730bff3124c5dfdd767cb81a6bd058f
+
+# Dependency check: CI uses another version. The file has the same name, so install it into a folder of its own
+GOBIN=<folder> go install github.com/apache/skywalking-eyes/cmd/license-eye@5b7ee1731d036b5aac68f8bd3fc9e6f98ada082e
 
 # Or via Homebrew (macOS)
 brew install license-eye

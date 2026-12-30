@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.meter.analyzer.v2.dsl;
 import java.util.Map;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter.SeriesWindows;
 import org.apache.skywalking.oap.server.core.dsl.debug.GateHolder;
 
 /**
@@ -41,11 +42,13 @@ public class Expression {
     private final String metricName;
     private final String literal;
     private final MalExpression expression;
+    private final SeriesWindows[] windows;
 
     public Expression(final String metricName, final String literal, final MalExpression expression) {
         this.metricName = metricName;
         this.literal = literal;
         this.expression = expression;
+        this.windows = expression.windows();
     }
 
     public String generatedClassName() {
@@ -60,6 +63,16 @@ public class Expression {
      */
     public GateHolder debugHolder() {
         return expression.debugHolder();
+    }
+
+    /**
+     * Forgets the counter series nobody sent for a long time. To be called for every push, also for one without the
+     * metrics of this rule: a metric that disappears must not stay in memory.
+     */
+    public void removeIdleSeries() {
+        for (final SeriesWindows each : windows) {
+            each.removeIdleSeries();
+        }
     }
 
     /**

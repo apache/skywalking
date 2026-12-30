@@ -29,6 +29,7 @@ import org.apache.skywalking.apm.network.language.agent.v3.MeterSingleValue;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
 import org.apache.skywalking.oap.meter.analyzer.v2.MetricConvert;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.Sample;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.SampleFamily;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.SampleFamilyBuilder;
 
 import java.util.ArrayList;
@@ -133,12 +134,13 @@ public class MeterProcessor {
         }
 
         try {
-            converts.forEach(convert -> convert.toMeter(meters.entrySet().stream().collect(toImmutableMap(
+            final ImmutableMap<String, SampleFamily> families = meters.entrySet().stream().collect(toImmutableMap(
                 Map.Entry::getKey,
                 v -> SampleFamilyBuilder.newBuilder(
                     v.getValue().stream().map(s -> s.build(service, serviceInstance, timestamp)).toArray(Sample[]::new)
                 ).defaultHistogramBucketUnit(TimeUnit.MILLISECONDS).build()
-            ))));
+            ));
+            converts.forEach(convert -> convert.toMeter(families));
         } catch (Exception e) {
             log.warn("Process meters failure.", e);
         }

@@ -59,6 +59,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @ExtendWith(MockitoExtension.class)
 public class TelegrafMetricsTest {
@@ -488,4 +489,23 @@ public class TelegrafMetricsTest {
                 "Expected AssertionError to throw, but it didn't.");
     }
 
+    @Test
+    public void testTimestampsAreAnalysedOldestFirst() throws Throwable {
+        final List<String> metrics = new ArrayList<>();
+        final List<Long> timestamps = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            final long timestamp = 1663391390L + i * 7;
+            timestamps.add(timestamp * 1000);
+            metrics.add("{\"fields\":{\"bytes_recv\":" + i + "},\"name\":\"net\",\"tags\":{\"host\":\"localHost\"},"
+                    + "\"timestamp\":" + timestamp + "}");
+        }
+        // The newest one is sent first.
+        Collections.reverse(metrics);
+        final String json = "{\"metrics\":[" + String.join(",", metrics) + "]}";
+        final List<Long> analysed = telegrafServiceHandler.convertSampleFamily(assertTelegrafJSONConvert(json))
+                .stream()
+                .map(families -> families.get("net_bytes_recv").samples[0].getTimestamp())
+                .collect(Collectors.toList());
+        Assertions.assertEquals(timestamps, analysed);
+    }
 }
