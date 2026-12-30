@@ -7,7 +7,8 @@ argument-hint: "<PR number>"
 # Review a pull request
 
 For reviewers and maintainers. The first four sections apply to every review. [Fix small things yourself](#fix-small-things-yourself),
-[Merge on a local run](#merge-on-a-local-run) and [Finish the merge](#finish-the-merge) are for maintainers only.
+[Take over a pull request](#take-over-a-pull-request), [Merge on a local run](#merge-on-a-local-run) and
+[Finish the merge](#finish-the-merge) are for maintainers only.
 
 **An agent that uses this skill reads, tests locally, and reports to the person it works for.** It pushes a commit, edits a description,
 posts a comment, approves, sets a status, merges or cancels only when that person asked for it on this pull request. "Review it" asks for
@@ -211,6 +212,22 @@ Push the fix to its branch, merge, and cancel the CI run that the push started.
 6. **[Finish the merge](#finish-the-merge),** with "Docs and comments only since <the commit that passed>" as the description of the status,
    and the link of the run that passed.
 
+## Take over a pull request
+
+For maintainers. When the change is right and only little is missing, but it isn't [small](#fix-small-things-yourself) because it changes code,
+you can finish it yourself instead of sending it back. It saves a round when the author is slow, or when CI is.
+
+1. **Commit the rest** on top of the head of the author, with the merge of `master` and the solved conflicts. Add commits, never rewrite
+   those of the author, who stays the author of the pull request.
+2. **Review and test it like a change of your own.** Then [merge on a local run](#merge-on-a-local-run) of the new head commit. Don't approve
+   its waiting CI run.
+3. **Tell the author** in the approval what you changed and why, in one or two sentences.
+
+Send it back when the design is open, when an existing test would have to change, or when a conflict can affect a feature or the performance.
+
+**A bug that you find beside the change** doesn't belong in this pull request. Verify it with a test that fails on `master`, and fix it in a
+pull request of its own.
+
 ## Merge on a local run
 
 GitHub Actions must not hold up a merge when its queue doesn't move or its runners fail. A maintainer can then run the
@@ -234,7 +251,8 @@ All of these hold:
 
 ### Steps
 
-1. **Prepare the commit** in a new worktree for each attempt, so that nothing else gets into the result.
+1. **Prepare the commit** in a new worktree for each attempt, so that nothing else gets into the result. Before the first one, write down
+   what Docker has, see step 1 of [Clean up](#clean-up).
 
    ```bash
    test "$(gh pr view $N --json headRefOid --jq .headRefOid)" = "$SHA"   # the commit that you read. Otherwise, read the new one first
@@ -255,6 +273,8 @@ All of these hold:
      the area of the pull request. The rest is your list.
    - **When the `Required` job has already ended as failed or cancelled,** a status can't replace it. Re-run the failed jobs on GitHub before
      you spend hours on a local run: `gh run rerun <run id> --failed`.
+   - **Don't approve a run that waits for a maintainer,** with the conclusion `action_required`, when you test the pull request locally. It
+     would make the queue longer for everybody, and nobody needs its result. It never started, so there is nothing to cancel later either.
 
 3. **Run the list,** with the commands and the environment of the workflow file. Build the dist tar and the images from this
    worktree first, so that no E2E case tests an older image. Some commands of the workflow have the form `<command> || <command>` and hide
@@ -269,6 +289,24 @@ All of these hold:
 5. **Publish the report** as a comment from your own account, see [What to post](#what-to-post).
 6. **[Finish the merge](#finish-the-merge),** with "Passed in a local run, see the comment" as the description of the status, and the link
    of the comment.
+
+### Several pull requests at the same time
+
+One run doesn't fill a machine with many CPUs. When several pull requests wait, review and test them in parallel there, for example with one
+agent for each. Start with two. Add a third or a fourth only while the load average stays well below the number of CPUs, and memory and
+disk have room: a machine that is too busy makes tests fail for a reason outside the change.
+
+- **Each pull request has its own** worktree, `$RUN` folder with a private Maven repository, tag of the OAP image, and Compose project.
+  Give each a limit of CPUs and memory, such as `--cpus` and `--memory` of a container that runs Maven.
+- **`make docker` and a kind cluster can't run twice,** because they use fixed names. Run them one after the other.
+- **Two E2E cases can't publish the same port of the host,** and nearly every case with BanyanDB publishes 17912 and 17913. Let Docker choose the
+  port: in the Compose files of the worktree, write `17912` instead of `17912:17912`, and name this change in the report. A case that
+  calls a fixed port has to keep it. Look for `127.0.0.1:17128` or `localhost:9093` in its files, and for variables such as `OAP_GQL_PORT`
+  in its `e2e.yaml`. Run these one after the other.
+- **A script that looks up a container by its image or name,** such as `runtime-rule-flow.sh`, can find and restart the one of another case.
+  Run it alone.
+- **Merge one after the other.** Each merge moves `master`, so [check the gap](#steps) again for the next pull request, and run its tests of
+  the same area again on the merge of both.
 
 ### What to post
 
@@ -338,13 +376,100 @@ Read a log excerpt line by line before you post it. OAP logs contain addresses a
 
 - Look at the next nightly run of `master`. It starts at 18:17 UTC and covers what you didn't run.
 - When a check fails there that you listed as "Not run", say so on the pull request, and fix or revert it the same day.
-- Remove the worktrees and the containers that you started, and nothing else.
+- See whether the images of `master` still get published, and [publish them yourself](#publish-the-images-of-master) when they don't.
+- [Clean up](#clean-up).
+
+### Publish the images of master
+
+Each merge starts the workflow `publish-docker`, which waits in the same queue as CI. When it is blocked, nobody gets an image of the new
+commits. A maintainer can push one from their own machine instead.
+
+1. **Pick one commit,** the latest merge. When more merges follow right away, wait for the last of them. The commits before it need no image
+   of their own, so cancel their runs, also one that has started: when it ends last, it moves the tag `latest` back to its older commit.
+   Keep the run of the picked commit until your push has worked.
+
+   ```bash
+   gh run list --workflow publish-docker --branch master --json databaseId,status,headSha,createdAt
+   ```
+
+2. **Build the dist tar** in a new worktree of exactly this commit, with the JDK that the workflow uses, and without tests:
+   `umask 022 && ./mvnw clean package -Dmaven.test.skip=true`.
+   The jars keep the mode that they have in your local Maven repository. If that was filled with a strict umask, only root can read them in the
+   image, and an OAP that runs as another user doesn't start. This has to print nothing:
+
+   ```bash
+   tar -tvzf dist/apache-skywalking-apm-bin.tar.gz | grep -v '^.r..r..r'
+   ```
+
+3. **Log in** to `ghcr.io` with a token that has `write:packages`. Point `DOCKER_CONFIG` to an empty folder with mode 700 first, so that your own
+   login stays as it is, and remove the folder at the end.
+4. **Look at the run once more.** When it has started in the meantime, let it finish, and don't push: both would write the same tags.
+5. **Push the same images as the workflow, in its order,** because each push also moves the tag `latest`, which has to end on the default image.
+   `make` builds for amd64 and arm64. On Linux, arm64 needs QEMU on the host, and the builder of `make` is a privileged container.
+
+   ```bash
+   SHA=$(git rev-parse HEAD); export HUB=ghcr.io/apache/skywalking BUILDX_NO_DEFAULT_ATTESTATIONS=1   # attestations can describe your machine
+   for v in 11 17 21; do TAG=$SHA-java$v SW_OAP_BASE_IMAGE=eclipse-temurin:$v-jre make docker.push || break; done &&
+     TAG=$SHA make docker.push && TAG=$SHA make push.docker.data-generator
+   ```
+
+6. **Check it, then cancel the run** of the picked commit: `docker buildx imagetools inspect ghcr.io/apache/skywalking/oap:$SHA` lists both
+   platforms, `latest` has the same digest, and an OAP of this image starts, also with `--user 1000`. Add to the report on the pull request
+   that the image comes from a local build.
+
+Only images of `master` are published this way, never those of a release.
+
+### Clean up
+
+A run of all checks can leave more than 100 GB behind: worktrees with their build output and the dist tar, private Maven repositories,
+containers, networks, volumes, images and kind clusters. **Remove everything that the run created, and nothing else.** Other work can use
+the same Docker.
+
+1. **Before the first build,** make one folder for all attempts on this pull request, and write down what Docker has. Without this list,
+   you can't tell later what the run has added. Keep everything there that isn't in a worktree: logs, test reports, and a private Maven
+   repository, `"-Dmaven.repo.local=$RUN/m2"`.
+
+   ```bash
+   RUN="$(cd .. && pwd)/local-run-$N-data" && mkdir "$RUN" &&
+     tools/ci/docker-objects.sh > "$RUN/docker-before.txt"   # from your own checkout, as an older pull request doesn't have the script
+   ```
+
+   **`make docker` uses names that somebody else can have.** It removes the builder `skywalking_main` at its end. When the list has this
+   builder, wait until its owner is done. It also takes over the tag `skywalking/oap:latest`. When the list has it, keep that
+   image under a second tag: `docker tag skywalking/oap:latest skywalking/oap:before-$N`.
+
+2. **While it runs,** free the disk. When a check has passed, copy its log and its test reports to `$RUN`, see
+   [Data to keep](#data-to-keep), and remove the build output that no later check needs. The images are built from the dist tar, and some
+   E2E cases unpack it too, so keep it until the last of them has passed.
+3. **After the merge,** list what is new. When the script fails, repeat it: only a complete list shows what is left.
+
+   ```bash
+   tools/ci/docker-objects.sh "$RUN/docker-before.txt"
+   ```
+
+   **A new object isn't always yours.** Somebody else can have started it since. Yours are the objects of the cases that you ran, and the
+   images that you built, with the ID from your [data](#data-to-keep), or that your tests pulled. `docker inspect <name>` shows the time, the
+   image and the Compose project. Leave out what you can't identify.
+4. **Remove yours one by one,** in this order:
+
+   | What | Command |
+   |---|---|
+   | A kind cluster | `kind delete cluster --name <name> --kubeconfig "${TMPDIR:-/tmp}/e2e-k8s.config"`. Without the file of the run, kind removes the context of that name from your own configuration |
+   | The builder `skywalking_main`, which `make docker` leaves when it fails | `docker buildx rm skywalking_main` |
+   | A container, also a running one | `docker rm -f -v <container>` |
+   | A network, a volume | `docker network rm <network>`, `docker volume rm <volume>` |
+   | An image | `docker image rm <repository>:<tag>`, or the ID when it has no tag. Never with `-f`: with an ID, it also takes the tags of others. Then give the image that you kept its tag back, and remove the second one |
+   | A worktree | Leave its folder. `git -C <folder> status --short` lists nothing that you still need. Then `git worktree remove --force <folder>`: without `--force`, git refuses because of the submodules |
+   | A private Maven repository | Its folder in `$RUN`. Never `~/.m2` |
+
+   Never use `docker system prune` or another `prune`: it also takes the stopped containers and the images of others.
+5. **Repeat step 3.** Now it lists only what isn't yours. Remove `$RUN` when the nightly run has passed.
 
 ## Finish the merge
 
 For maintainers, after [a small fix](#fix-small-things-yourself) or [a local run](#merge-on-a-local-run). Do it while the run on GitHub is
-still waiting or running. The branch protection asks for a green `Required`. The job of that name only starts when all others have ended,
-and once it has failed, the status can't replace it.
+still waiting or running. The branch protection asks for a green `Required`. The job of that name is only created when all others have
+ended. From then on the status can't replace it: wait for it while it is queued, and see below when it has failed.
 
 1. **Write the squash message** into `message.txt`, from the final diff: what was wrong or missing, what the change does, and what a user
    must know. The default message is built from all commits of the branch, so don't use it. The message credits people only, with a
@@ -369,5 +494,5 @@ and once it has failed, the status can't replace it.
    A run with many waiting jobs can stay in the queue after that, and hold up the others. When it hasn't ended after a minute:
    `gh api -X POST repos/apache/skywalking/actions/runs/<run id>/force-cancel`.
 
-**If GitHub refuses the merge, stop,** and find out why: a missing approval, a new commit, a conflict, or a failed `Required` job, whose failed
-jobs you have to run again. Never change the branch protection for a single merge.
+**If GitHub refuses the merge, stop,** and find out why: a missing approval, a new commit, a conflict, a `Required` job that is still queued, or
+one that failed, whose failed jobs you have to run again. Never change the branch protection for a single merge.
