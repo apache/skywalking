@@ -134,12 +134,20 @@ Key template sections — uncomment the relevant one:
 **Always include:**
 ```
 - [ ] If this pull request closes/resolves/fixes an existing issue, replace the issue number. Closes #<issue number>.
-- [ ] Update the [`CHANGES` log](https://github.com/apache/skywalking/blob/master/docs/en/changes/changes.md).
+
+- Release note:
+  - User-visible effect: <what a user or operator notices, and for a bug, what went wrong and when; or "None">.
+  - Breaking change: <what no longer works as before, or "None">.
+  - Upgrade step: <what to do when upgrading, or "None">.
 
 - GraalVM distro impact:
   - [ ] None.
   - [ ] Impacted, by: <the ways that apply>. <What changed>.
 ```
+
+Don't edit `docs/en/changes/changes.md`: the changelog is written at release time from the merged pull requests (see the
+`release` skill). The release note in the description is its source, so state each of the three points from the diff, with
+the names of the settings, metrics or APIs concerned, and write "None" where there is nothing to say.
 
 Decide the GraalVM distro impact from the diff with the `graalvm-distro-impact` skill: check exactly one box, keep
 only the ways that apply, and name the class, engine, setting or file that changed.
