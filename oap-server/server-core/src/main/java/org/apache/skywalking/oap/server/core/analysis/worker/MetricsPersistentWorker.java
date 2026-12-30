@@ -112,7 +112,10 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
         super(moduleDefineHolder, new ReadWriteSafeCache<>(new MergableBufferedData(), new MergableBufferedData()));
         this.model = model;
         this.storageSessionTimeout = storageSessionTimeout;
-        this.sessionCache = new MetricsSessionCache(storageSessionTimeout, supportUpdate);
+        // requireInitialization() doesn't load a new minute of a time relative ID from the database, so the inserted
+        // metric has to be cached, or every flush of that minute inserts it again.
+        this.sessionCache = new MetricsSessionCache(
+            storageSessionTimeout, supportUpdate || model.isTimeRelativeID());
         this.metricsDAO = metricsDAO;
         this.nextAlarmWorker = Optional.ofNullable(nextAlarmWorker);
         this.nextExportWorker = Optional.ofNullable(nextExportWorker);

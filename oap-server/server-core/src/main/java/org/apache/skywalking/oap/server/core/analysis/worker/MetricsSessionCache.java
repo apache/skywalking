@@ -52,16 +52,20 @@ public class MetricsSessionCache {
     private final Map<Metrics, Metrics> sessionCache;
     @Setter(AccessLevel.PACKAGE)
     private long timeoutThreshold;
-    private final boolean supportUpdate;
+    private final boolean cacheInsertedMetrics;
 
-    public MetricsSessionCache(long timeoutThreshold, final boolean supportUpdate) {
+    /**
+     * @param timeoutThreshold     the time in milliseconds after which an untouched metric leaves the cache.
+     * @param cacheInsertedMetrics whether an inserted metric is cached, see {@link #cacheAfterFlush(Metrics)}.
+     */
+    public MetricsSessionCache(long timeoutThreshold, final boolean cacheInsertedMetrics) {
         // Due to the cache would be updated depending on final storage implementation,
         // the map/cache could be updated concurrently.
         // Set to ConcurrentHashMap in order to avoid HashMap deadlock.
         // Since 9.3.0
         this.sessionCache = new ConcurrentHashMap<>(100);
         this.timeoutThreshold = timeoutThreshold;
-        this.supportUpdate = supportUpdate;
+        this.cacheInsertedMetrics = cacheInsertedMetrics;
     }
 
     Metrics get(Metrics metrics) {
@@ -78,17 +82,21 @@ public class MetricsSessionCache {
 
     /**
      * This method relies on the response of database flush callback.
-     * Push the data into the in-memory cache for all metrics except {@link MetricsExtension#supportUpdate()} labeled
-     * as false.
+     * Push the data into the in-memory cache, except the metrics labeled as {@link MetricsExtension#supportUpdate()}
+     * false whose ID is not time relative.
      * Because those data(e.g. {@link ServiceTraffic}) is one-time writing in the whole TTL period, and some
      * database(e.g. BanyanDB) has in-memory cache at the server side to improve performance but trade off the 100%
      * eventual consistency of writing, which means database server could respond
      * {@link SessionCacheCallback#onInsertCompleted()} but ends of writing failure caused by crashing.
      * This fail-safe mechanism would require the cache of this kind of metric must be read through
      * {@link IMetricsDAO#multiGet(Model, List)} which guaranteed data existence.
+     *
+     * A metric with a time relative ID is cached even when it is not updatable. It is a new row every minute, and
+     * {@link MetricsPersistentWorker} doesn't read a new minute from the database, so nothing else tells the next
+     * flush of the same minute that the row is stored.
      */
     public void cacheAfterFlush(Metrics metrics) {
-        if (supportUpdate) {
+        if (cacheInsertedMetrics) {
             put(metrics);
         }
         // Don't add into the cache. Rely on multiGet from Database.
