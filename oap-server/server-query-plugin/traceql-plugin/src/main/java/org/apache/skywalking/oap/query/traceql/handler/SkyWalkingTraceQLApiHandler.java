@@ -124,8 +124,16 @@ public class SkyWalkingTraceQLApiHandler extends TraceQLApiHandler {
             0L
         );
 
+        final String decodedTraceId;
+        try {
+            decodedTraceId = SkyWalkingOTLPConverter.decodeTraceId(traceId);
+        } catch (DecoderException e) {
+            return badRequestResponse(
+                "Invalid trace ID: " + traceId + ", expected the hex encoding of the SkyWalking trace ID.");
+        }
+
         // Query SkyWalking trace by ID
-        Trace swTrace = traceQueryService.queryTrace(SkyWalkingOTLPConverter.decodeTraceId(traceId), duration);
+        Trace swTrace = traceQueryService.queryTrace(decodedTraceId, duration);
 
         if (swTrace == null || swTrace.getSpans().isEmpty()) {
             return HttpResponse.of(HttpStatus.NOT_FOUND);
