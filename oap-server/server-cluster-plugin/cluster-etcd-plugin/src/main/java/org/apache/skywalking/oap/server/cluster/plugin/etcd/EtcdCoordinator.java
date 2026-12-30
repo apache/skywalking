@@ -25,7 +25,6 @@ import com.google.gson.Gson;
 import io.etcd.jetcd.ByteSequence;
 import io.etcd.jetcd.Client;
 import io.etcd.jetcd.ClientBuilder;
-import io.etcd.jetcd.KV;
 import io.etcd.jetcd.Lease;
 import io.etcd.jetcd.Watch;
 import io.etcd.jetcd.common.exception.ErrorCode;
@@ -42,6 +41,7 @@ import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -69,10 +69,10 @@ public class EtcdCoordinator extends ClusterCoordinator {
     private static final long LEASE_TTL_SECONDS = 30;
     private static final long RETRY_SECONDS = 5;
     /**
-     * Without a limit, the etcd client waits until etcd answers, so a registration during an outage would not fail and
-     * nothing would be retried or logged.
+     * Without a limit, the etcd client waits until etcd answers, so a registration during an outage or the startup would
+     * not fail and nothing would be retried or logged.
      */
-    private static final long REGISTER_TIMEOUT_SECONDS = 10;
+    private static final long REQUEST_TIMEOUT_SECONDS = 10;
     private static final long NOT_REGISTERED = 0;
     private final ModuleDefineHolder manager;
     private final ClusterModuleEtcdConfig config;
@@ -127,11 +127,7 @@ public class EtcdCoordinator extends ClusterCoordinator {
         List<RemoteInstance> remoteInstances = new ArrayList<>();
         final long lease = registeredLease.get();
         try {
-            final KV kvClient = client.getKVClient();
-            final GetResponse response = kvClient.get(
-                serviceNameBS,
-                GetOption.newBuilder().withPrefix(serviceNameBS).build()
-            ).get();
+            final GetResponse response = readNodes().get();
 
             response.getKvs().forEach(kv -> {
                 EtcdEndpoint endpoint = GSON.fromJson(
@@ -164,6 +160,10 @@ public class EtcdCoordinator extends ClusterCoordinator {
             registerAgain(lease, "it is not in the list of nodes");
         }
         return remoteInstances;
+    }
+
+    private CompletableFuture<GetResponse> readNodes() {
+        return client.getKVClient().get(serviceNameBS, GetOption.newBuilder().withPrefix(serviceNameBS).build());
     }
 
     @Override
@@ -227,12 +227,12 @@ public class EtcdCoordinator extends ClusterCoordinator {
 
     private void register() throws ExecutionException, InterruptedException, TimeoutException {
         final Lease leaseClient = client.getLeaseClient();
-        final long leaseID = leaseClient.grant(LEASE_TTL_SECONDS, REGISTER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        final long leaseID = leaseClient.grant(LEASE_TTL_SECONDS, REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                                         .get()
                                         .getID();
         client.getKVClient()
               .put(registrationKey, registrationValue, PutOption.newBuilder().withLeaseId(leaseID).build())
-              .get(REGISTER_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+              .get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         healthChecker.health();
 
         // The etcd client renews the lease until it calls onError or onCompleted, and etcd deletes the registration
@@ -318,8 +318,11 @@ public class EtcdCoordinator extends ClusterCoordinator {
             // With a user and a password, the etcd client gets a token from etcd here, and fails when it can't connect.
             repeatUntilEtcdAnswers("watch the nodes", () -> client.getWatchClient().watch(
                 serviceNameBS, WatchOption.newBuilder().withPrefix(serviceNameBS).build(), new EtcdEventListener()));
+            // The watch begins in the background. This is the only step that waits for etcd in a node that only receives
+            // data, because it is never registered.
+            repeatUntilEtcdAnswers("read the nodes", () -> readNodes().get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
         } catch (Throwable e) {
-            throw new ModuleStartException("Failed to watch the nodes in Etcd coordinator.", e);
+            throw new ModuleStartException("Failed to start Etcd coordinator.", e);
         }
     }
 

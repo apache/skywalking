@@ -314,19 +314,26 @@ class EtcdCoordinatorTest {
 
     /**
      * With a user and a password, the etcd client gets a token when the watch begins, and fails if it can't connect.
+     * Without them, only the read shows that etcd doesn't answer.
      */
     @Test
-    void waitsForEtcdBeforeItWatchesTheNodes() throws Exception {
+    @SuppressWarnings("unchecked")
+    void waitsForEtcdWhenItStarts() throws Exception {
         when(watch.watch(any(ByteSequence.class), any(WatchOption.class), any(Watch.Listener.class)))
             .thenThrow(unavailable()).thenThrow(unavailable()).thenReturn(mock(Watch.Watcher.class));
+        final CompletableFuture<GetResponse> unanswered = mock(CompletableFuture.class);
+        when(unanswered.get(10L, TimeUnit.SECONDS)).thenThrow(new TimeoutException());
+        when(kv.get(any(), any(GetOption.class))).thenReturn(unanswered, nodes());
 
         try (MockedStatic<Uninterruptibles> waits = mockStatic(Uninterruptibles.class)) {
             coordinator.start();
-            waits.verify(() -> Uninterruptibles.sleepUninterruptibly(5L, TimeUnit.SECONDS), times(2));
+            waits.verify(() -> Uninterruptibles.sleepUninterruptibly(5L, TimeUnit.SECONDS), times(3));
         }
 
+        // Each watch that began stays, so it must not begin again when the read fails.
         verify(watch, times(3)).watch(any(ByteSequence.class), any(WatchOption.class), any(Watch.Listener.class));
-        verify(healthChecker, times(2)).unHealth(any(EtcdException.class));
+        verify(kv, times(2)).get(any(), any(GetOption.class));
+        verify(healthChecker, times(3)).unHealth(any(Throwable.class));
     }
 
     @Test
@@ -338,6 +345,20 @@ class EtcdCoordinatorTest {
 
         assertEquals(refused, assertThrows(ModuleStartException.class, () -> coordinator.start()).getCause());
         verify(watch, times(1)).watch(any(ByteSequence.class), any(WatchOption.class), any(Watch.Listener.class));
+    }
+
+    @Test
+    void reportsThatItMayNotReadTheNodes() {
+        final EtcdException denied = EtcdExceptionFactory.newEtcdException(
+            ErrorCode.PERMISSION_DENIED, "etcdserver: permission denied");
+        final CompletableFuture<GetResponse> response = new CompletableFuture<>();
+        response.completeExceptionally(denied);
+        when(kv.get(any(), any(GetOption.class))).thenReturn(response);
+
+        final Throwable cause = assertThrows(ModuleStartException.class, () -> coordinator.start()).getCause();
+
+        assertEquals(denied, cause.getCause());
+        verify(kv, times(1)).get(any(), any(GetOption.class));
     }
 
     private void assertRegisteredWithLeases(final long... leaseIds) {
