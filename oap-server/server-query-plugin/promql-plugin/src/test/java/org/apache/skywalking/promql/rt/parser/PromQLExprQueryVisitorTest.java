@@ -211,6 +211,67 @@ public class PromQLExprQueryVisitorTest {
                         new TimeValuePair(TIME_2023022012, "1"))
             },
             {
+                "ScalarMetricsCompareOp",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 < service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022012, "2"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_LT",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 < bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
+                        new TimeValuePair(TIME_2023022011, "0"),
+                        new TimeValuePair(TIME_2023022012, "1"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_LTE",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 <= bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
+                        new TimeValuePair(TIME_2023022011, "1"),
+                        new TimeValuePair(TIME_2023022012, "1"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_GT",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 > bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "1"),
+                        new TimeValuePair(TIME_2023022011, "0"),
+                        new TimeValuePair(TIME_2023022012, "0"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_GTE",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 >= bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "1"),
+                        new TimeValuePair(TIME_2023022011, "1"),
+                        new TimeValuePair(TIME_2023022012, "0"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_DEQ",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 == bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "0"),
+                        new TimeValuePair(TIME_2023022011, "1"),
+                        new TimeValuePair(TIME_2023022012, "0"))
+            },
+            {
+                "ScalarMetricsCompareOpWithBoolModifier_NEQ",
+                PromQLApiHandler.QueryType.RANGE,
+                "1 != bool service_cpm{service='serviceA', layer='GENERAL'}",
+                ParseResultType.METRICS_RANGE,
+                List.of(new TimeValuePair(TIME_2023022010, "1"),
+                        new TimeValuePair(TIME_2023022011, "0"),
+                        new TimeValuePair(TIME_2023022012, "1"))
+            },
+            {
                 "MetricsMetricsCompareOpWithBoolModifier",
                 PromQLApiHandler.QueryType.RANGE,
                 "service_cpm{service='serviceA', layer='GENERAL'} > bool service_cpm{service='serviceA', layer='GENERAL'}",
