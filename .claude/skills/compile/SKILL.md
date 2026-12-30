@@ -10,13 +10,12 @@ Build the project and run static checks matching CI.
 
 ## Prerequisites
 
-- JDK 11, 17, or 21 (LTS versions)
+- JDK 11, 17, 21 or 25 (LTS versions). Every one compiles for Java 11
 - Maven 3.6+ (use `./mvnw` wrapper)
 
 ## Maven profiles
 
 - `backend` (default): Builds OAP server modules
-- `ui` (default): Builds web application
 - `dist` (default): Creates distribution packages
 - `all`: Builds everything including submodule initialization
 
@@ -93,7 +92,7 @@ The generated javadoc page uses `<h1>` for the class name and `<h3>` for member 
 
 ## CI reference
 
-CI uses JDK 11 on Linux. The `dist-tar` job runs:
+The jobs run on Linux. The `dist-tar` job uses JDK 25, like the build of the published images. The unit and integration test jobs compile the code with JDK 11, 17 and 21 too. `dist-tar` runs:
 
 ```bash
 ./mvnw clean flatten:flatten install javadoc:javadoc -B -q -Pall \
