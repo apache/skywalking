@@ -397,7 +397,7 @@ public class BanyanDBConfigLoader {
             }
             var countersNumber = rule.get("countersNumber");
             if (countersNumber != null) {
-                topN.setLruSizeMinute((int) countersNumber);
+                topN.setCountersNumber((int) countersNumber);
             }
             var lruSizeMinute = rule.get("lruSizeMinute");
             if (lruSizeMinute != null) {
@@ -405,7 +405,7 @@ public class BanyanDBConfigLoader {
             }
             var lruSizeHourDay = rule.get("lruSizeHourDay");
             if (lruSizeHourDay != null) {
-                topN.setLruSizeMinute((int) lruSizeHourDay);
+                topN.setLruSizeHourDay((int) lruSizeHourDay);
             }
             var sort = rule.get("sort");
             if (sort != null) {

@@ -22,7 +22,6 @@ import org.apache.skywalking.apm.network.common.v3.CPU;
 import org.apache.skywalking.apm.network.language.agent.v3.CLRMetric;
 import org.apache.skywalking.apm.network.language.agent.v3.ClrGC;
 import org.apache.skywalking.apm.network.language.agent.v3.ClrThread;
-import org.apache.skywalking.oap.server.core.Const;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.analysis.IDManager;
 import org.apache.skywalking.oap.server.core.source.ServiceInstanceCLRCPU;
@@ -51,7 +50,7 @@ public class CLRSourceDispatcher {
         serviceInstanceCLRCPU.setUsePercent(cpu.getUsagePercent());
         serviceInstanceCLRCPU.setTimeBucket(minuteTimeBucket);
         serviceInstanceCLRCPU.setId(serviceInstanceId);
-        serviceInstanceCLRCPU.setName(Const.EMPTY_STRING);
+        serviceInstanceCLRCPU.setName(serviceInstance);
         serviceInstanceCLRCPU.setServiceId(serviceId);
         serviceInstanceCLRCPU.setServiceName(service);
         sourceReceiver.receive(serviceInstanceCLRCPU);
@@ -77,9 +76,9 @@ public class CLRSourceDispatcher {
         serviceInstanceCLRThread.setMaxWorkerThreads(thread.getMaxWorkerThreads());
         serviceInstanceCLRThread.setTimeBucket(minuteTimeBucket);
         serviceInstanceCLRThread.setId(serviceInstanceId);
-        serviceInstanceCLRThread.setName(service);
+        serviceInstanceCLRThread.setName(serviceInstance);
         serviceInstanceCLRThread.setServiceId(serviceId);
-        serviceInstanceCLRThread.setServiceName(serviceInstance);
+        serviceInstanceCLRThread.setServiceName(service);
         sourceReceiver.receive(serviceInstanceCLRThread);
     }
 }

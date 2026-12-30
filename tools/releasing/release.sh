@@ -372,6 +372,16 @@ fi
 echo ""
 echo "=== Step 5: Cloning repository and building release artifacts ==="
 clone_repo
+
+# Another pull request may have landed since the changelog was checked, so ask for the commit that becomes the release.
+echo ""
+git -C "${CLONE_DIR}" log -1 --format='The release is built from %H: %s'
+read -p "Does the changelog of ${RELEASE_VERSION} cover everything up to this commit? [y/N] " confirm
+if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
+    echo "Aborted. See \"Write the changelog\" in docs/en/guides/How-to-release.md."
+    exit 1
+fi
+
 build_release_artifacts
 
 # Verify artifacts
