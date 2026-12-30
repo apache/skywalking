@@ -116,8 +116,7 @@ public class FeishuHookCallback extends HttpAlarmCallback {
      * deal requestBody,if it has sign set the sign
      */
     private String getRequestBody(FeishuSettings.WebHookUrl webHookUrl, AlarmMessage alarmMessage, String textTemplate) {
-        final var requestBody = String.format(textTemplate, alarmMessage.getAlarmMessage()
-        );
+        final var requestBody = String.format(textTemplate, escapeJsonString(alarmMessage.getAlarmMessage()));
         final var gson = new Gson();
         final var jsonObject = gson.fromJson(requestBody, JsonObject.class);
         final var content = buildContent(jsonObject);

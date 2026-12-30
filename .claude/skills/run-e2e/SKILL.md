@@ -238,27 +238,7 @@ For queries that *don't* use `swctl` (raw `curl` against `/loki/...`, Zipkin, Pr
 curl "http://localhost:$(docker ps --filter name=skywalking_e2e-oap --format '{{.Ports}}' | grep -oE '[0-9]+->3100' | head -1 | cut -d'-' -f1)/loki/api/v1/labels"
 ```
 
-### 7. UI template changes require a fresh DB
-
-`UITemplateInitializer.initTemplate()` (in `oap-server/server-core`) calls `uiTemplateManagementService.addIfNotExist(setting)` — keyed by the `id` field in each `ui-initialized-templates/**/*.json`. Same ID → skipped. So edits to an *existing* template JSON (adding widgets, relabeling, changing expressions) will **not** be applied on an already-initialized OAP, even after a container restart, because the old copy still lives in storage.
-
-To pick up dashboard JSON changes:
-
-```bash
-# Remove both containers — BanyanDB stores state inside the container FS in the
-# e2e compose (no named volume), so removing the container wipes state cleanly.
-docker rm -f skywalking_e2e-oap-1 skywalking_e2e-banyandb-1
-
-# For compose setups that use a named volume, also:
-# docker volume rm <volume-name>
-
-# Then re-run — OAP sees empty storage, loads the new template JSON.
-e2e run -c test/e2e-v2/cases/<case>/e2e.yaml
-```
-
-Symptom to watch for: you edit the JSON, rebuild, redeploy — dashboard in the UI still shows the pre-edit layout. That's not a caching bug; that's `addIfNotExist` doing exactly what its name says.
-
-### 8. Author the expected YAML from live output
+### 7. Author the expected YAML from live output
 
 For a new verify case, the workflow is:
 
@@ -267,7 +247,7 @@ For a new verify case, the workflow is:
 3. Write the expected file. If the response is a list, wrap the items in `{{- contains . }} ... {{- end }}` so ordering and extra actual items don't fail the match.
 4. Re-run `e2e verify` alone (the containers are still up from the previous run); iterate on the expected file without rebuilding.
 
-### 9. Expected-file authoring traps
+### 8. Expected-file authoring traps
 
 These burn CI cycles and pass locally. Each was learned the hard way.
 

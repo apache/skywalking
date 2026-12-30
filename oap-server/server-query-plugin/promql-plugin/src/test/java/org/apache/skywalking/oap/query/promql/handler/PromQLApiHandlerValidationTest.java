@@ -297,6 +297,23 @@ class PromQLApiHandlerValidationTest {
         assertEquals("1.0", response.path("data").path("result").get(0).path("value").get(1).asText());
     }
 
+    @Test
+    void infiniteValuesAreWrittenAsPrometheusDoes() throws Exception {
+        when(metricsQueryService.readMetricsValues(any(MetricsCondition.class), any(Duration.class)))
+            .thenAnswer(invocation -> metricValues(invocation.getArgument(1), 1));
+
+        assertEquals("+Inf", instantValue("service_cpm{service='serviceA', layer='GENERAL'} / 0"));
+        assertEquals("-Inf", instantValue("(0 - service_cpm{service='serviceA', layer='GENERAL'}) / 0"));
+        assertEquals("NaN", instantValue("service_cpm{service='serviceA', layer='GENERAL'} * 0 / 0"));
+    }
+
+    private String instantValue(String query) throws Exception {
+        final JsonNode response = body(
+            handler.query(query, Optional.of("2023-02-20T12:00:00Z"), Optional.empty()));
+        assertEquals("success", response.path("status").asText(), response.toString());
+        return response.path("data").path("result").get(0).path("value").get(1).asText();
+    }
+
     private static MetricsValues metricValues(Duration duration, int value) {
         MetricsValues metricsValues = new MetricsValues();
         for (PointOfTime pointOfTime : duration.assembleDurationPoints()) {

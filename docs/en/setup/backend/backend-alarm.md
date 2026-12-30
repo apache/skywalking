@@ -203,6 +203,8 @@ hooks:
         - https://hooks.slack.com/services/x/y/custom1
 ```
 
+The text templates of the Slack, WeChat, DingTalk and Feishu hooks are JSON documents. OAP puts the alarm message into their `%s` as the text of a JSON string, so a quote, a backslash or a line break in the `message` of a rule or in an entity name is sent as it is. Write the `message` as plain text, without JSON escapes: a `\n` typed in it is sent as these two characters, as the other hooks do. For a line break, put `\n` in the template, or a real line break in the `message`.
+
 Currently, SkyWalking supports the following hook types:
 
 ### Webhook
