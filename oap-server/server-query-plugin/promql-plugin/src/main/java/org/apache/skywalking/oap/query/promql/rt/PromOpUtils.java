@@ -59,6 +59,7 @@ public class PromOpUtils {
         MetricsRangeResult result = new MetricsRangeResult();
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrix.isRangeExpression());
+        result.setCalculated(true);
         matrix.getMetricDataList().forEach(metricData -> {
             MetricRangeData newData = new MetricRangeData();
             result.getMetricDataList().add(newData);
@@ -66,7 +67,7 @@ public class PromOpUtils {
             List<TimeValuePair> newValues = metricData.getValues().stream().map(value -> {
                 double v = Double.parseDouble(value.getValue());
                 return new TimeValuePair(
-                    value.getTime(), formatDoubleValue(rangeValueOp.apply(v))
+                    value.getTime(), formatIntermediateValue(rangeValueOp.apply(v))
                 );
 
             }).collect(Collectors.toList());
@@ -81,6 +82,7 @@ public class PromOpUtils {
         MetricsRangeResult result = new MetricsRangeResult();
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrixLeft.isRangeExpression());
+        result.setCalculated(true);
         for (int i = 0; i < matrixLeft.getMetricDataList().size(); i++) {
             MetricRangeData dataLeft = matrixLeft.getMetricDataList().get(i);
             MetricRangeData dataRight = matrixRight.getMetricDataList().get(i);
@@ -102,7 +104,7 @@ public class PromOpUtils {
                 double rv = Double.parseDouble(dataRight.getValues().get(j).getValue());
                 newValues.add(new TimeValuePair(
                     dataLeft.getValues().get(j).getTime(),
-                    formatDoubleValue(scalarBinaryOp(lv, rv, opType))
+                    formatIntermediateValue(scalarBinaryOp(lv, rv, opType))
                 ));
             }
         }
@@ -117,6 +119,7 @@ public class PromOpUtils {
         MetricsRangeResult rangeResult = new MetricsRangeResult();
         rangeResult.setResultType(ParseResultType.METRICS_RANGE);
         rangeResult.setRangeExpression(result.isRangeExpression());
+        rangeResult.setCalculated(result.isCalculated());
         AggregateLabelsFuncFactory factory = getAggregateFuncFactory(funcType);
         groupedResult.forEach((labels, dataList) -> {
             // Filtering can leave each series with a different set of timestamps.
@@ -223,6 +226,9 @@ public class PromOpUtils {
         MetricsRangeResult result = new MetricsRangeResult();
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrix.isRangeExpression());
+        if (!boolModifier) {
+            result.setCalculated(matrix.isCalculated());
+        }
         matrix.getMetricDataList().forEach(metricData -> {
             MetricRangeData newData = new MetricRangeData();
             result.getMetricDataList().add(newData);
@@ -264,6 +270,9 @@ public class PromOpUtils {
         MetricsRangeResult result = new MetricsRangeResult();
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrixLeft.isRangeExpression());
+        if (!boolModifier) {
+            result.setCalculated(matrixLeft.isCalculated());
+        }
         for (int i = 0; i < matrixLeft.getMetricDataList().size(); i++) {
             MetricRangeData dataLeft = matrixLeft.getMetricDataList().get(i);
             MetricRangeData dataRight = matrixRight.getMetricDataList().get(i);
@@ -337,6 +346,14 @@ public class PromOpUtils {
     public static String formatDoubleValue(double v) {
         DecimalFormat format = new DecimalFormat("#.##");
         return format.format(v);
+    }
+
+    /**
+     * Keeps the full precision for the next operation. Only the final response is rounded, by {@link #formatDoubleValue}.
+     */
+    private static String formatIntermediateValue(double v) {
+        String value = Double.toString(v);
+        return value.endsWith(".0") ? value.substring(0, value.length() - 2) : value;
     }
 
     /**
