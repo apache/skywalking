@@ -376,7 +376,38 @@ Read a log excerpt line by line before you post it. OAP logs contain addresses a
 
 - Look at the next nightly run of `master`. It starts at 18:17 UTC and covers what you didn't run.
 - When a check fails there that you listed as "Not run", say so on the pull request, and fix or revert it the same day.
+- See whether the images of `master` still get published, and [publish them yourself](#publish-the-images-of-master) when they don't.
 - [Clean up](#clean-up).
+
+### Publish the images of master
+
+Each merge starts the workflow `publish-docker`, which waits in the same queue as CI. When it is blocked, nobody gets an image of the new
+commits. A maintainer can push one from their own machine instead.
+
+1. **Pick one commit,** the latest merge. When more merges follow right away, wait for the last of them. The commits before it need no image
+   of their own, so cancel their runs. Keep the run of the picked commit until your push has worked.
+
+   ```bash
+   gh run list --workflow publish-docker --branch master --json databaseId,status,headSha,createdAt
+   ```
+
+2. **Build the dist tar** in a new worktree of exactly this commit, with the JDK that the workflow uses, and without tests:
+   `umask 022 && ./mvnw clean package -Dmaven.test.skip=true`.
+3. **Log in** to `ghcr.io` with a token that has `write:packages`. Point `DOCKER_CONFIG` to an empty folder with mode 700 first, so that your own
+   login stays as it is, and remove the folder at the end.
+4. **Push the same images as the workflow, in its order,** because each push also moves the tag `latest`, which has to end on the default image.
+   `make` builds for amd64 and arm64. On Linux, arm64 needs QEMU on the host, and the builder of `make` is a privileged container.
+
+   ```bash
+   SHA=$(git rev-parse HEAD); export HUB=ghcr.io/apache/skywalking BUILDX_NO_DEFAULT_ATTESTATIONS=1   # attestations can describe your machine
+   for v in 11 17 21; do TAG=$SHA-java$v SW_OAP_BASE_IMAGE=eclipse-temurin:$v-jre make docker.push || break; done &&
+     TAG=$SHA make docker.push && TAG=$SHA make push.docker.data-generator
+   ```
+
+5. **Check it, then cancel the run** of the picked commit: `docker buildx imagetools inspect ghcr.io/apache/skywalking/oap:$SHA` lists both
+   platforms, `latest` has the same digest, and an OAP of this image starts. Add to the report on the pull request that the image comes from a local build.
+
+Only images of `master` are published this way, never those of a release.
 
 ### Clean up
 
