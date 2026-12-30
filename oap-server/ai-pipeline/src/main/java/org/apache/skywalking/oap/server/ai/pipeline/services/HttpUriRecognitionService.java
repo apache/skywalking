@@ -20,6 +20,8 @@ package org.apache.skywalking.oap.server.ai.pipeline.services;
 
 import io.grpc.ManagedChannel;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -36,7 +38,11 @@ import org.apache.skywalking.oap.server.library.util.StringUtil;
 @Slf4j
 public class HttpUriRecognitionService implements HttpUriRecognition {
     private HttpUriRecognitionServiceGrpc.HttpUriRecognitionServiceBlockingStub stub;
-    private String version = "NULL";
+    /**
+     * The version of the patterns fetched last, per service: the remote server counts the versions of each service
+     * separately.
+     */
+    private final Map<String, String> versions = new ConcurrentHashMap<>();
 
     public HttpUriRecognitionService(String addr, int port) {
         if (StringUtil.isEmpty(addr) || port <= 0) {
@@ -59,6 +65,7 @@ public class HttpUriRecognitionService implements HttpUriRecognition {
             if (stub == null) {
                 return null;
             }
+            final String version = versions.getOrDefault(service, "NULL");
             final HttpUriRecognitionResponse httpUriRecognitionResponse
                 = stub.withDeadlineAfter(30, TimeUnit.SECONDS)
                       .fetchAllPatterns(
@@ -69,13 +76,12 @@ public class HttpUriRecognitionService implements HttpUriRecognition {
                       );
             final String newVersion = httpUriRecognitionResponse.getVersion();
             if (log.isDebugEnabled()) {
-                log.debug("Remote response version: {}, local version {}", newVersion, version);
+                log.debug("Service: {}, remote response version: {}, local version {}", service, newVersion, version);
             }
             if (version.equals(newVersion)) {
                 return null;
-            } else {
-                version = newVersion;
             }
+            versions.put(service, newVersion);
 
             return httpUriRecognitionResponse.getPatternsList()
                     .stream()

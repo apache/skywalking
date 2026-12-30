@@ -121,7 +121,7 @@ public class PprofFileCollectionObserver implements StreamObserver<PprofData> {
             try {
                 // Create temporary file for pprof data
                 tempFile = Files.createTempFile(
-                    task.getId() + taskMetaData.getInstanceId() + System.currentTimeMillis(),
+                    "pprof-",
                     ".pprof"
                 );
                 fileOutputStream = new FileOutputStream(tempFile.toFile());

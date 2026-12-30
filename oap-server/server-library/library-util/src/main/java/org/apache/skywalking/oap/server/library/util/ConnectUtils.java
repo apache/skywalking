@@ -29,7 +29,12 @@ public class ConnectUtils {
 
     public static List<Address> parse(String connectString) throws ConnectStringParseException {
         connectString = connectString == null ? "" : connectString.trim();
-        connectString = connectString.startsWith(",") ? connectString.replace(",", "") : connectString;
+        if (connectString.startsWith(",")) {
+            connectString = connectString.substring(1);
+            if (connectString.startsWith(",")) {
+                throw new ConnectStringParseException("Invalid connect string pattern.");
+            }
+        }
 
         if (Strings.isNullOrEmpty(connectString)) {
             throw new ConnectStringParseException("ConnectString cannot be null or empty.");

@@ -18,6 +18,7 @@
 
 package org.apache.skywalking.oap.server.core.alarm.provider.pagerduty;
 
+import com.google.common.hash.Hashing;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -30,10 +31,10 @@ import org.apache.skywalking.oap.server.core.alarm.provider.AlarmHooksType;
 import org.apache.skywalking.oap.server.core.alarm.provider.AlarmRulesWatcher;
 
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 import org.apache.skywalking.oap.server.library.util.CollectionUtils;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
@@ -76,7 +77,7 @@ public class PagerDutyHookCallback extends HttpAlarmCallback {
                         post(
                             hookName,
                             setting.getEventsApiUrl(),
-                            getMessageBody(alarmMessage, integrationKey, template), Map.of()
+                            getMessageBody(alarmMessage, integrationKey, setting, isRecovery), Map.of()
                         );
                     } catch (Exception e) {
                         log.error(
@@ -93,18 +94,38 @@ public class PagerDutyHookCallback extends HttpAlarmCallback {
         return isRecovery ? setting.getRecoveryTextTemplate() : setting.getTextTemplate();
     }
 
-    private String getMessageBody(AlarmMessage alarmMessage, String integrationKey, String textTemplate) {
+    private String getMessageBody(AlarmMessage alarmMessage, String integrationKey, PagerDutySettings setting,
+                                  boolean isRecovery) {
         final var body = new JsonObject();
         final var payload = new JsonObject();
-        payload.add("summary", new JsonPrimitive(getFormattedMessage(alarmMessage, textTemplate)));
+        payload.add("summary", new JsonPrimitive(getFormattedMessage(alarmMessage, getTemplate(isRecovery, setting))));
         payload.add("severity", new JsonPrimitive("warning"));
         payload.add("source", new JsonPrimitive("Skywalking"));
         body.add("payload", payload);
         body.add("routing_key", new JsonPrimitive(integrationKey));
-        body.add("dedup_key", new JsonPrimitive(UUID.randomUUID().toString()));
-        body.add("event_action", new JsonPrimitive("trigger"));
+        body.add("dedup_key", new JsonPrimitive(getDedupKey(alarmMessage, setting)));
+        body.add("event_action", new JsonPrimitive(isRecovery ? "resolve" : "trigger"));
 
         return GSON.toJson(body);
+    }
+
+    /**
+     * PagerDuty adds an alarm to the open incident with the same key, and a recovery resolves that incident. An alarm
+     * that still fires after the silence period has a new uuid, so the key is made of the rule and the entity. It is
+     * hashed because PagerDuty accepts at most 255 characters.
+     * <p>
+     * A hook without a recovery template never resolves an incident, which would collect all later alarms. It uses the
+     * uuid, so that every alarm opens its own incident.
+     */
+    private String getDedupKey(AlarmMessage alarmMessage, PagerDutySettings setting) {
+        if (StringUtil.isBlank(setting.getRecoveryTextTemplate())) {
+            return alarmMessage.getUuid();
+        }
+        final String ruleAndEntity = String.join(
+            "|", String.valueOf(alarmMessage.getScopeId()), alarmMessage.getId0(), alarmMessage.getId1(),
+            alarmMessage.getRuleName()
+        );
+        return Hashing.sha256().hashString(ruleAndEntity, StandardCharsets.UTF_8).toString();
     }
 
     private String getFormattedMessage(AlarmMessage alarmMessage, String textTemplate) {

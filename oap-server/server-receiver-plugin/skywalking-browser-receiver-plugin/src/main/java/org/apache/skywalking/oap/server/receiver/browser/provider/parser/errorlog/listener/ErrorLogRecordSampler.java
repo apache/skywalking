@@ -29,10 +29,11 @@ public class ErrorLogRecordSampler {
     private final int sampleRate;
 
     /**
-     * through {@link BrowserErrorLog#getUniqueId()} hash code.
+     * through {@link BrowserErrorLog#getUniqueId()} hash code, which can be negative. Its remainder would be
+     * negative too, and always below the sample rate.
      */
     public boolean shouldSample(int hashCode) {
-        return hashCode % 10000 < sampleRate;
+        return Math.floorMod(hashCode, 10000) < sampleRate;
     }
 
 }

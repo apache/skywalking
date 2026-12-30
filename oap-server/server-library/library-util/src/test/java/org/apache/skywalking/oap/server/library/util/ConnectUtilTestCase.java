@@ -54,6 +54,14 @@ public class ConnectUtilTestCase {
 
         assertEquals("10.0.0.1", list.get(0).getHost());
         assertEquals(1000, list.get(0).getPort());
+
+        list = ConnectUtils.parse(",10.0.0.1:1000,10.0.0.2:1001");
+
+        assertEquals(2, list.size());
+        assertEquals("10.0.0.1", list.get(0).getHost());
+        assertEquals(1000, list.get(0).getPort());
+        assertEquals("10.0.0.2", list.get(1).getHost());
+        assertEquals(1001, list.get(1).getPort());
     }
 
     @Test
