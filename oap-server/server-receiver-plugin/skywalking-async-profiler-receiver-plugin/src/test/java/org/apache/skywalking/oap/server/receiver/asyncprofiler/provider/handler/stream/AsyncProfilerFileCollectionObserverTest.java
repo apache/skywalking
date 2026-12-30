@@ -28,6 +28,8 @@ import org.apache.skywalking.apm.network.language.asyncprofiler.v10.AsyncProfile
 import org.apache.skywalking.apm.network.language.asyncprofiler.v10.AsyncProfilerData;
 import org.apache.skywalking.apm.network.language.asyncprofiler.v10.AsyncProfilerMetaData;
 import org.apache.skywalking.apm.network.language.asyncprofiler.v10.AsyncProfilingStatus;
+import org.apache.skywalking.oap.server.core.config.NamingControl;
+import org.apache.skywalking.oap.server.core.config.group.EndpointNameGrouping;
 import org.apache.skywalking.oap.server.core.query.type.AsyncProfilerTask;
 import org.apache.skywalking.oap.server.core.source.SourceReceiver;
 import org.apache.skywalking.oap.server.core.storage.profiling.asyncprofiler.IAsyncProfilerTaskQueryDAO;
@@ -48,6 +50,8 @@ import static org.mockito.Mockito.when;
 
 public class AsyncProfilerFileCollectionObserverTest {
 
+    private final NamingControl namingControl = new NamingControl(70, 70, 150, new EndpointNameGrouping());
+
     @Test
     public void createTempFileWithLongTaskIdAndPathSensitiveInstanceId() throws Exception {
         String taskId = "task-" + "x".repeat(250);
@@ -56,7 +60,7 @@ public class AsyncProfilerFileCollectionObserverTest {
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         when(taskDAO.getById(taskId)).thenReturn(AsyncProfilerTask.builder().id(taskId).build());
         AsyncProfilerFileCollectionObserver observer = new AsyncProfilerFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(metadata(taskId, "instance/with/path-sensitive-characters", 10));
         Path tempFile = getTempFile(observer);
@@ -80,7 +84,7 @@ public class AsyncProfilerFileCollectionObserverTest {
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         when(taskDAO.getById("task-1")).thenReturn(asyncProfilerTask());
         AsyncProfilerFileCollectionObserver observer = new AsyncProfilerFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(metadata("task-1", 10));
         Path tempFile = getTempFile(observer);
@@ -105,7 +109,7 @@ public class AsyncProfilerFileCollectionObserverTest {
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         when(taskDAO.getById("unknown")).thenReturn(null);
         AsyncProfilerFileCollectionObserver observer = new AsyncProfilerFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(metadata("unknown", 10));
 
@@ -122,7 +126,7 @@ public class AsyncProfilerFileCollectionObserverTest {
         StreamObserver<AsyncProfilerCollectionResponse> responseObserver = mock(StreamObserver.class);
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         AsyncProfilerFileCollectionObserver observer = new AsyncProfilerFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(content(new byte[]{1, 2, 3}));
         observer.onCompleted();
@@ -138,7 +142,7 @@ public class AsyncProfilerFileCollectionObserverTest {
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         when(taskDAO.getById("task-1")).thenReturn(asyncProfilerTask());
         AsyncProfilerFileCollectionObserver observer = new AsyncProfilerFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(metadata("task-1", 10));
         Path tempFile = getTempFile(observer);
@@ -155,7 +159,7 @@ public class AsyncProfilerFileCollectionObserverTest {
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         when(taskDAO.getById("task-1")).thenReturn(asyncProfilerTask());
         AsyncProfilerFileCollectionObserver observer = new AsyncProfilerFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(metadata("task-1", 5));
         Path tempFile = getTempFile(observer);

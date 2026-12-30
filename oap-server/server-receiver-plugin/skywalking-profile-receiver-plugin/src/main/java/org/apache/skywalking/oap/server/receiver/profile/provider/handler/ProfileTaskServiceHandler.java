@@ -36,6 +36,7 @@ import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.worker.RecordStreamProcessor;
 import org.apache.skywalking.oap.server.core.cache.ProfileTaskCache;
 import org.apache.skywalking.oap.server.core.command.CommandService;
+import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.profiling.trace.ProfileTaskLogRecord;
 import org.apache.skywalking.oap.server.core.profiling.trace.ProfileLanguageType;
 import org.apache.skywalking.oap.server.core.profiling.trace.ProfileThreadSnapshotRecord;
@@ -56,30 +57,36 @@ public class ProfileTaskServiceHandler extends ProfileTaskGrpc.ProfileTaskImplBa
 
     private final ProfileTaskCache profileTaskCache;
     private final CommandService commandService;
+    private final NamingControl namingControl;
     private final int profileMaxSize;
 
     public ProfileTaskServiceHandler(ModuleManager moduleManager, int profileMaxSize) {
         this(
             moduleManager.find(CoreModule.NAME).provider().getService(ProfileTaskCache.class),
             moduleManager.find(CoreModule.NAME).provider().getService(CommandService.class),
+            moduleManager.find(CoreModule.NAME).provider().getService(NamingControl.class),
             profileMaxSize
         );
     }
 
-    ProfileTaskServiceHandler(ProfileTaskCache profileTaskCache, CommandService commandService, int profileMaxSize) {
+    ProfileTaskServiceHandler(ProfileTaskCache profileTaskCache, CommandService commandService,
+                              NamingControl namingControl, int profileMaxSize) {
         if (profileMaxSize <= 0) {
             throw new IllegalArgumentException("profileMaxSize must be positive");
         }
         this.profileTaskCache = profileTaskCache;
         this.commandService = commandService;
+        this.namingControl = namingControl;
         this.profileMaxSize = profileMaxSize;
     }
 
     @Override
     public void getProfileTaskCommands(ProfileTaskCommandQuery request, StreamObserver<Commands> responseObserver) {
         // query profile task list by service id
-        final String serviceId = IDManager.ServiceID.buildId(request.getService(), true);
-        final String serviceInstanceId = IDManager.ServiceInstanceID.buildId(serviceId, request.getServiceInstance());
+        final String serviceId = IDManager.ServiceID.buildId(
+            namingControl.formatServiceName(request.getService()), true);
+        final String serviceInstanceId = IDManager.ServiceInstanceID.buildId(
+            serviceId, namingControl.formatInstanceName(request.getServiceInstance()));
         final List<ProfileTask> profileTaskList = profileTaskCache.getProfileTaskList(serviceId);
         if (CollectionUtils.isEmpty(profileTaskList)) {
             responseObserver.onNext(Commands.newBuilder().build());
@@ -277,8 +284,10 @@ public class ProfileTaskServiceHandler extends ProfileTaskGrpc.ProfileTaskImplBa
     @Override
     public void reportTaskFinish(ProfileTaskFinishReport request, StreamObserver<Commands> responseObserver) {
         // query task from cache, set log time bucket need it
-        final String serviceId = IDManager.ServiceID.buildId(request.getService(), true);
-        final String serviceInstanceId = IDManager.ServiceInstanceID.buildId(serviceId, request.getServiceInstance());
+        final String serviceId = IDManager.ServiceID.buildId(
+            namingControl.formatServiceName(request.getService()), true);
+        final String serviceInstanceId = IDManager.ServiceInstanceID.buildId(
+            serviceId, namingControl.formatInstanceName(request.getServiceInstance()));
         final ProfileTask profileTask = profileTaskCache.getProfileTaskById(request.getTaskId());
 
         // record finish log

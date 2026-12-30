@@ -35,6 +35,7 @@ import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.worker.RecordStreamProcessor;
 import org.apache.skywalking.oap.server.core.cache.PprofTaskCache;
 import org.apache.skywalking.oap.server.core.command.CommandService;
+import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.profiling.pprof.storage.PprofTaskLogRecord;
 import org.apache.skywalking.oap.server.core.query.type.PprofTask;
 import org.apache.skywalking.oap.server.core.query.type.PprofTaskLogOperationType;
@@ -56,6 +57,7 @@ public class PprofServiceHandler extends PprofTaskGrpc.PprofTaskImplBase impleme
     private final IPprofTaskQueryDAO taskDAO;
     private final SourceReceiver sourceReceiver;
     private final CommandService commandService;
+    private final NamingControl namingControl;
     private final PprofTaskCache taskCache;
     private final int pprofMaxSize;
     private final boolean memoryParserEnabled;
@@ -63,6 +65,7 @@ public class PprofServiceHandler extends PprofTaskGrpc.PprofTaskImplBase impleme
     public PprofServiceHandler(ModuleManager moduleManager, int pprofMaxSize, boolean memoryParserEnabled) {
         this.taskDAO = moduleManager.find(StorageModule.NAME).provider().getService(IPprofTaskQueryDAO.class);
         this.commandService = moduleManager.find(CoreModule.NAME).provider().getService(CommandService.class);
+        this.namingControl = moduleManager.find(CoreModule.NAME).provider().getService(NamingControl.class);
         this.sourceReceiver = moduleManager.find(CoreModule.NAME).provider().getService(SourceReceiver.class);
         this.taskCache = moduleManager.find(CoreModule.NAME).provider().getService(PprofTaskCache.class);
         this.pprofMaxSize = pprofMaxSize;
@@ -72,14 +75,16 @@ public class PprofServiceHandler extends PprofTaskGrpc.PprofTaskImplBase impleme
     @Override
     public StreamObserver<PprofData> collect(StreamObserver<PprofCollectionResponse> responseObserver) {
         return memoryParserEnabled ? new PprofByteBufCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, pprofMaxSize) : new PprofFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, pprofMaxSize);
+            taskDAO, responseObserver, sourceReceiver, namingControl, pprofMaxSize) : new PprofFileCollectionObserver(
+            taskDAO, responseObserver, sourceReceiver, namingControl, pprofMaxSize);
     }
 
     @Override
     public void getPprofTaskCommands(PprofTaskCommandQuery request, StreamObserver<Commands> responseObserver) {
-        String serviceId = IDManager.ServiceID.buildId(request.getService(), true);
-        String serviceInstanceId = IDManager.ServiceInstanceID.buildId(serviceId, request.getServiceInstance());
+        String serviceId = IDManager.ServiceID.buildId(
+            namingControl.formatServiceName(request.getService()), true);
+        String serviceInstanceId = IDManager.ServiceInstanceID.buildId(
+            serviceId, namingControl.formatInstanceName(request.getServiceInstance()));
         List<PprofTask> taskList = taskCache.getPprofTaskList(serviceId);
         if (CollectionUtils.isEmpty(taskList)) {
             responseObserver.onNext(Commands.newBuilder().build());
@@ -132,11 +137,14 @@ public class PprofServiceHandler extends PprofTaskGrpc.PprofTaskImplBase impleme
     }
 
     public static PprofCollectionMetaData parseMetaData(PprofMetaData metaData,
-                                                        IPprofTaskQueryDAO taskDAO) throws IOException {
+                                                        IPprofTaskQueryDAO taskDAO,
+                                                        NamingControl namingControl) throws IOException {
         String taskId = metaData.getTaskId();
         PprofTask task = StringUtil.isEmpty(taskId) ? null : taskDAO.getById(taskId);
-        String serviceId = IDManager.ServiceID.buildId(metaData.getService(), true);
-        String serviceInstanceId = IDManager.ServiceInstanceID.buildId(serviceId, metaData.getServiceInstance());
+        String serviceId = IDManager.ServiceID.buildId(
+            namingControl.formatServiceName(metaData.getService()), true);
+        String serviceInstanceId = IDManager.ServiceInstanceID.buildId(
+            serviceId, namingControl.formatInstanceName(metaData.getServiceInstance()));
 
         return PprofCollectionMetaData.builder()
                                       .task(task)
