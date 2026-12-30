@@ -88,12 +88,41 @@ CI runs everything. Run a part yourself when the pull request is far behind, whe
 | Changed | Run |
 |---|---|
 | Any Java code | `compile`, `license` and `test` skills: checkstyle, headers, and the unit tests of the module and of those that use it |
-| `server-core`, `server-library`, a DSL compiler | All unit and integration tests, and `simple/jdk`, `storage/*` and `cluster/*` E2E cases |
-| A storage plugin | Its integration tests, with the slow ones for Elasticsearch, and every E2E case with that storage |
+| `server-core`, `server-library`, a DSL compiler | All unit and integration tests, and one E2E case for each kind of data that passes the change. For cluster code also `cluster/*` |
+| A storage plugin | Its integration tests, with the slow ones for Elasticsearch, and the E2E cases of all kinds of data on that storage |
 | A receiver, fetcher or analyzer, or its rules | The E2E case of that feature, on BanyanDB and one other storage if it has both |
-| A query plugin | The E2E cases that query through it, such as `promql`, `logql`, `traceql` |
+| A query plugin | The E2E cases that query through it, such as `promql`, `logql`, `traceql`. For GraphQL, one case for each kind of data |
 | `application.yml` | `storage/*`, because its cases compare the whole config dump |
 | Istio, Cilium, Rover | The kind cases of that feature, with the versions that the workflow lists |
+
+### Which E2E cases you may skip
+
+**Skip a case only when the change can't affect it.** A case is a pipeline: the data it sends, the receiver, the analysis, the storage,
+and the queries that it checks. Follow the callers of the changed code to see which pipelines it is in.
+
+- **In no part of the pipeline of a case:** skip the case.
+- **In a few pipelines,** such as one receiver or one rule file: run all these cases.
+- **In nearly every pipeline,** such as the internals of GraphQL, `server-core` or the DSL compilers: you don't need every case, because
+  most of them send the same kinds of data through the same code. Run one case for each kind of data that passes the changed code:
+
+  | Data | Case, all on BanyanDB |
+  |---|---|
+  | Traces, services, instances, endpoints, topology, OAL metrics | `storage/banyandb` |
+  | Meters (MAL), and metric expressions (MQE) | `meter`, `mqe` |
+  | Logs | `log/banyandb` |
+  | OTLP traces, top N records (TAL) | `otlp-traces/native/banyandb` |
+  | Zipkin traces | `zipkin/banyandb` |
+  | Browser metrics and error logs | `browser` |
+  | Events, alarms | `event/banyandb`, `alarm/banyandb` |
+  | AI agent conversations | `ai-agent/banyandb` |
+  | Profiling | `profiling/trace/banyandb`, `profiling/async-profiler/banyandb`, `profiling/pprof/banyandb`, and `profiling/ebpf/oncpu/banyandb` (kind) |
+  | UI templates | `ui-management/banyandb` |
+
+- **When the storage, the Java version, the cluster, or the version of Istio or Kubernetes matters to the change,** run the cases for each
+  of them that it touches, too. A changed query of a DAO needs the storage of that DAO.
+- **When you can't tell** whether a case is affected, run it.
+
+No E2E case checks the service hierarchy or the GraphQL health query. When the change is in their code, query them by hand.
 
 The [`run-e2e` skill](../run-e2e/SKILL.md) says how to run a case on Linux and macOS. The names of all jobs, with their
 environment, are in `.github/workflows/skywalking.yaml`.
@@ -155,9 +184,9 @@ All of these hold:
 4. The result is for **the exact head commit**, merged into a named commit of `master`. After a new commit it is void.
 5. Every check that the change needs passed for that head commit, on GitHub or locally. Always needed are license headers, code
    style, the dist tar, and the unit and integration tests on Linux.
-6. Every check that didn't run is listed with a reason. For a change in `server-core`, `server-library`, a DSL compiler, a storage
-   plugin or the build, no E2E case may be missing. For others, the E2E cases of [section 4](#4-what-to-run-locally) are needed, and
-   the nightly run covers the rest.
+6. Every E2E case that the change can affect passed, or another case that sends the same kind of data through the changed code, see
+   [Which E2E cases you may skip](#which-e2e-cases-you-may-skip). The report lists the skipped cases in groups, each with the reason why the
+   change isn't in their pipeline. The nightly run covers them later.
 
 ### Steps
 
@@ -227,6 +256,8 @@ GitHub Actions is blocked: <what is stuck and since when, with the link of the r
 
 **Not run**
 - Unit test on macOS and Windows: no such machine here
+- E2E of the agents, Kafka, Istio and the third-party monitoring: only the GraphQL trace query changed. `storage/banyandb` and
+  `profiling/trace/banyandb` send traces through it, and both passed.
 - <checks>: <reason>
 
 **Environment**
