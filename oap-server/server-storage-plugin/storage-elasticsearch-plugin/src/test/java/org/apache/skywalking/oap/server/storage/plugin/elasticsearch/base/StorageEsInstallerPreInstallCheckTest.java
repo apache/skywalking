@@ -115,6 +115,7 @@ class StorageEsInstallerPreInstallCheckTest {
         LOGS.clear();
         config = new StorageModuleElasticsearchConfig();
         config.setNamespace("sw");
+        config.setEnableMetricsTimeSeries(false);
         first = model(FirstRecord.class, "pre_install_first");
         second = model(SecondRecord.class, "pre_install_second");
         client = simulatedElasticsearch();

@@ -33,4 +33,11 @@ public final class Documents implements Iterable<Document> {
         }
         return docs.stream().filter(Document::isFound).iterator();
     }
+
+    /**
+     * @return all the entries, those not found and those with an {@code error} included
+     */
+    public List<Document> getDocs() {
+        return docs == null ? Collections.emptyList() : docs;
+    }
 }

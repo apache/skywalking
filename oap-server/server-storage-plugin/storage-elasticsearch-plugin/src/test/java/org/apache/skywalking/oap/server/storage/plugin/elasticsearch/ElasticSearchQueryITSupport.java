@@ -70,6 +70,7 @@ import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.IndexN
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.RoutingUtils;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.StorageEsDAO;
 import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.StorageEsInstaller;
+import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.TimeSeriesFixture;
 import org.apache.skywalking.oap.server.telemetry.TelemetryModule;
 import org.apache.skywalking.oap.server.telemetry.api.MetricsCreator;
 import org.apache.skywalking.oap.server.telemetry.none.MetricsCreatorNoop;
@@ -93,8 +94,8 @@ import static org.mockito.Mockito.when;
  * its own, named after its class. A write is refreshed before it returns, as the ITs read right after they write and
  * OAP's refresh interval is 30 seconds.
  *
- * <p>{@link IndexController} and {@link IndexNames} are JVM-wide, so {@link #connect} sets them for the mode of the IT
- * class connecting, and IT classes must run one after another.
+ * <p>{@link IndexController}, its {@link IndexController.LogicIndicesRegister} and {@link IndexNames} are JVM-wide, so
+ * {@link #connect} sets them for the mode of the IT class connecting, and IT classes must run one after another.
  */
 public final class ElasticSearchQueryITSupport implements Closeable {
     public enum Mode {
@@ -107,7 +108,15 @@ public final class ElasticSearchQueryITSupport implements Closeable {
          * One physical index per model, and documents routed by their model's routing column over more than one
          * primary shard, so a read routed differently from its write misses documents.
          */
-        LOGIC_SHARDING_AND_CUSTOM_ROUTING
+        LOGIC_SHARDING_AND_CUSTOM_ROUTING,
+        /**
+         * OAP's defaults, with the metrics whose ID carries a time bucket stored in time series indices.
+         */
+        TIME_SERIES,
+        /**
+         * {@link #TIME_SERIES}, with the synthetic {@code _id} of Elasticsearch 9.4 and later left on.
+         */
+        TIME_SERIES_SYNTHETIC_ID
     }
 
     private final String httpHostAddress;
@@ -183,6 +192,12 @@ public final class ElasticSearchQueryITSupport implements Closeable {
             config.setEnableCustomRouting(true);
             config.setIndexShardsNumber(2);
         }
+        if (mode == Mode.TIME_SERIES || mode == Mode.TIME_SERIES_SYNTHETIC_ID) {
+            config.setEnableMetricsTimeSeries(true);
+            config.setEnableTimeSeriesSyntheticId(mode == Mode.TIME_SERIES_SYNTHETIC_ID);
+        } else {
+            config.setEnableMetricsTimeSeries(false);
+        }
         settings.accept(config);
 
         // What StorageModuleElasticsearchProvider#prepare() and #start() do with the config.
@@ -211,10 +226,20 @@ public final class ElasticSearchQueryITSupport implements Closeable {
             config.getBatchOfBytes());
         IndexController.INSTANCE.setLogicSharding(config.isLogicSharding());
         IndexController.INSTANCE.setEnableCustomRouting(config.isEnableCustomRouting());
+        IndexController.INSTANCE.setResultWindowMaxSize(config.getResultWindowMaxSize());
+        if (!"false".equals(String.valueOf(config.getEnableMetricsTimeSeries()))) {
+            // The tables registered by the IT class connected before belong to its mode.
+            TimeSeriesFixture.clearRegister();
+        }
         client.connect();
 
         final StorageModels models = new StorageModels();
-        models.addModelListener(installers.get());
+        try {
+            models.addModelListener(installers.get());
+        } catch (final StorageException | RuntimeException e) {
+            client.shutdown();
+            throw e;
+        }
         return new ElasticSearchQueryITSupport(
             server.getHttpHostAddress(), config, client, models, batchDAO, installers);
     }
@@ -368,6 +393,20 @@ public final class ElasticSearchQueryITSupport implements Closeable {
     }
 
     /**
+     * Closes the index, which keeps its settings.
+     */
+    public void closeIndex(final String index) throws IOException, InterruptedException {
+        final HttpResponse<String> response = http.send(
+            HttpRequest.newBuilder(URI.create("http://" + httpHostAddress + "/" + index + "/_close"))
+                       .POST(HttpRequest.BodyPublishers.noBody())
+                       .build(),
+            HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            throw new IOException("close " + index + ": " + response.statusCode() + " " + response.body());
+        }
+    }
+
+    /**
      * The scroll contexts open on the server, from its node stats. A context left open is held until its scroll's
      * keep-alive ends, and a node refuses every new scroll past {@code search.max_open_scroll_context}.
      */
@@ -450,6 +489,7 @@ public final class ElasticSearchQueryITSupport implements Closeable {
     public void close() {
         BatchProcessEsDAOITExt.close(batchDAO);
         client.shutdown();
+        IndexController.INSTANCE.setEnableMetricsTimeSeries(false);
     }
 
     private static ModuleManager moduleManager() {
