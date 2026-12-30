@@ -278,13 +278,9 @@ Always use `--recurse-submodules` when cloning or update submodules manually.
 - `setup/` - Installation and configuration guides
 - `api/` - Telemetry and query protocol documentation
 - `guides/` - Contributing guides, build instructions, testing
-- `changes/changes.md` - Changelog (update when making changes). Keep each bullet's **prose on one line**
-  — don't hard-wrap a sentence across source lines (nested sub-bullets `  - …` are fine; they're real list
-  items). The changelog becomes the GitHub release body, which GitHub renders as GFM where a single
-  newline continuing a bullet becomes a `<br>`, so prose-wrapped bullets show jagged mid-sentence breaks on
-  the release page (verified on v10.4.0; the docs website reflows and hides the problem). See
-  `guides/How-to-release.md`. Append a new entry at the **end** of its section, never at the top —
-  the section reads in the order the changes landed.
+- `changes/changes.md` - Changelog. **A pull request doesn't edit it.** It is written once per release from the merged
+  pull requests, see the `release` skill and `guides/How-to-release.md`. The pull request description is its source:
+  state the user-visible effect, any breaking change and the upgrade step there, as the PR template asks.
 - `swip/` - SkyWalking Improvement Proposals
 
 ### SWIP vs. operator docs
@@ -306,7 +302,7 @@ renames a package, moves a class, deletes a constant or changes a class-naming s
 license updating the SWIP to match — not to keep code references accurate, not for internal
 consistency, and not because the same PR already touched it. Ask instead: *would an end user read
 this to learn how the system works today?* If yes it is an operator doc and must be updated; if it
-is a SWIP the answer is no, and the fix belongs in the operator doc plus `changes.md`.
+is a SWIP the answer is no, and the fix belongs in the operator doc.
 
 After that first sync, further metrics, dashboards, and incremental enhancements go into the
 **operator doc**, not the SWIP. Only genuinely small, optional follow-ups may stay under a SWIP's
