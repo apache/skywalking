@@ -256,6 +256,8 @@ All of these hold:
      the area of the pull request. The rest is your list.
    - **When the `Required` job has already ended as failed or cancelled,** a status can't replace it. Re-run the failed jobs on GitHub before
      you spend hours on a local run: `gh run rerun <run id> --failed`.
+   - **Don't approve a run that waits for a maintainer,** with the conclusion `action_required`, when you test the pull request locally. It
+     would make the queue longer for everybody, and nobody needs its result. It never started, so there is nothing to cancel later either.
 
 3. **Run the list,** with the commands and the environment of the workflow file. Build the dist tar and the images from this
    worktree first, so that no E2E case tests an older image. Some commands of the workflow have the form `<command> || <command>` and hide
