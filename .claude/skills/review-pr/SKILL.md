@@ -392,8 +392,8 @@ the same Docker.
 ## Finish the merge
 
 For maintainers, after [a small fix](#fix-small-things-yourself) or [a local run](#merge-on-a-local-run). Do it while the run on GitHub is
-still waiting or running. The branch protection asks for a green `Required`. The job of that name only starts when all others have ended,
-and once it has failed, the status can't replace it.
+still waiting or running. The branch protection asks for a green `Required`. The job of that name is only created when all others have
+ended. From then on the status can't replace it: wait for it while it is queued, and see below when it has failed.
 
 1. **Write the squash message** into `message.txt`, from the final diff: what was wrong or missing, what the change does, and what a user
    must know. The default message is built from all commits of the branch, so don't use it. The message credits people only, with a
@@ -418,5 +418,5 @@ and once it has failed, the status can't replace it.
    A run with many waiting jobs can stay in the queue after that, and hold up the others. When it hasn't ended after a minute:
    `gh api -X POST repos/apache/skywalking/actions/runs/<run id>/force-cancel`.
 
-**If GitHub refuses the merge, stop,** and find out why: a missing approval, a new commit, a conflict, or a failed `Required` job, whose failed
-jobs you have to run again. Never change the branch protection for a single merge.
+**If GitHub refuses the merge, stop,** and find out why: a missing approval, a new commit, a conflict, a `Required` job that is still queued, or
+one that failed, whose failed jobs you have to run again. Never change the branch protection for a single merge.
