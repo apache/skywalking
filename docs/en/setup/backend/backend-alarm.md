@@ -151,6 +151,15 @@ rules:
 Note, the baseline predicted value is calculated based on the historical data of the same time window in the past, which
 is through [AI powered baseline calculation](../ai-pipeline/metrics-baseline-integration.md).
 
+`baseline()` returns no values when there is no prediction, for example when the baseline server has been down for more than
+a day, or has no prediction for the service yet. What the rule does then depends on its expression:
+
+- `sum(service_resp_time > baseline(service_resp_time, upper)) > 3` sends no alarm, because a minute without a predicted
+  value is not counted.
+- `sum(service_cpm) > sum(baseline(service_cpm, upper))` sends a false alarm, because the `sum` of no values is `0`. Use
+  `avg(service_cpm) > avg(baseline(service_cpm, upper))` instead, which sends no alarm, because the `avg` of no values has no
+  value to compare with.
+
 ## Hooks
 Hooks are a way to send alarm messages to the outside world. SkyWalking supports multiple hooks of the same type, each hook can support different configurations. 
 For example, you can configure two Slack hooks, one id is `default` and set `is-default: true` means this hook will apply on all `Alarm Rules` **without config** `hooks`.
