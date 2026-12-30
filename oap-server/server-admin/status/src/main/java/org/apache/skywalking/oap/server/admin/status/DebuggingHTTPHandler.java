@@ -205,11 +205,12 @@ public class DebuggingHTTPHandler {
     ) {
         // default to true if serviceLayer is not provided
         final boolean isNormal = serviceLayer.map(s -> Layer.nameOf(s).isNormal()).orElse(true);
+        requireServiceForInstanceAndEndpoint(service, serviceInstance, endpoint);
         Optional<String> serviceId = service.map(
             name -> IDManager.ServiceID.buildId(name, isNormal));
         Optional<String> serviceInstanceId = serviceInstance.map(
-            name -> IDManager.ServiceInstanceID.buildId(serviceId.orElseThrow(), name));
-        Optional<String> endpointId = endpoint.map(name -> IDManager.EndpointID.buildId(serviceId.orElseThrow(), name));
+            name -> IDManager.ServiceInstanceID.buildId(serviceId.get(), name));
+        Optional<String> endpointId = endpoint.map(name -> IDManager.EndpointID.buildId(serviceId.get(), name));
         Duration duration = new Duration();
         duration.setStart(startTime);
         duration.setEnd(endTime);
@@ -228,17 +229,7 @@ public class DebuggingHTTPHandler {
         condition.setTraceState(TraceState.valueOf(traceState));
         condition.setQueryOrder(QueryOrder.valueOf(queryOrder));
         condition.setPaging(pagination);
-        tags.ifPresent(ts -> {
-            List<Tag> tagList = new ArrayList<>();
-            Arrays.stream(ts.split(Const.COMMA)).forEach(t -> {
-                Tag tag = new Tag();
-                String[] tagArr = t.split(Const.EQUAL);
-                tag.setKey(tagArr[0]);
-                tag.setValue(tagArr[1]);
-                tagList.add(tag);
-            });
-            condition.setTags(tagList);
-        });
+        tags.ifPresent(ts -> condition.setTags(parseTags(ts)));
 
         TraceBrief traceBrief = traceQuery.queryBasicTraces(condition, true).join();
         DebuggingQueryTraceBriefRsp result = new DebuggingQueryTraceBriefRsp(
@@ -584,25 +575,16 @@ public class DebuggingHTTPHandler {
             condition.setQueryDuration(duration);
         }
         final boolean isNormal = serviceLayer.map(s -> Layer.nameOf(s).isNormal()).orElse(true);
+        requireServiceForInstanceAndEndpoint(service, serviceInstance, endpoint);
         Optional<String> serviceId = service.map(
             name -> IDManager.ServiceID.buildId(name, isNormal));
         Optional<String> serviceInstanceId = serviceInstance.map(
-            name -> IDManager.ServiceInstanceID.buildId(serviceId.orElseThrow(), name));
-        Optional<String> endpointId = endpoint.map(name -> IDManager.EndpointID.buildId(serviceId.orElseThrow(), name));
+            name -> IDManager.ServiceInstanceID.buildId(serviceId.get(), name));
+        Optional<String> endpointId = endpoint.map(name -> IDManager.EndpointID.buildId(serviceId.get(), name));
         serviceId.ifPresent(condition::setServiceId);
         serviceInstanceId.ifPresent(condition::setServiceInstanceId);
         endpointId.ifPresent(condition::setEndpointId);
-        tags.ifPresent(ts -> {
-            List<Tag> tagList = new ArrayList<>();
-            Arrays.stream(ts.split(Const.COMMA)).forEach(t -> {
-                Tag tag = new Tag();
-                String[] tagArr = t.split(Const.EQUAL);
-                tag.setKey(tagArr[0]);
-                tag.setValue(tagArr[1]);
-                tagList.add(tag);
-            });
-            condition.setTags(tagList);
-        });
+        tags.ifPresent(ts -> condition.setTags(parseTags(ts)));
         queryOrder.ifPresent(s -> condition.setQueryOrder(Order.valueOf(s)));
         keywordsOfContent.ifPresent(
             k -> condition.setKeywordsOfContent(Arrays.stream(k.split(Const.COMMA)).collect(Collectors.toList())));
@@ -613,6 +595,33 @@ public class DebuggingHTTPHandler {
         DebuggingQueryLogsRsp result = new DebuggingQueryLogsRsp(
             logs.getLogs(), logs.getErrorReason(), transformTrace(logs.getDebuggingTrace()));
         return transToYAMLString(result);
+    }
+
+    private static void requireServiceForInstanceAndEndpoint(final Optional<String> service,
+                                                             final Optional<String> serviceInstance,
+                                                             final Optional<String> endpoint) {
+        if (!service.isPresent() && (serviceInstance.isPresent() || endpoint.isPresent())) {
+            throw new IllegalArgumentException(
+                "service is required when serviceInstance or endpoint is specified");
+        }
+    }
+
+    private static List<Tag> parseTags(final String tags) {
+        final List<Tag> tagList = new ArrayList<>();
+        if (tags.trim().isEmpty()) {
+            return tagList;
+        }
+        for (final String t : tags.split(Const.COMMA, -1)) {
+            final String[] tagArr = t.split(Const.EQUAL, 2);
+            if (tagArr.length != 2 || tagArr[0].trim().isEmpty()) {
+                throw new IllegalArgumentException("Invalid tag format: " + t + ", expected key=value");
+            }
+            final Tag tag = new Tag();
+            tag.setKey(tagArr[0].trim());
+            tag.setValue(tagArr[1]);
+            tagList.add(tag);
+        }
+        return tagList;
     }
 
     private DebuggingTraceRsp transformTrace(DebuggingTrace trace) {

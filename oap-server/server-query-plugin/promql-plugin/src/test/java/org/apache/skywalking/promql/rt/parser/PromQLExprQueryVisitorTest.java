@@ -183,6 +183,28 @@ public class PromQLExprQueryVisitorTest {
                 )
             },
             {
+                "MetricsAggregationOpSumWithDifferentGaps",
+                PromQLApiHandler.QueryType.RANGE,
+                "sum by(group) (http_requests_total{service='serviceA', layer='GENERAL'} != 2)",
+                List.of(List.of(
+                    new TimeValuePair(TIME_2023022010, "0.0"),
+                    new TimeValuePair(TIME_2023022011, "4.0"),
+                    new TimeValuePair(TIME_2023022012, "4.0")
+                )),
+                List.of(List.of(new LabelValuePair("group", "g")))
+            },
+            {
+                "MetricsAggregationOpAvgWithMissingFirstPoint",
+                PromQLApiHandler.QueryType.RANGE,
+                "avg by(group) (http_requests_total{service='serviceA', layer='GENERAL'} > 0)",
+                List.of(List.of(
+                    new TimeValuePair(TIME_2023022010, "2.0"),
+                    new TimeValuePair(TIME_2023022011, "2.0"),
+                    new TimeValuePair(TIME_2023022012, "3.0")
+                )),
+                List.of(List.of(new LabelValuePair("group", "g")))
+            },
+            {
                 "MetricsAggregationOpSumParens",
                 PromQLApiHandler.QueryType.RANGE,
                 "(sum by(group) (http_requests_total{service='serviceA', layer='GENERAL'}) + 2) * 2",

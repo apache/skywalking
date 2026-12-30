@@ -31,9 +31,14 @@ import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.query.MetadataQueryService;
 import org.apache.skywalking.oap.server.core.query.MetricDefinition;
 import org.apache.skywalking.oap.server.core.query.MetricsMetadataQueryService;
+import org.apache.skywalking.oap.server.core.query.MetricsQueryService;
 import org.apache.skywalking.oap.server.core.query.enumeration.MetricsType;
 import org.apache.skywalking.oap.server.core.query.enumeration.Scope;
+import org.apache.skywalking.oap.server.core.query.input.Duration;
+import org.apache.skywalking.oap.server.core.query.type.MetricsValues;
 import org.apache.skywalking.oap.server.core.query.type.Service;
+import org.apache.skywalking.oap.server.core.storage.annotation.Column;
+import org.apache.skywalking.oap.server.core.storage.annotation.ValueColumnMetadata;
 import org.apache.skywalking.oap.server.library.module.ModuleDefine;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
 import org.apache.skywalking.oap.server.library.module.ModuleProvider;
@@ -42,6 +47,9 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -113,6 +121,31 @@ class PromQLApiHandlerValidationTest {
     }
 
     @Test
+    void labelValuesOmitMissingLabelsAndPreserveEmptyValues() throws Exception {
+        final String metricName = "promql_label_values_test_metric";
+        ValueColumnMetadata.INSTANCE.putIfAbsent(
+            metricName, "value", Column.ValueDataType.LABELED_VALUE, 0, Scope.Service.getScopeId());
+        try {
+            MetricsQueryService metricsQueryService = mock(MetricsQueryService.class);
+            when(moduleProvider.getService(MetricsQueryService.class)).thenReturn(metricsQueryService);
+            when(metricsQueryService.readLabeledMetricsValuesWithoutEntity(eq(metricName), anyList(), any(Duration.class)))
+                .thenReturn(Arrays.asList(metricsValues("{service=svc-a}"), metricsValues("{other=value}"),
+                    metricsValues("{service=}"), metricsValues("{service=svc-a}")));
+            handler = new PromQLApiHandler(moduleManager, new PromQLConfig());
+
+            JsonNode body = body(handler.labelValues(
+                "service", Optional.of(metricName), Optional.empty(), Optional.empty(), Optional.empty()));
+
+            assertEquals("success", body.path("status").asText());
+            assertEquals(2, body.path("data").size());
+            assertEquals("svc-a", body.path("data").get(0).asText());
+            assertEquals("", body.path("data").get(1).asText());
+        } finally {
+            ValueColumnMetadata.INSTANCE.remove(metricName);
+        }
+    }
+
+    @Test
     void seriesRejectsInvalidLimitTimestampAndRegex() throws Exception {
         assertBadData(handler.series("service_traffic", "bad", "100", Optional.empty()));
         assertBadData(handler.series("service_traffic", "100", "200", Optional.of("-1")));
@@ -177,10 +210,52 @@ class PromQLApiHandlerValidationTest {
         assertBadData(handler.query_range("up", "bad", "200", Optional.empty(), Optional.empty()));
     }
 
+    @Test
+    void formatQueryPreservesWhitespaceInsideQuotedValues() throws Exception {
+        JsonNode body = body(handler.format_query("metric { label = \"value with spaces and \\\"quotes\\\"\" }"));
+        assertEquals("metric{label=\"value with spaces and \\\"quotes\\\"\"}", body.path("data").asText());
+    }
+
+    @Test
+    void formatQueryPreservesWhitespaceInsideBacktickQuotedValues() throws Exception {
+        JsonNode body = body(handler.format_query("metric { label = `value with spaces` }"));
+        assertEquals("metric{label=`value with spaces`}", body.path("data").asText());
+    }
+
+    @Test
+    void formatQueryPreservesBackslashesInsideBacktickQuotedValues() throws Exception {
+        JsonNode body = body(handler.format_query("metric { label = `path\\to\\file name` }"));
+        assertEquals("metric{label=`path\\to\\file name`}", body.path("data").asText());
+    }
+
+    @Test
+    void formatQueryRemovesWhitespaceOutsideQuotedValues() throws Exception {
+        JsonNode body = body(handler.format_query("  metric { label = \"value with spaces\" }  "));
+        assertEquals("metric{label=\"value with spaces\"}", body.path("data").asText());
+    }
+
+    @Test
+    void formatQueryPreservesWhitespaceBetweenWordCharactersInAggregation() throws Exception {
+        JsonNode body = body(handler.format_query("sum by (service) (service_cpm)"));
+        assertEquals("sum by(service)(service_cpm)", body.path("data").asText());
+    }
+
+    @Test
+    void formatQueryPreservesWhitespaceBetweenWordCharactersInBooleanModifier() throws Exception {
+        JsonNode body = body(handler.format_query("service_cpm > bool 1"));
+        assertEquals("service_cpm>bool 1", body.path("data").asText());
+    }
+
     private int seriesDataSize(String match, Optional<String> limit) throws Exception {
         JsonNode body = body(handler.series(match, "100", "200", limit));
         assertEquals("success", body.path("status").asText());
         return body.path("data").size();
+    }
+
+    private static MetricsValues metricsValues(String label) {
+        MetricsValues metricsValues = new MetricsValues();
+        metricsValues.setLabel(label);
+        return metricsValues;
     }
 
     private static void assertBadData(HttpResponse response) throws Exception {

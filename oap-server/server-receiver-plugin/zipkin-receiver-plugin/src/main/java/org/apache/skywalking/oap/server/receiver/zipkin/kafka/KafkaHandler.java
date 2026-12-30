@@ -24,6 +24,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
@@ -111,11 +112,13 @@ public class KafkaHandler {
     }
 
     public void start() throws ModuleStartException {
+        final ThreadFactory pollThreadFactory = new CustomThreadFactory("Zipkin-Kafka-Consumer-Poll");
         for (int i = 0; i < config.getKafkaConsumers(); i++) {
             KafkaConsumer<byte[], byte[]> consumer = new KafkaConsumer<>(properties);
             consumer.subscribe(topics);
             consumer.seekToEnd(consumer.assignment());
-            executor.submit(() -> runTask(consumer));
+            // A poll loop never ends. In the executor, it would take a thread away from the handlers for good.
+            pollThreadFactory.newThread(() -> runTask(consumer)).start();
         }
     }
 
