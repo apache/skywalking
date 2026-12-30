@@ -8,6 +8,60 @@ Add your GPG public key into the [SkyWalking GPG KEYS](https://dist.apache.org/r
 - If you are a PMC member, use your Apache ID and password to log in this svn, and update the file. **Don't override the existing file.**
 - If you are a committer, please ask a PMC member to help you. 
 
+## Write the changelog
+Pull requests don't edit `docs/en/changes/changes.md`. It is written once per release, from the merged pull requests,
+and must be merged to `master` before the release script runs: the script releases the latest `master` and only changes the version, and
+the source package and the vote email both carry the file.
+
+1. List the pull requests that need an entry, in the order they were merged, and note the commit of `master` that the list
+   ends with. Use a full clone, a shallow one gives a shorter list. A pull request that changed `changes.md` itself brought
+   its own entry, so it is left out here and is not listed twice. One that only reworded an entry of another pull request is
+   left out as well: look for it with `git log -p $LAST_TAG..origin/master -- docs/en/changes/changes.md`.
+   ```shell
+   export LAST_TAG=va.b.c RELEASE_VERSION=x.y.z
+   git fetch origin master --tags
+   git rev-parse origin/master
+   git log --reverse --format='%h %s' $LAST_TAG..origin/master |
+     grep -vf <(git log --format='^%h ' $LAST_TAG..origin/master -- docs/en/changes/changes.md)
+   ```
+2. Compare all merged pull requests with the milestone, and set the milestone where it is missing. The first command
+   lists the numbers merged since the last release, the second the numbers in the milestone. The third one lists commits
+   without a number in the subject: find their pull request with `gh api repos/apache/skywalking/commits/<sha>/pulls`.
+   ```shell
+   git log --format=%s $LAST_TAG..origin/master | grep -oE '#[0-9]+\)$' | tr -d '#)' | sort
+   gh pr list -R apache/skywalking --state merged --search "milestone:$RELEASE_VERSION" --limit 1000 --json number --jq '.[].number' | sort
+   git log --format='%h %s' $LAST_TAG..origin/master | grep -vE '#[0-9]+\)$'
+   ```
+   The issues that the pull requests close need the milestone as well, see `Closes #<number>` in the descriptions.
+3. For each listed pull request, read the title, the description and the diff. The description states the user-visible
+   effect, any breaking change and the upgrade step. Check them against the diff, which is what ships.
+   ```shell
+   gh pr view <number> -R apache/skywalking --json title,body
+   git show <commit>
+   ```
+4. Create a branch from the commit of step 1, and read the entries that are there already. One of them can cover a listed
+   pull request, for example when several of them build one feature. One can also be out of date, for example an upgrade
+   step that a later pull request made unnecessary: correct it. Add the missing entries to the existing sections, at the
+   end of each, in the order the pull requests were merged:
+   - `Project`: build, CI, tests, dependencies and the release itself.
+   - `OAP Server`: everything that changes how the server behaves.
+   - `UI`: what users see in the web UI, such as the dashboards and menus of a new layer.
+   - `Documentation`: changes of the docs alone.
+
+   Write one bullet per user-visible change, with its **prose on one line** and sub-bullets for its parts. Pull requests
+   that build one feature share a bullet. A fix of something that was never released needs none.
+5. Start the bullet of a breaking change with `**Breaking Change**`, and end it with the upgrade step.
+6. Open a pull request with the changelog. Its description names the commit of `master` from step 1, and lists the pull
+   requests that got no entry, each with the reason.
+   A committer reviews every entry against its pull request, also when an AI agent wrote them.
+7. Right before you run the release script, check that nothing but the changelog landed since that commit, and add what is
+   missing in the same way. Start from the commit of step 1, not from the changelog's own commit: that one already
+   contains everything merged while its pull request was open.
+   ```shell
+   git fetch origin master
+   git log --oneline <commit of step 1>..origin/master
+   ```
+
 ## Run the release script
 
 The release script [`tools/releasing/release.sh`](https://github.com/apache/skywalking/blob/master/tools/releasing/release.sh) automates the following steps:
@@ -16,7 +70,8 @@ The release script [`tools/releasing/release.sh`](https://github.com/apache/skyw
 2. Check required tools (`gpg`, `svn`, `shasum`, `git`, `yq`, `gh`, `docker`), and that the Docker daemon is running
 3. Detect current version from `pom.xml`
 4. Calculate release version (strip `-SNAPSHOT`) and next version (bump minor)
-5. Clone the repository, build source and binary tarballs, GPG sign, SHA512 checksum. The source tarball is packed with
+5. Clone the repository, show the commit that becomes the release and ask whether the [changelog](#write-the-changelog)
+   covers everything up to it. Then build source and binary tarballs, GPG sign, SHA512 checksum. The source tarball is packed with
    GNU tar in a Linux container, not with the host's `tar`, so a release made on macOS carries no macOS metadata
    (extended-attribute headers or AppleDouble `._*` entries). Both tarballs are then unpacked with GNU tar in the same
    image, and the release stops before signing if tar prints any warning or finds a `._*` entry.
@@ -143,8 +198,7 @@ not theoretical: on `v10.4.0` the wrapped `DrainBalancer` entry renders as
 Before pasting, **collapse each bullet's prose onto a single line** (join its wrapped continuation
 lines). Nested sub-bullets (`  - …`) are **fine** — they are real list items and render as a clean nested
 list (this is how `v10.4.0` structures its multi-part entries); only *prose* continuation lines turn into
-`<br>`. Authoring `changes.md` entries this way in the first place — one line of prose per bullet, with
-sub-bullets for structure — avoids this step entirely.
+`<br>`. [Writing the changelog](#write-the-changelog) with one line of prose per bullet avoids this step entirely.
 
 ## Publish the Docker images
 
