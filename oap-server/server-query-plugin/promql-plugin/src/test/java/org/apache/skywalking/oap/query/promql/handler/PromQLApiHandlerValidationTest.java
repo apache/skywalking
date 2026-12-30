@@ -235,6 +235,36 @@ class PromQLApiHandlerValidationTest {
     }
 
     @Test
+    void comparisonUsesTheExactValue() throws Exception {
+        when(metricsQueryService.readMetricsValues(any(MetricsCondition.class), any(Duration.class)))
+            .thenAnswer(invocation -> metricValues(invocation.getArgument(1), 1));
+
+        JsonNode response = body(handler.query(
+            "service_cpm{service='serviceA', layer='GENERAL'} / 3 > 0.33",
+            Optional.of("2023-02-20T12:00:00Z"), Optional.empty()));
+
+        assertEquals("success", response.path("status").asText());
+        assertEquals("0.33", response.path("data").path("result").get(0).path("value").get(1).asText());
+    }
+
+    @Test
+    void rangeResponseIsRounded() throws Exception {
+        when(metricsQueryService.readMetricsValues(any(MetricsCondition.class), any(Duration.class)))
+            .thenAnswer(invocation -> metricValues(invocation.getArgument(1), 1));
+
+        JsonNode response = body(handler.query_range(
+            "service_cpm{service='serviceA', layer='GENERAL'} / 3",
+            "2023-02-20T12:00:00Z", "2023-02-20T12:02:00Z", Optional.empty(), Optional.empty()));
+
+        assertEquals("success", response.path("status").asText());
+        JsonNode values = response.path("data").path("result").get(0).path("values");
+        assertEquals(3, values.size(), response.toString());
+        for (JsonNode value : values) {
+            assertEquals("0.33", value.get(1).asText());
+        }
+    }
+
+    @Test
     void aggregationAfterArithmeticKeepsFinalResponseFormatting() throws Exception {
         when(metricsQueryService.readLabeledMetricsValues(
             any(MetricsCondition.class), anyList(), any(Duration.class)))
