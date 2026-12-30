@@ -144,9 +144,9 @@ public class IncreaseTest {
                     ).build()),
                     Result.success(SampleFamilyBuilder.newBuilder(
                         Sample.builder().name("http_success_request").labels(of("svc", "product"))
-                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(3D).name("http_success_request").build(),
+                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(1050D / 350.02D).name("http_success_request").build(),
                         Sample.builder().name("http_success_request").labels(of("svc", "catalog"))
-                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(4D).name("http_success_request").build()
+                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(1400D / 350.02D).name("http_success_request").build()
                     ).build())
                 ),
                 false,
@@ -201,9 +201,9 @@ public class IncreaseTest {
                     ).build()),
                     Result.success(SampleFamilyBuilder.newBuilder(
                         Sample.builder().name("http_success_request").labels(of("svc", "product"))
-                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(3D).name("http_success_request").build(),
+                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(540D / 180.02D).name("http_success_request").build(),
                         Sample.builder().name("http_success_request").labels(of("svc", "catalog"))
-                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(4D).name("http_success_request").build()
+                            .timestamp(parse("2020-09-11T11:19:31.02Z").toEpochMilli()).value(720D / 180.02D).name("http_success_request").build()
                     ).build())
                 ),
                 false,

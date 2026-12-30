@@ -91,6 +91,9 @@ public class NacosConfigWatcherRegister extends FetchingConfigWatcherRegister {
         return Optional.of(table);
     }
 
+    /**
+     * A failed read fails the sync, as the items missing from a returned group are deleted.
+     */
     @Override
     public Optional<GroupConfigTable> readGroupConfig(final Set<String> keys) {
         GroupConfigTable groupConfigTable = new GroupConfigTable();
@@ -102,19 +105,23 @@ public class NacosConfigWatcherRegister extends FetchingConfigWatcherRegister {
                 config = configService.getConfig(key, settings.getGroup(), 1000);
                 if (StringUtil.isNotEmpty(config)) {
                     String[] itemNames = config.split("\\n|\\r\\n");
-                    Arrays.stream(itemNames).map(String::trim).forEach(itemName -> {
+                    Arrays.stream(itemNames).map(String::trim).filter(StringUtil::isNotBlank).forEach(itemName -> {
                         String itemValue = null;
                         try {
                             itemValue = configService.getConfig(itemName, settings.getGroup(), 1000);
                         } catch (NacosException e) {
-                            log.error("Failed to register Nacos listener for dataId: {}", itemName, e);
+                            if (e.getErrCode() != NacosException.CLIENT_INVALID_PARAM) {
+                                throw new IllegalStateException("Failed to read Nacos dataId: " + itemName, e);
+                            }
+                            // Refused on every sync until the list is corrected, so it must not block the other items.
+                            log.error("Invalid Nacos dataId: {}, listed in: {}", itemName, key, e);
                         }
                         groupConfigItems.add(
                             new ConfigTable.ConfigItem(itemName, itemValue));
                     });
                 }
             } catch (NacosException e) {
-                log.error("Failed to register Nacos listener for dataId: {}", key, e);
+                throw new IllegalStateException("Failed to read Nacos dataId: " + key, e);
             }
         });
 

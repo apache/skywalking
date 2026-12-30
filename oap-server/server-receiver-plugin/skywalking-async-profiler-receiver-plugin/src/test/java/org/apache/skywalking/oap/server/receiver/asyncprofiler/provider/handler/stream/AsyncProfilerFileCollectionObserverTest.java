@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -46,6 +47,31 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 public class AsyncProfilerFileCollectionObserverTest {
+
+    @Test
+    public void createTempFileWithLongTaskIdAndPathSensitiveInstanceId() throws Exception {
+        String taskId = "task-" + "x".repeat(250);
+        IAsyncProfilerTaskQueryDAO taskDAO = mock(IAsyncProfilerTaskQueryDAO.class);
+        StreamObserver<AsyncProfilerCollectionResponse> responseObserver = mock(StreamObserver.class);
+        SourceReceiver sourceReceiver = mock(SourceReceiver.class);
+        when(taskDAO.getById(taskId)).thenReturn(AsyncProfilerTask.builder().id(taskId).build());
+        AsyncProfilerFileCollectionObserver observer = new AsyncProfilerFileCollectionObserver(
+            taskDAO, responseObserver, sourceReceiver, 1024);
+
+        observer.onNext(metadata(taskId, "instance/with/path-sensitive-characters", 10));
+        Path tempFile = getTempFile(observer);
+
+        assertNotNull(tempFile);
+        assertTrue(Files.exists(tempFile));
+        assertTrue(tempFile.getFileName().toString().startsWith("async-profiler-"));
+        ArgumentCaptor<AsyncProfilerCollectionResponse> captor =
+            ArgumentCaptor.forClass(AsyncProfilerCollectionResponse.class);
+        verify(responseObserver).onNext(captor.capture());
+        assertEquals(AsyncProfilingStatus.PROFILING_SUCCESS, captor.getValue().getType());
+
+        observer.onError(Status.CANCELLED.asRuntimeException());
+        assertFalse(Files.exists(tempFile));
+    }
 
     @Test
     public void rejectContentExceedingDeclaredSizeAndDeleteTempFile() throws Exception {
@@ -145,10 +171,14 @@ public class AsyncProfilerFileCollectionObserverTest {
     }
 
     private static AsyncProfilerData metadata(String taskId, int contentSize) {
+        return metadata(taskId, "instance", contentSize);
+    }
+
+    private static AsyncProfilerData metadata(String taskId, String instanceId, int contentSize) {
         return AsyncProfilerData.newBuilder()
                                 .setMetaData(AsyncProfilerMetaData.newBuilder()
                                                                   .setService("service")
-                                                                  .setServiceInstance("instance")
+                                                                  .setServiceInstance(instanceId)
                                                                   .setTaskId(taskId)
                                                                   .setType(AsyncProfilingStatus.PROFILING_SUCCESS)
                                                                   .setContentSize(contentSize)

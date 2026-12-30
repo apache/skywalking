@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.skywalking.mqe.rt.operation.aggregatelabels.AggregateLabelsFunc;
@@ -118,29 +119,22 @@ public class PromOpUtils {
         rangeResult.setRangeExpression(result.isRangeExpression());
         AggregateLabelsFuncFactory factory = getAggregateFuncFactory(funcType);
         groupedResult.forEach((labels, dataList) -> {
-            if (dataList.isEmpty()) {
-                return;
-            }
-            List<TimeValuePair> combineTo = dataList.get(0).getValues();
-            for (int i = 0; i < combineTo.size(); i++) {
-                AggregateLabelsFunc aggregateLabelsFunc = factory.getAggregateLabelsFunc();
-                for (MetricRangeData rangeData : dataList) {
-                    TimeValuePair toCombine = rangeData.getValues().get(i);
-                    if (StringUtil.isNotBlank(toCombine.getValue())) {
-                        aggregateLabelsFunc.combine(Double.parseDouble(toCombine.getValue()));
+            // Filtering can leave each series with a different set of timestamps.
+            Map<Long, AggregateLabelsFunc> byTime = new TreeMap<>();
+            for (MetricRangeData data : dataList) {
+                for (TimeValuePair point : data.getValues()) {
+                    if (StringUtil.isNotBlank(point.getValue())) {
+                        byTime.computeIfAbsent(point.getTime(), time -> factory.getAggregateLabelsFunc())
+                              .combine(Double.parseDouble(point.getValue()));
                     }
                 }
-
-                TimeValuePair timeValuePair = combineTo.get(i);
-                Double aggResult = aggregateLabelsFunc.getResult();
-                if (aggResult != null) {
-                    timeValuePair.setValue(aggResult.toString());
-                }
             }
+            List<TimeValuePair> values = new ArrayList<>(byTime.size());
+            byTime.forEach((time, aggregate) -> values.add(new TimeValuePair(time, aggregate.getResult().toString())));
             MetricRangeData rangeData = new MetricRangeData();
             rangeData.setMetric(new MetricInfo(null));
             rangeData.getMetric().setLabels(labels);
-            rangeData.setValues(combineTo);
+            rangeData.setValues(values);
             rangeResult.getMetricDataList().add(rangeData);
         });
 

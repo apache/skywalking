@@ -304,6 +304,10 @@ public class OpenTelemetryMetricRequestProcessor implements Service, MalConverte
         final List<Long> bucketCounts,
         final List<Double> explicitBounds) {
 
+        // OTLP allows a histogram without buckets, of which only the count and the sum are known.
+        if (bucketCounts.isEmpty()) {
+            return Collections.emptyMap();
+        }
         final Map<Double, Long> result = new HashMap<>();
         for (int i = 0; i < explicitBounds.size(); i++) {
             result.put(explicitBounds.get(i), bucketCounts.get(i));
@@ -359,7 +363,10 @@ public class OpenTelemetryMetricRequestProcessor implements Service, MalConverte
             }
             result.put(upperBound, positiveBucketCounts.get(i));
         }
-        result.put(Double.POSITIVE_INFINITY, positiveBucketCounts.get(positiveBucketCounts.size() - 1));
+        // There are no positive buckets when every value was zero or negative.
+        if (!positiveBucketCounts.isEmpty()) {
+            result.put(Double.POSITIVE_INFINITY, positiveBucketCounts.get(positiveBucketCounts.size() - 1));
+        }
         return result;
     }
 
