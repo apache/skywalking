@@ -569,7 +569,7 @@ following **L4**/**L7** metric contents.
 | Name                  | Remarks                                                                     | Group Key | Type   |
 |-----------------------|-----------------------------------------------------------------------------|-----------|--------|
 | verdict               | The metrics verdict from Flow. The value may be `forwarded` and `dropped`.  |           | string |
-| type                  | The metrics type from Flow. The value may be `tcp`, `http`, `dns`, `kakfa`. |           | string |
+| type                  | The metrics type from Flow. The value may be `tcp`, `http`, `dns`, `kafka`. |           | string |
 | direction             | The metrics direction from Flow. The value may be `ingress` and `egress`.   |           | string |
 | dropReason            | When the verdict is `dropped`, the drop reason would be recorded.           |           | string |
 | http.url              | The URL of the HTTP request.                                                |           | string |
@@ -577,7 +577,7 @@ following **L4**/**L7** metric contents.
 | http.protocol         | The protocol of the HTTP request.                                           |           | string |
 | http.method           | The method of the HTTP request.                                             |           | string |
 | kafka.errorCode       | The error code of the Kafka request.                                        |           | int    |
-| kafka.errorCodeString | The error code explaination of the Kafka request.                           |           | string |
+| kafka.errorCodeString | The error code explanation of the Kafka request.                           |           | string |
 | kafka.apiVersion      | The API version of the Kafka request.                                       |           | string |
 | kafka.apiKey          | The API key of the Kafka request.                                           |           | string |
 | kafka.correlationId   | The correlation ID of the Kafka request.                                    |           | string |
@@ -585,7 +585,7 @@ following **L4**/**L7** metric contents.
 | dns.domain            | The domain of the DNS request.                                              |           | string |
 | dns.queryType         | The query type of the DNS request.                                          |           | string |
 | dns.rcode             | The response code of the DNS request.                                       |           | int    |
-| dns.recodeString      | The response code explaination of the DNS request.                          |           | string |
+| dns.recodeString      | The response code explanation of the DNS request.                          |           | string |
 | dns.ttl               | The TTL of the DNS request.                                                 |           | int    |
 | dns.ipCount           | The count of the IP addresses of the DNS responsed.                         |           | int    |
 | duration              | The duration(millisecond) of the L7 response.                               |           | long   |
