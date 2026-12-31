@@ -591,6 +591,103 @@ public class RunningRuleTest {
     }
 
     @Test
+    public void testRecoverAfterMetricsStop() throws IllegalExpressionException {
+        // The rule matches as long as the only value is in the window, in the minutes 0 to 2.
+        assertRecoveryAfterMetricsStop(0, 0, 3, 3);
+        // Fires once, the silence is over at the minute 4.
+        assertRecoveryAfterMetricsStop(3, 0, 1, 4);
+        // The observation starts with the first mismatch at the minute 3.
+        assertRecoveryAfterMetricsStop(0, 2, 3, 5);
+        assertRecoveryAfterMetricsStop(5, 2, 1, 6);
+    }
+
+    private void assertRecoveryAfterMetricsStop(final int silencePeriod,
+                                                final int recoveryObservationPeriod,
+                                                final int expectedFirings,
+                                                final int expectedRecoveryMinute) throws IllegalExpressionException {
+        final AlarmRule alarmRule = new AlarmRule(null);
+        alarmRule.setAlarmRuleName("endpoint_percent_rule");
+        alarmRule.setExpression("sum(endpoint_percent < 75) >= 1");
+        alarmRule.setPeriod(3);
+        alarmRule.setSilencePeriod(silencePeriod);
+        alarmRule.setRecoveryObservationPeriod(recoveryObservationPeriod);
+        alarmRule.setTags(Collections.emptyMap());
+        final RunningRule runningRule = new RunningRule(alarmRule, null);
+
+        final DateTime now = DateTime.now();
+        runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(now.getMillis()), 70));
+
+        int firings = 0;
+        String lastFiringUuid = null;
+        for (int minute = 0; minute <= expectedRecoveryMinute; minute++) {
+            runningRule.moveTo(now.plusMinutes(minute).toLocalDateTime());
+            final List<AlarmMessage> messages = runningRule.check();
+            for (final AlarmMessage firing : getAlarmFiringMessageList(messages)) {
+                firings++;
+                lastFiringUuid = firing.getUuid();
+            }
+            final List<AlarmMessage> recoveries = getAlarmRecoveryMessageList(messages);
+            Assertions.assertEquals(minute == expectedRecoveryMinute ? 1 : 0, recoveries.size(),
+                                    "Recovery at minute " + minute);
+            if (!recoveries.isEmpty()) {
+                Assertions.assertEquals(lastFiringUuid, recoveries.get(0).getUuid());
+            }
+        }
+        Assertions.assertEquals(expectedFirings, firings);
+
+        runningRule.moveTo(now.plusMinutes(expectedRecoveryMinute + 1).toLocalDateTime());
+        Assertions.assertTrue(runningRule.check().isEmpty());
+        Assertions.assertTrue(runningRule.getWindows().isEmpty(), "The window is removed after the recovery");
+    }
+
+    @Test
+    public void testRecoverOnceWhenEntityReturnsWithOpenAlarm() throws IllegalExpressionException {
+        final AlarmRule alarmRule = new AlarmRule(null);
+        alarmRule.setAlarmRuleName("endpoint_percent_rule");
+        alarmRule.setExpression("sum(endpoint_percent < 75) >= 1");
+        alarmRule.setPeriod(3);
+        alarmRule.setSilencePeriod(5);
+        alarmRule.setTags(Collections.emptyMap());
+        final RunningRule runningRule = new RunningRule(alarmRule, null);
+
+        final DateTime now = DateTime.now();
+        runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(now.getMillis()), 70));
+        for (int minute = 0; minute <= 8; minute++) {
+            final DateTime time = now.plusMinutes(minute);
+            // The window is empty at the minute 3, the entity is back and healthy from the minute 4.
+            if (minute >= 4) {
+                runningRule.in(
+                    getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(time.getMillis()), 80));
+            }
+            runningRule.moveTo(time.toLocalDateTime());
+            final List<AlarmMessage> messages = runningRule.check();
+            Assertions.assertEquals(minute == 0 ? 1 : 0, getAlarmFiringMessageList(messages).size(),
+                                    "Firing at minute " + minute);
+            Assertions.assertEquals(minute == 6 ? 1 : 0, getAlarmRecoveryMessageList(messages).size(),
+                                    "Recovery at minute " + minute);
+        }
+        Assertions.assertEquals(1, runningRule.getWindows().size());
+    }
+
+    @Test
+    public void testWindowWithoutAlarmIsRemovedAfterMetricsStop() throws IllegalExpressionException {
+        final AlarmRule alarmRule = new AlarmRule(null);
+        alarmRule.setAlarmRuleName("endpoint_percent_rule");
+        alarmRule.setExpression("sum(endpoint_percent < 75) >= 1");
+        alarmRule.setPeriod(3);
+        alarmRule.setTags(Collections.emptyMap());
+        final RunningRule runningRule = new RunningRule(alarmRule, null);
+
+        final DateTime now = DateTime.now();
+        runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(now.getMillis()), 80));
+        for (int minute = 0; minute <= 3; minute++) {
+            runningRule.moveTo(now.plusMinutes(minute).toLocalDateTime());
+            Assertions.assertTrue(runningRule.check().isEmpty());
+            Assertions.assertEquals(minute == 3, runningRule.getWindows().isEmpty());
+        }
+    }
+
+    @Test
     public void testExclude() throws IllegalExpressionException {
         AlarmRule alarmRule = new AlarmRule(null);
         alarmRule.setAlarmRuleName("endpoint_percent_rule");

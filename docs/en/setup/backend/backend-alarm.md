@@ -44,6 +44,8 @@ By default, it works in the same manner as **period**. The same Alarm (having th
 The default value is 0, which means immediate recovery notification when the condition becomes false. 
 **Notice:** because the alarm will not be triggered again during the silence period, recovery won't be triggered during the silence period after an alarm is fired. It will be in the OBSERVING_RECOVERY state, the recovery will be triggered only after the silence period is over and the condition remains false for the specified observation periods.
 
+If the entity stops reporting, such as an instance that is gone, the condition is false once the period has no values left. An alarm that is still open then recovers in the same way.
+
 
 Such as for a metric, there is a shifting window as following at T7.
 

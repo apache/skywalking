@@ -250,7 +250,8 @@ public class RunningRule {
         List<AlarmEntity> expiredEntityList = new ArrayList<>();
 
         windows.forEach((alarmEntity, window) -> {
-            if (window.isExpired()) {
+            // A window with an open alarm is kept until the alarm recovers, as an empty window is a mismatch.
+            if (window.isExpired() && !window.hasOpenAlarm()) {
                 expiredEntityList.add(alarmEntity);
                 if (log.isTraceEnabled()) {
                     log.trace("RuleName:{} AlarmEntity {} {} {} expired", ruleName, alarmEntity.getName(),
@@ -519,6 +520,13 @@ public class RunningRule {
                 }
             }
             return true;
+        }
+
+        /**
+         * @return true if an alarm was sent and its recovery wasn't
+         */
+        private boolean hasOpenAlarm() {
+            return lastAlarmMessage != null;
         }
 
         public void scanWindowValues(Consumer<LinkedList<Map<String, Metrics>>> scanFunction) {
