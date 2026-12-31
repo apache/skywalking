@@ -13,6 +13,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# The checks of the cluster need data on both nodes. OAP picks the node of an entry by its hash: with this name, the entry of the
+# instance and its meter go to different nodes. With test-instance, the name that the sender uses, both go to the same node.
+expPrefix: tag({tags -> tags.instance = 'test-instance-a'})
 expSuffix: instance(['service'], ['instance'], Layer.GENERAL)
 metricPrefix: test_meter_downsampling
 metricsRules:

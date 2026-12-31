@@ -79,6 +79,16 @@ public abstract class Meter extends Metrics implements WithMetadata {
     public abstract String getEntityId();
 
     /**
+     * An alarm rule is evaluated on one OAP node, from the metrics that are aggregated there. So this has to return the
+     * same value as the OAL metrics of the same entity (remoteHashCode.ftl of oal-rt), or a rule that combines both
+     * never has all its metrics on one node of a cluster.
+     */
+    @Override
+    public int remoteHashCode() {
+        return 31 * 17 + getEntityId().hashCode();
+    }
+
+    /**
      * This method is called in {@link MeterSystem#create} process through dynamic Java codes.
      *
      * @param metricName metric name

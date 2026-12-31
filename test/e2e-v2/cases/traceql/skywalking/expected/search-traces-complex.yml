@@ -32,6 +32,7 @@ traces:
         spans:
           {{- contains .spans }}
           - spanID: {{ notEmpty .spanID }}
+            name: POST:/users
             startTimeUnixNano: "{{ .startTimeUnixNano }}"
             durationNanos: "{{ .durationNanos }}"
             attributes:

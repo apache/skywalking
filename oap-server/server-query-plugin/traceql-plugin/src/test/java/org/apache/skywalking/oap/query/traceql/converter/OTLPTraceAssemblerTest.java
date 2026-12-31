@@ -164,6 +164,19 @@ class OTLPTraceAssemblerTest {
     }
 
     @Test
+    void shouldListTheNameOfEachSpan() {
+        final Span root = span(ROOT_SPAN_ID, ByteString.EMPTY, "GET /", 1_000_000L, 4_000_000L).build();
+        final Span child = span(CHILD_SPAN_ID, ROOT_SPAN_ID, "Checkout", 2_000_000L, 3_000_000L).build();
+
+        final SearchResponse response = OTLPTraceAssembler.toSearchResponse(
+            List.of(List.of(stored(CHECKOUT, GRPC_SCOPE, child), stored(FRONTEND, HTTP_SCOPE, root))), Set.of(), null, 0);
+
+        final List<SearchResponse.Span> spans = response.getTraces().get(0).getSpanSets().get(0).getSpans();
+        assertEquals("Checkout", spans.get(0).getName());
+        assertEquals("GET /", spans.get(1).getName());
+    }
+
+    @Test
     void shouldKeepAnAttributeTypeOnlyWhenEveryListedSpanSharesIt() {
         final Span root = span(ROOT_SPAN_ID, ByteString.EMPTY, "GET /", 1_000_000L, 4_000_000L)
             .addAttributes(KeyValue.newBuilder().setKey("http.response.status_code").setValue(AnyValue.newBuilder().setIntValue(200)))

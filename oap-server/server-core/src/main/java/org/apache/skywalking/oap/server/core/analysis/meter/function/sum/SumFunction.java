@@ -111,11 +111,6 @@ public abstract class SumFunction extends Meter implements AcceptableValue<Long>
     }
 
     @Override
-    public int remoteHashCode() {
-        return getEntityId().hashCode();
-    }
-
-    @Override
     public void deserialize(final RemoteData remoteData) {
         setValue(remoteData.getDataLongs(0));
         setTimeBucket(remoteData.getDataLongs(1));

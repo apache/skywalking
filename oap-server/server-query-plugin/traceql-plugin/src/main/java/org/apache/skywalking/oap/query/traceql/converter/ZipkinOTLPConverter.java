@@ -495,6 +495,7 @@ public class ZipkinOTLPConverter {
                                                                        Set<String> allSpanAttrKeys) {
         SearchResponse.Span span = new SearchResponse.Span();
         span.setSpanID(zipkinSpan.id());
+        span.setName(zipkinSpan.name() != null ? zipkinSpan.name() : "");
 
         if (zipkinSpan.timestampAsLong() != 0) {
             span.setStartTimeUnixNano(String.valueOf(
