@@ -74,6 +74,7 @@ public class AlarmCore {
             try {
                 final List<AlarmMessage> alarmMessageList = new ArrayList<>(30);
                 LocalDateTime checkTime = LocalDateTime.now();
+                followLocalTimeBack(checkTime);
                 int minutes = Minutes.minutesBetween(lastExecuteTime, checkTime).getMinutes();
                 boolean[] hasExecute = new boolean[]{false};
                 alarmRulesWatcher.getRunningContext().values().forEach(ruleList -> ruleList.forEach(runningRule -> {
@@ -119,6 +120,21 @@ public class AlarmCore {
                 }
             }
         }, 10, 10, TimeUnit.SECONDS);
+    }
+
+    /**
+     * The local time goes back when the daylight saving time ends, or when the clock of the OAP server is corrected.
+     * Go on from the new local time then, otherwise no rule is checked until it has passed the last execute time again.
+     */
+    private void followLocalTimeBack(final LocalDateTime checkTime) {
+        if (Minutes.minutesBetween(lastExecuteTime, checkTime).getMinutes() >= 0) {
+            return;
+        }
+        final LocalDateTime previousMinute = checkTime.withSecondOfMinute(0).withMillisOfSecond(0).minusMinutes(1);
+        LOGGER.info("The local time went back from {} to {}, the alarm rules follow it", lastExecuteTime, checkTime);
+        alarmRulesWatcher.getRunningContext().values().forEach(
+            ruleList -> ruleList.forEach(runningRule -> runningRule.moveBackTo(previousMinute)));
+        lastExecuteTime = previousMinute;
     }
 
     public static List<AlarmMessage> getAlarmFiringMessageList(List<AlarmMessage> alarmMessageList) {

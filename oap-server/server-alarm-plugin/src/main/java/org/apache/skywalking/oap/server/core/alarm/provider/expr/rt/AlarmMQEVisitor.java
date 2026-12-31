@@ -197,7 +197,10 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
     }
 
     private void initMetricsValues() {
+        int index = 0;
         for (Map<String, Metrics> metricsMap : metricsValues) {
+            // Not the time bucket of the metric, it is after the end time if the local time went back since then
+            final String time = windowTimes.get(index++);
             if (metricsMap == null) {
                 continue;
             }
@@ -205,14 +208,14 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
                 String metricName = entry.getKey();
                 Metrics metrics = entry.getValue();
                 if (metrics instanceof LongValueHolder) {
-                    initCommonMetricValues(metricName, ((LongValueHolder) metrics).getValue(), metrics.getTimeBucket());
+                    initCommonMetricValues(metricName, ((LongValueHolder) metrics).getValue(), time);
                 } else if (metrics instanceof IntValueHolder) {
-                    initCommonMetricValues(metricName, ((IntValueHolder) metrics).getValue(), metrics.getTimeBucket());
+                    initCommonMetricValues(metricName, ((IntValueHolder) metrics).getValue(), time);
                 } else if (metrics instanceof DoubleValueHolder) {
-                    initCommonMetricValues(metricName, ((DoubleValueHolder) metrics).getValue(), metrics.getTimeBucket());
+                    initCommonMetricValues(metricName, ((DoubleValueHolder) metrics).getValue(), time);
                 } else if (metrics instanceof LabeledValueHolder) {
                     DataTable values = ((LabeledValueHolder) metrics).getValue();
-                    initLabeledMetricValues(metricName, values, metrics.getTimeBucket());
+                    initLabeledMetricValues(metricName, values, time);
                 } else {
                     log.warn("Unsupported metrics {}", metricName);
                     return;
@@ -221,17 +224,17 @@ public class AlarmMQEVisitor extends MQEVisitorBase {
         }
     }
 
-    private void initCommonMetricValues(String metricName, double value, long timeBucket) {
+    private void initCommonMetricValues(String metricName, double value, String time) {
         Map<String, Double> timeValues = commonValuesMap.computeIfAbsent(
             metricName, v -> new HashMap<>());
-        timeValues.put(String.valueOf(timeBucket), value);
+        timeValues.put(time, value);
     }
 
     private void initLabeledMetricValues(String metricName,
-                                         DataTable values, long timeBucket) {
+                                         DataTable values, String time) {
         Map<String, DataTable> timeValues = labeledValuesMap.computeIfAbsent(
             metricName, v -> new HashMap<>());
-        timeValues.put(String.valueOf(timeBucket), values);
+        timeValues.put(time, values);
     }
 
     private List<MQEValues> buildMqeValuesList(Map<String, Double> timeValues) {

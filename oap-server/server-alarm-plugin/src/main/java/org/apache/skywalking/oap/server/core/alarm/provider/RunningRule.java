@@ -33,6 +33,7 @@ import org.apache.skywalking.oap.server.core.alarm.AlarmMessage;
 import org.apache.skywalking.oap.server.core.alarm.AlarmRecoveryMessage;
 import org.apache.skywalking.oap.server.core.alarm.MetaInAlarm;
 import org.apache.skywalking.oap.server.core.alarm.provider.expr.rt.AlarmMQEVisitor;
+import org.apache.skywalking.oap.server.core.analysis.ServerClock;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
 import org.apache.skywalking.oap.server.core.analysis.metrics.DataTable;
 import org.apache.skywalking.oap.server.core.analysis.metrics.DoubleValueHolder;
@@ -243,6 +244,15 @@ public class RunningRule {
     }
 
     /**
+     * Continue the windows from an earlier local time, with their values and the states of their alarms.
+     *
+     * @param targetTime the minute before the current one
+     */
+    void moveBackTo(final LocalDateTime targetTime) {
+        windows.values().forEach(window -> window.moveBackTo(targetTime));
+    }
+
+    /**
      * Check the conditions, decide to whether trigger alarm.
      */
     public List<AlarmMessage> check() {
@@ -350,6 +360,18 @@ public class RunningRule {
             }
             if (log.isTraceEnabled()) {
                 log.trace("Move window {}", transformValues(values));
+            }
+        }
+
+        private void moveBackTo(final LocalDateTime target) {
+            lock.lock();
+            try {
+                // A window created since the local time went back is at the current minute, or at the one accepted ahead
+                if (endTime != null && endTime.isAfter(target.plusMinutes(1 + ServerClock.TOLERATED_MINUTES_AHEAD))) {
+                    endTime = target;
+                }
+            } finally {
+                lock.unlock();
             }
         }
 
