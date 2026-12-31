@@ -24,9 +24,12 @@ import org.apache.skywalking.oap.query.traceql.entity.SearchResponse;
 import org.apache.skywalking.oap.query.traceql.rt.TraceQLQueryParams;
 import org.apache.skywalking.oap.server.core.query.type.KeyValue;
 import org.apache.skywalking.oap.server.core.query.type.Span;
+import org.apache.skywalking.oap.server.core.query.type.Trace;
 import org.apache.skywalking.oap.server.core.query.type.trace.v2.TraceList;
 import org.apache.skywalking.oap.server.core.query.type.trace.v2.TraceV2;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -113,5 +116,28 @@ class SkyWalkingOTLPConverterTest {
 
         assertEquals(2, response.getTraces().get(0).getSpanSets().get(0).getSpans().size());
         assertEquals(2, response.getTraces().get(0).getSpanSets().get(0).getMatched());
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "NULL", value = {
+        "POST:/charge, Entry, POST:/charge",
+        "'', Local, Local",
+        "NULL, Exit, Exit",
+        "NULL, NULL, unknown"
+    })
+    void shouldListASpanWithTheNameItOpensWith(final String endpoint, final String type, final String name) throws Exception {
+        final Span span = span("s1-1", true, "checkout", endpoint, type, 1_000L, 1_400L, false);
+        final TraceV2 listed = new TraceV2();
+        listed.getSpans().add(span);
+        final TraceList traceList = new TraceList(null);
+        traceList.getTraces().add(listed);
+        final Trace opened = new Trace();
+        opened.getSpans().add(span);
+
+        final SearchResponse response = SkyWalkingOTLPConverter.convertTraceListToSearchResponse(traceList, Set.of(), null, 0);
+
+        assertEquals(name, response.getTraces().get(0).getSpanSets().get(0).getSpans().get(0).getName());
+        assertEquals(name, SkyWalkingOTLPConverter.convertToProtobuf("0a1b", opened).getTrace().getResourceSpans(0)
+                                                  .getScopeSpans(0).getSpans(0).getName());
     }
 }
