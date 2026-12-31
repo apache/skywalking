@@ -33,8 +33,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
@@ -97,8 +99,10 @@ public class LogQLApiHandler {
         }
 
         Duration duration = DurationUtils.timestamp2Duration(nano2Millis(start), nano2Millis(end));
+        Set<String> normalizedLabels = new LinkedHashSet<>();
         tagAutoCompleteQueryService.queryTagAutocompleteKeys(TagAutoCompleteQueryService.logTagTypes(null), duration)
-                                   .forEach(tag -> labelsQueryRsp.getData().add(tag));
+                                   .forEach(tag -> normalizedLabels.add(toLokiLabelName(tag)));
+        labelsQueryRsp.getData().addAll(normalizedLabels);
 
         return successResponse(labelsQueryRsp);
     }
@@ -116,7 +120,9 @@ public class LogQLApiHandler {
         }
 
         Duration duration = DurationUtils.timestamp2Duration(nano2Millis(start), nano2Millis(end));
-        tagAutoCompleteQueryService.queryTagAutocompleteValues(TagAutoCompleteQueryService.logTagTypes(null), labelName, duration)
+        String resolvedTagKey = resolveTagKey(labelName, queryLogTagKeys(duration));
+        tagAutoCompleteQueryService.queryTagAutocompleteValues(
+                                       TagAutoCompleteQueryService.logTagTypes(null), resolvedTagKey, duration)
                                    .forEach(value -> response.getData().add(value));
 
         return successResponse(response);
@@ -171,13 +177,16 @@ public class LogQLApiHandler {
             traceScopeCondition.setTraceId(traceId);
         }
 
-        List<Tag> tags = labelMap.entrySet().stream()
+        Duration duration = DurationUtils.timestamp2Duration(nano2Millis(start), nano2Millis(end));
+
+        List<Map.Entry<String, String>> customLabelEntries = labelMap.entrySet().stream()
                                  // labels in stream selector all belongs to log tag except labels define in LabelName
                                  .filter(entry -> !LabelName.containsLabel(entry.getKey()))
-                                 .map(entry -> new Tag(entry.getKey(), entry.getValue()))
                                  .collect(Collectors.toList());
-
-        Duration duration = DurationUtils.timestamp2Duration(nano2Millis(start), nano2Millis(end));
+        Set<String> storedTagKeys = customLabelEntries.isEmpty() ? Set.of() : queryLogTagKeys(duration);
+        List<Tag> tags = customLabelEntries.stream()
+                                 .map(entry -> new Tag(resolveTagKey(entry.getKey(), storedTagKeys), entry.getValue()))
+                                 .collect(Collectors.toList());
 
         Logs logs = logQueryService.queryLogs(
             serviceId,
@@ -228,6 +237,41 @@ public class LogQLApiHandler {
             });
 
         return successResponse(logRangeQueryRsp);
+    }
+
+    static String toLokiLabelName(final String tagKey) {
+        if (StringUtil.isEmpty(tagKey)) {
+            return tagKey;
+        }
+        StringBuilder sb = new StringBuilder(tagKey.length());
+        for (int i = 0; i < tagKey.length(); i++) {
+            char c = tagKey.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '_') {
+                sb.append(c);
+            } else {
+                sb.append('_');
+            }
+        }
+        return sb.toString();
+    }
+
+    private Set<String> queryLogTagKeys(final Duration duration) throws IOException {
+        Set<String> keys = tagAutoCompleteQueryService.queryTagAutocompleteKeys(
+            TagAutoCompleteQueryService.logTagTypes(null), duration);
+        return keys == null ? Set.of() : keys;
+    }
+
+    private String resolveTagKey(final String labelName, final Set<String> storedTagKeys) {
+        if (storedTagKeys.isEmpty() || storedTagKeys.contains(labelName)) {
+            return labelName;
+        }
+        for (String storedKey : storedTagKeys) {
+            if (labelName.equals(toLokiLabelName(storedKey))) {
+                return storedKey;
+            }
+        }
+        return labelName;
     }
 
     private long nano2Millis(Long nanosecond) {

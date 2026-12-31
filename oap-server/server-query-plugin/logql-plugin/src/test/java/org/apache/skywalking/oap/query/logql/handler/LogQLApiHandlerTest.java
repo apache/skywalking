@@ -24,9 +24,13 @@ import com.linecorp.armeria.common.AggregatedHttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.server.Server;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.apache.skywalking.oap.server.core.CoreModule;
+import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
 import org.apache.skywalking.oap.server.core.query.LogQueryService;
 import org.apache.skywalking.oap.server.core.query.TagAutoCompleteQueryService;
 import org.apache.skywalking.oap.server.core.query.type.Log;
@@ -37,9 +41,13 @@ import org.apache.skywalking.oap.server.library.module.ModuleServiceHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class LogQLApiHandlerTest {
@@ -89,6 +97,67 @@ class LogQLApiHandlerTest {
 
         Assertions.assertEquals(1, results.size());
         Assertions.assertEquals(2, results.get(0).path("values").size());
+    }
+
+    @Test
+    void mapsDottedAndHyphenatedTagKeysToLokiCompatibleLabelsAcrossApi() throws Exception {
+        final LogQueryService logQueryService = Mockito.mock(LogQueryService.class);
+        final TagAutoCompleteQueryService tagQueryService = Mockito.mock(TagAutoCompleteQueryService.class);
+        final Set<String> storedTags = new LinkedHashSet<>(List.of("http.status_code", "x-request-id", "level"));
+        when(tagQueryService.queryTagAutocompleteKeys(anyList(), any())).thenReturn(storedTags);
+        when(tagQueryService.queryTagAutocompleteValues(anyList(), eq("http.status_code"), any()))
+            .thenReturn(new LinkedHashSet<>(List.of("200", "500")));
+        when(logQueryService.queryLogs(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(new Logs());
+
+        final ModuleManager moduleManager = Mockito.mock(ModuleManager.class);
+        final ModuleProviderHolder providerHolder = Mockito.mock(ModuleProviderHolder.class);
+        final ModuleServiceHolder serviceHolder = Mockito.mock(ModuleServiceHolder.class);
+        when(moduleManager.find(CoreModule.NAME)).thenReturn(providerHolder);
+        when(providerHolder.provider()).thenReturn(serviceHolder);
+        when(serviceHolder.getService(LogQueryService.class)).thenReturn(logQueryService);
+        when(serviceHolder.getService(TagAutoCompleteQueryService.class)).thenReturn(tagQueryService);
+
+        server = Server.builder()
+                       .http(0)
+                       .annotatedService(new LogQLApiHandler(moduleManager))
+                       .build();
+        server.start().join();
+        final WebClient client = WebClient.of("http://127.0.0.1:" + server.activeLocalPort());
+
+        final AggregatedHttpResponse labelsRsp = client
+            .get("/loki/api/v1/labels?start=1000000000&end=2000000000")
+            .aggregate()
+            .get(10, TimeUnit.SECONDS);
+        Assertions.assertEquals(HttpStatus.OK, labelsRsp.status());
+        final JsonNode labelsData = MAPPER.readTree(labelsRsp.contentUtf8()).path("data");
+        Assertions.assertEquals(3, labelsData.size());
+        Assertions.assertEquals("http_status_code", labelsData.get(0).asText());
+        Assertions.assertEquals("x_request_id", labelsData.get(1).asText());
+        Assertions.assertEquals("level", labelsData.get(2).asText());
+
+        final AggregatedHttpResponse valuesRsp = client
+            .get("/loki/api/v1/label/http_status_code/values?start=1000000000&end=2000000000")
+            .aggregate()
+            .get(10, TimeUnit.SECONDS);
+        Assertions.assertEquals(HttpStatus.OK, valuesRsp.status());
+        final JsonNode valuesData = MAPPER.readTree(valuesRsp.contentUtf8()).path("data");
+        Assertions.assertEquals(2, valuesData.size());
+        Assertions.assertEquals("200", valuesData.get(0).asText());
+        Assertions.assertEquals("500", valuesData.get(1).asText());
+
+        final AggregatedHttpResponse rangeRsp = client
+            .get("/loki/api/v1/query_range?query=%7Bservice%3D%22shop%22%2C%20http_status_code%3D%22500%22%7D"
+                + "&start=1000000000&end=2000000000&limit=10&direction=BACKWARD")
+            .aggregate()
+            .get(10, TimeUnit.SECONDS);
+        Assertions.assertEquals(HttpStatus.OK, rangeRsp.status());
+
+        @SuppressWarnings("unchecked")
+        final ArgumentCaptor<List<Tag>> tagsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(logQueryService).queryLogs(
+            any(), any(), any(), any(), any(), any(), any(), tagsCaptor.capture(), any(), any());
+        Assertions.assertEquals(List.of(new Tag("http.status_code", "500")), tagsCaptor.getValue());
     }
 
     private JsonNode query(final Log first, final Log second) throws Exception {
