@@ -291,7 +291,14 @@ final class OTLPZipkinTraceStorage implements OTLPTraceStorage {
             }
         }
         if (StringUtil.isNotEmpty(tmpVal = getAndPutRedundantKey(resourceTags, portKey, redundantKeys))) {
-            builder.port(Integer.parseInt(tmpVal));
+            try {
+                final int port = Integer.parseInt(tmpVal.trim());
+                if (port > 0 && port <= 65535) {
+                    builder.port(port);
+                }
+            } catch (NumberFormatException ignored) {
+                // An invalid semantic-convention attribute must not drop the span.
+            }
         }
         if (StringUtil.isEmpty(serviceName) && !ipParseSuccess) {
             return null;
