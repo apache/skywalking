@@ -501,6 +501,11 @@ public class InspectRestHandler {
                 "start / end must follow the step's date format (DAY: yyyy-MM-dd, HOUR: yyyy-MM-dd HH, "
                     + "MINUTE: yyyy-MM-dd HHmm): " + e.getMessage());
         }
+        try {
+            duration.assembleDurationPoints();
+        } catch (UnexpectedException e) {
+            return error(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
 
         final ExpressionResult result;
         try {

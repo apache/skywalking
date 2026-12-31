@@ -33,6 +33,8 @@ class InspectValuesValidationTest {
         "\"entity\":{\"scope\":\"Service\",\"serviceName\":\"svc\",\"normal\":true}";
     private static final String FOREIGN =
         "\"foreignMetrics\":[{\"name\":\"unknown_metric\",\"valueColumn\":\"value\",\"valueType\":\"DOUBLE\"}]";
+    private static final String RANGE_LIMIT_MESSAGE =
+        "Duration data error, the range between the start time and the end time can't exceed 500 minutes";
 
     @Test
     void missingStartEndAndNullForeignMetricAreBadRequests() throws Exception {
@@ -46,6 +48,22 @@ class InspectValuesValidationTest {
         assertBadRequest(handler, "{\"expression\":\"unknown_metric\"," + ENTITY
             + ",\"start\":\"2024-01-01 0000\",\"end\":\"2024-01-01 0001\",\"step\":\"MINUTE\","
             + "\"foreignMetrics\":[null]}", "each foreignMetrics entry needs a name");
+    }
+
+    @Test
+    void rangeLongerThanStepLimitIsBadRequest() throws Exception {
+        final InspectRestHandler handler = new InspectRestHandler(mock(ModuleManager.class));
+        assertBadRequest(handler, "{\"expression\":\"unknown_metric\"," + ENTITY
+            + ",\"start\":\"2026-12-30 2000\",\"end\":\"2026-12-31 0800\",\"step\":\"MINUTE\","
+            + FOREIGN + "}", RANGE_LIMIT_MESSAGE);
+    }
+
+    @Test
+    void startAfterEndIsBadRequest() throws Exception {
+        final InspectRestHandler handler = new InspectRestHandler(mock(ModuleManager.class));
+        assertBadRequest(handler, "{\"expression\":\"unknown_metric\"," + ENTITY
+            + ",\"start\":\"2026-12-31 0800\",\"end\":\"2026-12-30 2000\",\"step\":\"MINUTE\","
+            + FOREIGN + "}", RANGE_LIMIT_MESSAGE);
     }
 
     private static void assertBadRequest(final InspectRestHandler handler,
