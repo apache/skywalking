@@ -154,11 +154,6 @@ public abstract class ApdexFunction extends Meter implements AcceptableValue<Apd
     }
 
     @Override
-    public int remoteHashCode() {
-        return entityId.hashCode();
-    }
-
-    @Override
     public void deserialize(final RemoteData remoteData) {
         this.totalNum = remoteData.getDataLongs(0);
         this.sNum = remoteData.getDataLongs(1);

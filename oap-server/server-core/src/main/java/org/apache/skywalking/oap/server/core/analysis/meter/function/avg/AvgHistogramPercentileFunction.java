@@ -305,11 +305,6 @@ public abstract class AvgHistogramPercentileFunction extends Meter implements Ac
     }
 
     @Override
-    public int remoteHashCode() {
-        return entityId.hashCode();
-    }
-
-    @Override
     public void deserialize(final RemoteData remoteData) {
         this.setTimeBucket(remoteData.getDataLongs(0));
 
