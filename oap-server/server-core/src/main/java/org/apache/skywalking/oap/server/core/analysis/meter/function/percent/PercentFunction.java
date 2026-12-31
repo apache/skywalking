@@ -140,11 +140,6 @@ public abstract class PercentFunction extends Meter implements AcceptableValue<B
     }
 
     @Override
-    public int remoteHashCode() {
-        return entityId.hashCode();
-    }
-
-    @Override
     public void deserialize(final RemoteData remoteData) {
         this.total = remoteData.getDataLongs(0);
         this.match = remoteData.getDataLongs(1);
