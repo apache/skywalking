@@ -206,9 +206,9 @@ public class GoProfileAnalyzer {
     public ProfileAnalyzation analyzeRecords(List<ProfileThreadSnapshotRecord> records, List<SegmentProfileAnalyzeQuery> queries) {
         ProfileAnalyzation result = new ProfileAnalyzation();
         
-        // Build query map for O(1) lookup
+        // Build query map for O(1) lookup. A segment is analyzed as a whole, so one of its time ranges is enough.
         Map<String, SegmentProfileAnalyzeQuery> queryMap = queries.stream()
-            .collect(Collectors.toMap(SegmentProfileAnalyzeQuery::getSegmentId, q -> q));
+            .collect(Collectors.toMap(SegmentProfileAnalyzeQuery::getSegmentId, q -> q, (first, other) -> first));
         
         for (ProfileThreadSnapshotRecord record : records) {
             try {

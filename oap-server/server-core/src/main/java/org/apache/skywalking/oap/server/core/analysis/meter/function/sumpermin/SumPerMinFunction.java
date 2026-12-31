@@ -119,11 +119,6 @@ public abstract class SumPerMinFunction extends Meter implements AcceptableValue
     }
 
     @Override
-    public int remoteHashCode() {
-        return getEntityId().hashCode();
-    }
-
-    @Override
     public void deserialize(RemoteData remoteData) {
         setTotal(remoteData.getDataLongs(0));
         setTimeBucket(remoteData.getDataLongs(1));
