@@ -42,5 +42,8 @@ class IgnoredMetricsCounters {
             "Metrics ignored by an alarm rule, because their time is before its window. Counted once per rule",
             MetricsTag.EMPTY_KEY, MetricsTag.EMPTY_VALUE
         );
+        // Export the series from the start, or increase() misses the first count.
+        tooNew.inc(0);
+        tooOld.inc(0);
     }
 }

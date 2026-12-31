@@ -112,6 +112,12 @@ public class IgnoredMetricsTest {
     }
 
     @Test
+    public void testCountersAreExportedBeforeTheFirstIgnoredMetric() {
+        verify(tooNew).inc(0);
+        verify(tooOld).inc(0);
+    }
+
+    @Test
     public void testMetricFarAheadDoesNotDelayTheAlarm() {
         for (int minute = 0; minute <= 7; minute++) {
             setClock(START.plusMinutes(minute));

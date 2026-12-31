@@ -109,6 +109,8 @@ public class MetricsPersistentMinWorker extends MetricsPersistentWorker {
                 + "after the L1 aggregation. They are persisted anyway.",
             MetricsTag.EMPTY_KEY, MetricsTag.EMPTY_VALUE
         );
+        // Export the series from the start, or increase() misses the first count.
+        tooNewMetricsCounter.inc(0);
         if (QUEUE_USAGE_GAUGES == null) {
             QUEUE_USAGE_GAUGES = new QueueUsageGauges(
                 metricsCreator, "2", "The percentage of queue used in L2 persistence.");

@@ -112,6 +112,8 @@ public class MetricsPersistentWorkerTimeTest {
         final MetricsPersistentWorker worker = new MetricsPersistentWorker(
             moduleManager, model(DownSampling.Hour), metricsDAO, true, SESSION_TIMEOUT, TTL_DAYS,
             MetricStreamKind.OAL);
+        // exported before the first expired metric
+        verify(expired).inc(0);
         final long now = System.currentTimeMillis();
 
         worker.in(metricsAt(now, DownSampling.Hour));
@@ -129,6 +131,9 @@ public class MetricsPersistentWorkerTimeTest {
         minuteWorker = new MetricsPersistentMinWorker(
             moduleManager, model, metricsDAO, null, null, null, true, SESSION_TIMEOUT, TTL_DAYS,
             MetricStreamKind.OAL, metricsClass);
+        // exported before the first metric with an implausible time
+        verify(expired).inc(0);
+        verify(tooNew).inc(0);
         final long now = System.currentTimeMillis();
 
         minuteWorker.in(metricsAt(now, DownSampling.Minute));

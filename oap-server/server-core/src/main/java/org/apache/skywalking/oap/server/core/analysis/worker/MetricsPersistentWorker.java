@@ -140,6 +140,8 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
             "The number of metrics ignored by the persistence worker, because they are older than the TTL.",
             new MetricsTag.Keys("dimensionality"), new MetricsTag.Values(model.getDownsampling().getName())
         );
+        // Export the series from the start, or increase() misses the first count.
+        expiredMetricsCounter.inc(0);
         readMetricsCounter = metricsCreator.createCounter(
             "metrics_persistent_cache", "The counter of metrics status, new or cached.",
             new MetricsTag.Keys("status"), new MetricsTag.Values("new")
