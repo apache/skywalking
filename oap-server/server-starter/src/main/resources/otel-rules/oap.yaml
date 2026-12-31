@@ -154,6 +154,14 @@ metricsRules:
     exp: alarm_http_delivery_status_total.sum(['service', 'host_name', 'hook_type', 'status_class']).increase('PT1M')
   - name: instance_alarm_http_delivery_latency_percentile
     exp: alarm_http_delivery_latency_seconds.sum(['le', 'service', 'host_name', 'hook_type']).increase('PT1M').histogram().histogram_percentile([50,75,90,95,99])
+  - name: instance_alarm_metrics_too_new_count
+    exp: alarm_metrics_too_new_total.sum(['service', 'host_name']).increase('PT1M')
+  - name: instance_alarm_metrics_too_old_count
+    exp: alarm_metrics_too_old_total.sum(['service', 'host_name']).increase('PT1M')
+  - name: instance_metrics_persistent_too_new_count
+    exp: metrics_persistent_too_new_total.sum(['service', 'host_name']).increase('PT1M')
+  - name: instance_metrics_persistent_expired_count
+    exp: metrics_persistent_expired_total.sum(['service', 'host_name', 'dimensionality']).increase('PT1M')
   - name: instance_remote_out_count
     exp: remote_out_count.sum(['service', 'host_name', 'dest', 'self']).increase('PT1M')
   - name: instance_remote_out_error_count

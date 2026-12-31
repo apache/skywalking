@@ -47,6 +47,7 @@ import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingTrace
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
 import org.apache.skywalking.oap.server.library.util.CollectionUtils;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
+import org.apache.skywalking.oap.server.telemetry.none.MetricsCreatorNoop;
 import org.joda.time.LocalDateTime;
 import org.joda.time.Minutes;
 import org.joda.time.format.DateTimeFormat;
@@ -95,8 +96,13 @@ public class RunningRule {
     // The additional period is used to calculate the trend.
     private final int additionalPeriod;
     private final ModuleManager moduleManager;
+    private final IgnoredMetricsCounters ignoredMetricsCounters;
 
     public RunningRule(AlarmRule alarmRule, ModuleManager moduleManager) {
+        this(alarmRule, moduleManager, new IgnoredMetricsCounters(new MetricsCreatorNoop()));
+    }
+
+    RunningRule(AlarmRule alarmRule, ModuleManager moduleManager, IgnoredMetricsCounters ignoredMetricsCounters) {
         expression = alarmRule.getExpression();
         this.ruleName = alarmRule.getAlarmRuleName();
         this.includeMetrics = alarmRule.getIncludeMetrics();
@@ -124,11 +130,15 @@ public class RunningRule {
         this.exprTree = parser.root().expression();
         this.additionalPeriod = alarmRule.getMaxTrendRange();
         this.moduleManager = moduleManager;
+        this.ignoredMetricsCounters = ignoredMetricsCounters;
     }
 
     /**
      * Receive metrics result from persistence, after it is saved into storage. In alarm, only minute dimensionality
      * metrics are expected to process.
+     *
+     * <p>A metric moves the window forward to its time. {@link NotifyHandler} has ignored the metrics too far ahead of
+     * the OAP clock before.
      *
      * @param meta    of input metrics
      * @param metrics includes the values.
@@ -364,6 +374,7 @@ public class RunningRule {
                 if (minutes >= values.size()) {
                     // too old data
                     // also should happen, but maybe if agent/probe mechanism time is not right.
+                    ignoredMetricsCounters.getTooOld().inc();
                     if (log.isTraceEnabled()) {
                         log.trace(
                                 "Timebucket is {}, endTime is {} and value size is {}", timeBucket, this.endTime,

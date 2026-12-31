@@ -93,6 +93,11 @@ public class AlarmModuleProvider extends ModuleProvider {
 
     @Override
     public void start() throws ServiceNotProvidedException, ModuleStartException {
+        // Bind before the watcher is registered, which may load the first rules.
+        final IgnoredMetricsCounters ignoredMetricsCounters = new IgnoredMetricsCounters(
+            getManager().find(TelemetryModule.NAME).provider().getService(MetricsCreator.class));
+        alarmRulesWatcher.setIgnoredMetricsCounters(ignoredMetricsCounters);
+        notifyHandler.setIgnoredMetricsCounters(ignoredMetricsCounters);
         DynamicConfigurationService dynamicConfigurationService = getManager().find(ConfigurationModule.NAME)
                                                                               .provider()
                                                                               .getService(

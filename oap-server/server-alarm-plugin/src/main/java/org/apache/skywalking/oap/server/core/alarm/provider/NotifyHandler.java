@@ -51,11 +51,13 @@ import org.apache.skywalking.oap.server.core.alarm.provider.webhook.WebhookCallb
 import org.apache.skywalking.oap.server.core.alarm.provider.wechat.WechatHookCallback;
 import org.apache.skywalking.oap.server.core.alarm.provider.welink.WeLinkHookCallback;
 import org.apache.skywalking.oap.server.core.analysis.IDManager;
+import org.apache.skywalking.oap.server.core.analysis.ServerClock;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
 import org.apache.skywalking.oap.server.core.analysis.metrics.MetricsMetaInfo;
 import org.apache.skywalking.oap.server.core.analysis.metrics.WithMetadata;
 import org.apache.skywalking.oap.server.core.source.DefaultScopeDefine;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
+import org.apache.skywalking.oap.server.telemetry.none.MetricsCreatorNoop;
 
 @Slf4j
 public class NotifyHandler implements MetricsNotify {
@@ -65,18 +67,32 @@ public class NotifyHandler implements MetricsNotify {
     private final HttpClient httpClient;
     private final Duration httpTimeout;
     private final long grpcTimeoutSeconds;
+    private final ServerClock clock;
+    private volatile IgnoredMetricsCounters ignoredMetricsCounters;
     private AlarmHttpDeliveryMetrics deliveryMetrics;
     private MetadataQueryService metadataQueryService;
 
     public NotifyHandler(final AlarmRulesWatcher alarmRulesWatcher, final ModuleManager manager,
                          final HttpClient httpClient, final Duration httpTimeout,
                          final long grpcTimeoutSeconds) {
+        this(alarmRulesWatcher, manager, httpClient, httpTimeout, grpcTimeoutSeconds, ServerClock.SYSTEM);
+    }
+
+    NotifyHandler(final AlarmRulesWatcher alarmRulesWatcher, final ModuleManager manager,
+                  final HttpClient httpClient, final Duration httpTimeout,
+                  final long grpcTimeoutSeconds, final ServerClock clock) {
         this.alarmRulesWatcher = alarmRulesWatcher;
         core = new AlarmCore(alarmRulesWatcher);
         this.manager = manager;
         this.httpClient = httpClient;
         this.httpTimeout = httpTimeout;
         this.grpcTimeoutSeconds = grpcTimeoutSeconds;
+        this.clock = clock;
+        this.ignoredMetricsCounters = new IgnoredMetricsCounters(new MetricsCreatorNoop());
+    }
+
+    void setIgnoredMetricsCounters(final IgnoredMetricsCounters ignoredMetricsCounters) {
+        this.ignoredMetricsCounters = ignoredMetricsCounters;
     }
 
     /**
@@ -247,6 +263,19 @@ public class NotifyHandler implements MetricsNotify {
 
         List<RunningRule> runningRules = core.findRunningRule(meta.getMetricsName());
         if (runningRules == null) {
+            return;
+        }
+
+        // A metric moves the windows of the rules forward to its time, and the metrics on time would then be too old.
+        // The reference has to be the clock: the windows only follow it while the AlarmCore thread isn't held by a hook.
+        if (clock.isAhead(metrics.getTimeBucket(), ServerClock.TOLERATED_MINUTES_AHEAD)) {
+            ignoredMetricsCounters.getTooNew().inc();
+            if (log.isDebugEnabled()) {
+                log.debug(
+                    "Metric {} of {} is ignored by the alarm rules, its time bucket {} is too far ahead of the OAP clock",
+                    meta.getMetricsName(), metaInAlarm.getName(), metrics.getTimeBucket()
+                );
+            }
             return;
         }
 

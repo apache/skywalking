@@ -43,6 +43,7 @@ import org.apache.skywalking.oap.server.core.alarm.provider.wechat.WechatSetting
 import org.apache.skywalking.oap.server.core.alarm.provider.welink.WeLinkSettings;
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
 import org.apache.skywalking.oap.server.library.module.ModuleProvider;
+import org.apache.skywalking.oap.server.telemetry.none.MetricsCreatorNoop;
 
 /**
  * Alarm rules' settings can be dynamically updated via configuration center(s), this class is responsible for
@@ -62,6 +63,7 @@ public class AlarmRulesWatcher extends ConfigChangeWatcher implements AlarmRules
     private final ReentrantLock lock;
     private final AtomicBoolean notifiedByDynamicConfig;
     private final ModuleManager moduleManager;
+    private volatile IgnoredMetricsCounters ignoredMetricsCounters;
 
     public AlarmRulesWatcher(Rules defaultRules, ModuleProvider provider, ModuleManager moduleManager) {
         super(AlarmModule.NAME, provider, "alarm-settings");
@@ -72,7 +74,15 @@ public class AlarmRulesWatcher extends ConfigChangeWatcher implements AlarmRules
         this.lock = new ReentrantLock();
         this.notifiedByDynamicConfig = new AtomicBoolean(false);
         this.moduleManager = moduleManager;
+        this.ignoredMetricsCounters = new IgnoredMetricsCounters(new MetricsCreatorNoop());
         notify(defaultRules);
+    }
+
+    /**
+     * Bind before the first rules are loaded, the running rules keep the counters they are created with.
+     */
+    void setIgnoredMetricsCounters(final IgnoredMetricsCounters ignoredMetricsCounters) {
+        this.ignoredMetricsCounters = ignoredMetricsCounters;
     }
 
     @Override
@@ -119,7 +129,8 @@ public class AlarmRulesWatcher extends ConfigChangeWatcher implements AlarmRules
              * If there is already an alarm rule that is the same as the new one, we'll reuse its
              * corresponding runningRule, to keep its history metrics
              */
-            RunningRule runningRule = alarmRuleRunningRuleMap.getOrDefault(rule, new RunningRule(rule, moduleManager));
+            RunningRule runningRule = alarmRuleRunningRuleMap.getOrDefault(
+                rule, new RunningRule(rule, moduleManager, ignoredMetricsCounters));
 
             newAlarmRuleRunningRuleMap.put(rule, runningRule);
 
