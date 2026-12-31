@@ -1,0 +1,100 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# This file is used to show how to write configuration files and can be used to test.
+
+setup:
+  env: compose
+  file: docker-compose.yml
+  timeout: 20m
+  init-system-environment: ../../../../script/env
+  steps:
+    - name: set PATH
+      command: export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
+    - name: install yq
+      command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh yq
+    - name: install swctl
+      command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh swctl
+
+trigger:
+  action: http
+  interval: 3s
+  times: -1
+  url: http://${consumer_host}:${consumer_9092}/users
+  method: POST
+  body: '{"id":"123","name":"skywalking"}'
+  headers:
+    "Content-Type": "application/json"
+
+verify:
+  # verify with retry strategy
+  retry:
+    # max retry count
+    count: 20
+    # the interval between two retries, in millisecond.
+    interval: 10s
+  cases:
+    - includes:
+      - ../../storage-cases.yaml
+    - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression="top_n(service_resp_time,3,des,attr0='GENERAL',attr1!='Not_exist')/100"
+      expected: ../../expected/topN-OP-service.yml
+    # trace segment list
+    - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql trace ls
+      expected: ../../expected/traces-list.yml
+    # negative tags search: relationship should be logical AND instead of logical OR
+    - query: swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql trace ls --tags http.method=POST,http.status_code=201
+      expected: ../../expected/empty-traces-list.yml
+    # trace detail
+    - query: |
+        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql trace $( \
+          swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql trace ls \
+            | yq e '.traces | select(.[].endpointnames[0]=="POST:/users") | .[0].traceids[0]' -
+        )
+      expected: ../../expected/trace-users-detail.yml
+    - query: |
+        curl -s -XPOST http://${provider_host}:${provider_9090}/users -d '{"id":"123","name":"SinglesBar"}' -H "Content-Type: application/json" > /dev/null;
+        sleep 5;
+        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql trace $( \
+          swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql trace ls --order startTime --service-name "e2e-service-provider" --endpoint-name "POST:/users" \
+            | yq e '.traces[0].traceids[0]' - \
+        )
+      expected: ../../expected/trace-users-detail.yml
+    - query: |
+        swctl --display json --admin-url=http://${oap_host}:${oap_17128} admin config ttl
+      expected: ../../expected/ttl-config.yml
+
+    # The indices of the metrics with a time bucket in their ID: sw_metrics-all with logicSharding off, the function
+    # tables of OAL (sw_metrics-*) and MAL (sw_meter-*) with it on.
+    - query: |
+        curl -s "http://${es_host}:${es_9200}/sw_metrics-*,sw_meter-*,-sw_metrics-meta-*/_settings?flat_settings=true" \
+          | yq -p json -o yaml '{"index.mode": ([.[].settings."index.mode"] | unique), "index.routing_path": ([.[].settings."index.routing_path" | join(",")] | unique)}'
+      expected: expected/metrics-indices-time-series.yml
+    # The indices of the relation metrics: sw_metrics-all with logicSharding off, sw_service_relation_server_side and
+    # the like with it on.
+    - query: |
+        curl -s "http://${es_host}:${es_9200}/sw_metrics-all-*,sw_*_relation_server_side-*,sw_*_relation_client_side-*/_settings?flat_settings=true" \
+          | yq -p json -o yaml '{"index.mode": ([.[].settings."index.mode"] | unique)}'
+      expected: expected/relation-indices-time-series.yml
+    # The indices of the other metrics: sw_metrics-meta with logicSharding off, sw_service_traffic and the like with it on.
+    - query: |
+        curl -s "http://${es_host}:${es_9200}/sw_metrics-meta-*,sw_service_traffic-*/_settings?flat_settings=true" \
+          | yq -p json -o yaml '{"index.mode": ([.[].settings."index.mode"] | unique)}'
+      expected: expected/meta-indices-not-time-series.yml
+    # A point written in more persistence rounds than one keeps one document, overwritten in place.
+    - query: |
+        curl -s -H 'Content-Type: application/json' "http://${es_host}:${es_9200}/sw_metrics-*,-sw_metrics-meta-*/_search" \
+          -d '{"size":10000,"version":true,"_source":false,"query":{"bool":{"filter":[{"term":{"metric_table":"service_cpm"}},{"term":{"granularity":"minute"}}]}},"aggs":{"points":{"multi_terms":{"terms":[{"field":"series_id"},{"field":"@timestamp"}]}}}}' \
+          | yq -p json -o yaml '{"documents_per_point": ([.aggregations.points.buckets[].doc_count] | unique), "max_version": ([.hits.hits[]._version] | sort | .[-1])}'
+      expected: expected/point-overwritten-in-place.yml

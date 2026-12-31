@@ -24,6 +24,7 @@ import com.google.gson.Gson;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.skywalking.library.elasticsearch.ElasticSearchVersion;
 import org.apache.skywalking.library.elasticsearch.response.Index;
 import org.apache.skywalking.library.elasticsearch.response.IndexTemplate;
 import org.apache.skywalking.library.elasticsearch.response.Mappings;
@@ -46,7 +47,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -55,6 +58,15 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 public class StorageEsInstaller extends ModelInstaller {
+    private static final String TIME_SERIES_MODE = "time_series";
+    private static final String STORED_TEXT_FIELD = "raw";
+    private static final int STORED_TEXT_IGNORE_ABOVE = 1;
+    private static final String METRICS_TIME_SERIES_AUTO = "auto";
+    private static final List<String> METRICS_TABLE_PREFIXES = List.of("metrics-", "meter-");
+    private static final int LISTED_NAMES = 3;
+    private static final String DELETE_THE_TEMPLATES_TOO = " Delete the metrics index templates of the deleted indices "
+        + "too, or start the OAP in the init or default mode first, which puts the templates again: until then, a "
+        + "metrics index created from a template left is of the mode of the template.";
     private final Gson gson = new Gson();
     private final StorageModuleElasticsearchConfig config;
     protected final ColumnTypeEsMapping columnTypeEsMapping;
@@ -93,35 +105,238 @@ public class StorageEsInstaller extends ModelInstaller {
     }
 
     /**
+     * Decides whether the metrics with a time bucket are stored in time series indices, and sets it in
+     * {@link IndexController}, before anything reads it to name or compare a table. Fails the start, before any
+     * template or index is changed, when the metrics indices of the namespace don't fit: OAP wouldn't read the points
+     * stored in an index of the other mode, and Elasticsearch rejects the updates of a time series index. The metrics
+     * with a time bucket are in the indices whose table is one of the metrics tables, or starts with metrics- or
+     * meter- but is not metrics-meta. The models known now are the ones of the core; the others are all of a
+     * metrics- or meter- table.
+     *
+     * @param templates  the templates of the namespace, null when they can't be listed
+     * @param indexNames the indices of the namespace without the namespace, null when they can't be listed
+     */
+    private void selectMetricsIndexMode(final String configured, final ElasticSearchVersion version,
+                                        final Set<String> metricsTables,
+                                        final Map<String, IndexTemplate> templates,
+                                        final Set<String> indexNames) {
+        final boolean auto = METRICS_TIME_SERIES_AUTO.equals(configured);
+        if (auto && !supportsTimeSeries(version)) {
+            useMetricsIndexMode(false, configured, "the cluster is " + version + ", which has no time series index");
+            return;
+        }
+        if (indexNames == null) {
+            useMetricsIndexMode(Boolean.parseBoolean(configured), configured,
+                                "the namespace can't be listed, so its metrics indices are not checked");
+            return;
+        }
+        final ElasticSearchClient esClient = (ElasticSearchClient) client;
+        final List<String> timeSeriesIndices = new ArrayList<>();
+        final List<String> plainIndices = new ArrayList<>();
+        if (indexNames.stream().anyMatch(name -> isMetricsIndex(name, metricsTables))) {
+            final Set<String> patterns = new LinkedHashSet<>();
+            METRICS_TABLE_PREFIXES.forEach(prefix -> patterns.add(esClient.formatIndexName(prefix + "*")));
+            metricsTables.stream()
+                         .filter(table -> METRICS_TABLE_PREFIXES.stream().noneMatch(table::startsWith))
+                         .forEach(table -> patterns.add(esClient.formatIndexName(table) + "-*"));
+            final Map<String, Index> modes;
+            try {
+                modes = esClient.getIndexModes(patterns);
+            } catch (Exception e) {
+                if (auto) {
+                    throw new IllegalStateException(
+                        autoCannotRead("read the settings of its metrics indices " + patterns, e), e);
+                }
+                log.warn("enableMetricsTimeSeries is {}: can't read the modes of the metrics indices of namespace "
+                             + "[{}].", configured, config.getNamespace(), e);
+                useMetricsIndexMode(Boolean.parseBoolean(configured), configured,
+                                    "the modes of the metrics indices can't be read, so they are not checked");
+                return;
+            }
+            final String namespacePrefix = esClient.formatIndexName("");
+            modes.forEach((name, index) -> {
+                if (name.startsWith(namespacePrefix)
+                    && isMetricsIndex(name.substring(namespacePrefix.length()), metricsTables)) {
+                    (isTimeSeries(index.getSettings()) ? timeSeriesIndices : plainIndices).add(name);
+                }
+            });
+            Collections.sort(timeSeriesIndices);
+            Collections.sort(plainIndices);
+        }
+        if (!timeSeriesIndices.isEmpty() && !plainIndices.isEmpty()) {
+            throw new IllegalStateException(
+                "enableMetricsTimeSeries is " + configured + ", but the namespace has metrics indices of both modes, "
+                    + listed(timeSeriesIndices) + " time series and " + listed(plainIndices) + " plain. Delete the "
+                    + "metrics indices of one mode, or use another namespace." + DELETE_THE_TEMPLATES_TOO);
+        }
+        if (!auto) {
+            final boolean timeSeries = Boolean.parseBoolean(configured);
+            final List<String> otherMode = timeSeries ? plainIndices : timeSeriesIndices;
+            if (!otherMode.isEmpty()) {
+                throw new IllegalStateException(
+                    "enableMetricsTimeSeries is " + timeSeries + ", but the namespace has " + otherMode.size() + " "
+                        + (timeSeries ? "plain" : "time series") + " metrics indices, " + otherMode.get(0)
+                        + (otherMode.size() > 1 ? " and others" : "") + ". Set enableMetricsTimeSeries to "
+                        + !timeSeries + " or auto, use another namespace, or delete these indices."
+                        + DELETE_THE_TEMPLATES_TOO);
+            }
+            useMetricsIndexMode(timeSeries, configured, timeSeries
+                ? "the namespace has no plain metrics index and the cluster is " + version
+                : "the namespace has no time series metrics index");
+            return;
+        }
+        followMetricsIndexMode(version, metricsTables, templates, timeSeriesIndices, plainIndices);
+    }
+
+    /**
+     * Follows the mode of the metrics indices of the namespace, of its metrics templates when it has no metrics index.
+     */
+    private void followMetricsIndexMode(final ElasticSearchVersion version, final Set<String> metricsTables,
+                                        final Map<String, IndexTemplate> templates,
+                                        final List<String> timeSeriesIndices, final List<String> plainIndices) {
+        if (!timeSeriesIndices.isEmpty() || !plainIndices.isEmpty()) {
+            final boolean timeSeries = !timeSeriesIndices.isEmpty();
+            useMetricsIndexMode(timeSeries, METRICS_TIME_SERIES_AUTO,
+                                "the metrics indices of the namespace are " + (timeSeries ? "time series" : "plain"));
+            return;
+        }
+        final List<String> timeSeriesTemplates = new ArrayList<>();
+        final List<String> plainTemplates = new ArrayList<>();
+        new TreeMap<>(templates).forEach((table, template) -> {
+            if (metricsTables.contains(table)) {
+                (isTimeSeries(template.getSettings()) ? timeSeriesTemplates : plainTemplates).add(table);
+            }
+        });
+        if (!timeSeriesTemplates.isEmpty() && !plainTemplates.isEmpty()) {
+            throw new IllegalStateException(
+                "enableMetricsTimeSeries is auto, but the namespace has no metrics index and metrics index templates "
+                    + "of both modes, " + listed(timeSeriesTemplates) + " time series and " + listed(plainTemplates)
+                    + " plain. Delete the metrics index templates of one mode, or set enableMetricsTimeSeries to the "
+                    + "mode to keep.");
+        }
+        if (!timeSeriesTemplates.isEmpty() || !plainTemplates.isEmpty()) {
+            final boolean timeSeries = !timeSeriesTemplates.isEmpty();
+            useMetricsIndexMode(timeSeries, METRICS_TIME_SERIES_AUTO, "the namespace has no metrics index and its "
+                + "metrics index templates are " + (timeSeries ? "time series" : "plain"));
+            return;
+        }
+        useMetricsIndexMode(
+            true, METRICS_TIME_SERIES_AUTO, "the namespace has no metrics index and the cluster is " + version);
+    }
+
+    private void useMetricsIndexMode(final boolean timeSeries, final String configured, final String basis) {
+        // advanced applies to the templates of the plain indices too, which Elasticsearch rejects first.
+        if (timeSeries && StringUtil.isNotEmpty(config.getAdvanced())) {
+            final List<String> configuredKeys = timeSeriesKeys(gson.fromJson(config.getAdvanced(), Map.class));
+            if (!configuredKeys.isEmpty()) {
+                throw new IllegalStateException(
+                    "OAP sets " + configuredKeys + " of the time series indices, remove them from advanced");
+            }
+        }
+        IndexController.INSTANCE.setEnableMetricsTimeSeries(timeSeries);
+        log.info("enableMetricsTimeSeries is {}: {}, so metrics are stored in {} indices",
+                 configured, basis, timeSeries ? "time series" : "plain");
+    }
+
+    /**
+     * @param operation the request that failed
+     */
+    private String autoCannotRead(final String operation, final Exception e) {
+        return "enableMetricsTimeSeries is auto, which follows the metrics indices and templates of namespace ["
+            + config.getNamespace() + "], but OAP can't " + operation + ": " + e.getMessage()
+            + ". Grant OAP the permission to do so. Setting enableMetricsTimeSeries to true or false skips this check:"
+            + " check first which mode the existing metrics indices are, time series or plain, and set that one.";
+    }
+
+    private static boolean supportsTimeSeries(final ElasticSearchVersion version) {
+        return !version.isOpenSearch() && !version.isEarlierThan(8, 5);
+    }
+
+    /**
+     * @param name an index name without the namespace
+     */
+    private static boolean isMetricsIndex(final String name, final Set<String> metricsTables) {
+        final String table = IndexNames.tableOf(name);
+        return !table.equals(name) && (metricsTables.contains(table) || !table.equals(
+            IndexController.METRICS_META_TABLE_NAME) && METRICS_TABLE_PREFIXES.stream().anyMatch(table::startsWith));
+    }
+
+    /**
+     * @return the count and the first names
+     */
+    private static String listed(final List<String> names) {
+        return names.size() + " " + names.subList(0, Math.min(LISTED_NAMES, names.size()))
+            + (names.size() > LISTED_NAMES ? " and others" : "");
+    }
+
+    private static boolean isTimeSeries(final Map<String, Object> settings) {
+        final Object index = settings == null ? null : settings.get("index");
+        return index instanceof Map && TIME_SERIES_MODE.equals(((Map<?, ?>) index).get("mode"));
+    }
+
+    /**
      * Reads what Elasticsearch has installed for this OAP in one go: all the templates of the namespace, and the names
      * of all its indices. The boot then installs the models against what was read here, instead of reading the shared
-     * tables again for every model. Before anything is installed, logs whether this is a clean install, and which
-     * tables differ from what this version declares.
+     * tables again for every model. First decides how the metrics are stored, after the metrics indices and templates
+     * read. Before anything is installed, logs whether this is a clean install, and which tables differ from what this
+     * version declares.
      */
     @Override
     public void preInstallCheck(final List<Model> models) {
         final ElasticSearchClient esClient = (ElasticSearchClient) client;
+        final String configured = String.valueOf(config.getEnableMetricsTimeSeries()).toLowerCase(Locale.ROOT);
+        if (!List.of(METRICS_TIME_SERIES_AUTO, "true", "false").contains(configured)) {
+            throw new IllegalStateException("enableMetricsTimeSeries is " + config.getEnableMetricsTimeSeries()
+                                                + ", which is none of auto, true and false");
+        }
+        // false doesn't depend on the version: a cluster without time series indices has no index.mode to read.
+        final ElasticSearchVersion version = "false".equals(configured) ? null : esClient.version();
+        if ("true".equals(configured)) {
+            if (version.isOpenSearch()) {
+                throw new IllegalStateException(
+                    "enableMetricsTimeSeries does not support OpenSearch, the cluster is " + version
+                        + ". Set enableMetricsTimeSeries to false or auto.");
+            }
+            if (version.isEarlierThan(8, 5)) {
+                throw new IllegalStateException(
+                    "enableMetricsTimeSeries requires Elasticsearch 8.5+, the cluster is " + version
+                        + ". Set enableMetricsTimeSeries to false or auto.");
+            }
+        }
+        final Set<String> functionTables =
+            config.isLogicSharding() ? FunctionCategory.allUniqueFunctionNames() : Collections.emptySet();
+        final Set<String> metricsTables = new LinkedHashSet<>();
+        metricsTables.add(IndexController.METRICS_LOGIC_TABLE_NAME);
+        metricsTables.addAll(functionTables);
+        models.stream()
+              .filter(model -> model.isMetric() && model.isTimeRelativeID())
+              .forEach(model -> metricsTables.add(IndexController.INSTANCE.getTableName(model)));
+        metricsTables.remove(IndexController.METRICS_META_TABLE_NAME);
+
         final Map<String, IndexTemplate> templates;
         final Set<String> indexNames;
         try {
             templates = esClient.getTemplates();
             indexNames = esClient.getIndexNames();
         } catch (Exception e) {
+            if (METRICS_TIME_SERIES_AUTO.equals(configured) && supportsTimeSeries(version)) {
+                throw new IllegalStateException(autoCannotRead("list its index templates and indices", e), e);
+            }
             // Such as a proxy that lets only requests with a table's name pass. The install doesn't depend on the check.
             log.warn("Elasticsearch pre-install check of namespace [{}] can't list the index templates and the indices. "
                          + "OAP reads each table by its name instead.", config.getNamespace(), e);
+            selectMetricsIndexMode(configured, version, metricsTables, null, null);
             installedTables = new ConcurrentHashMap<>();
             return;
         }
+        selectMetricsIndexMode(configured, version, metricsTables, templates, indexNames);
 
         final Map<String, List<Model>> modelsByTable = new TreeMap<>();
         models.forEach(model -> modelsByTable.computeIfAbsent(
             IndexController.INSTANCE.getTableName(model), table -> new ArrayList<>()).add(model));
         final Set<String> plannedTables = new TreeSet<>(modelsByTable.keySet());
-        if (config.isLogicSharding()) {
-            // The metrics of OAL and MAL, registered later, are stored in one table per function.
-            plannedTables.addAll(FunctionCategory.allUniqueFunctionNames());
-        }
+        // The metrics of OAL and MAL, registered later, are stored in one table per function.
+        plannedTables.addAll(functionTables);
 
         final Map<String, InstalledTable> readTables = new ConcurrentHashMap<>();
         for (final String table : plannedTables) {
@@ -286,19 +501,23 @@ public class StorageEsInstaller extends ModelInstaller {
             installInfo.setAllIndexSettingsExist(false);
             return;
         }
+        // A template of one mode can have all the fields of the other, and the settings don't compare the mode when
+        // the time series indices are off, but Elasticsearch rejects the writes of the other mode.
+        final boolean ofTheMode = !model.isMetric() || !model.isTimeRelativeID()
+            || isTimeSeries(table.settings) == IndexController.INSTANCE.isTimeSeriesIndexModel(model);
         if (RunningMode.isNoInitMode()) {
             // Do not check index settings and field types in the "no-init mode",
             // because the no-init mode OAP server doesn't take responsibility for index settings
             // or updating field types, it just cares about whether the data can be ingested without
             // reporting errors.
             installInfo.setAllFieldsExist(table.containsFieldNames(createMapping(model)));
-            installInfo.setAllExist(installInfo.isAllFieldsExist());
+            installInfo.setAllExist(installInfo.isAllFieldsExist() && ofTheMode);
             return;
         }
         installInfo.setAllFieldsExist(table.containsMapping(createMapping(model)));
         installInfo.setAllIndexSettingsExist(table.hasSettings(createSetting(model)));
         installInfo.setAllExist(installInfo.isAllFieldsExist() && installInfo.isAllIndexSettingsExist()
-                                    && table.isConfiguredOrder());
+                                    && table.isConfiguredOrder() && ofTheMode);
     }
 
     /**
@@ -441,6 +660,7 @@ public class StorageEsInstaller extends ModelInstaller {
         }
     }
 
+    @SuppressWarnings("unchecked")
     protected Map<String, Object> createSetting(Model model) throws StorageException {
         Map<String, Object> setting = new HashMap<>();
         Map<String, Object> indexSettings = new HashMap<>();
@@ -464,7 +684,54 @@ public class StorageEsInstaller extends ModelInstaller {
             indexSettings.putAll(specificSettings);
         }
 
+        if (IndexController.INSTANCE.isTimeSeriesIndexModel(model)) {
+            final List<String> routingPath = new ArrayList<>(IndexController.TS_DIMENSIONS);
+            if (!IndexController.INSTANCE.hasMetricTableColumn(model)) {
+                routingPath.remove(IndexController.LogicIndicesRegister.METRIC_TABLE_NAME);
+            }
+            final Set<String> configured = new LinkedHashSet<>(timeSeriesKeys(setting));
+            if (!CollectionUtils.isEmpty(specificSettings)) {
+                // An index. prefixed key of the specific settings becomes index.index. in the merged settings.
+                configured.addAll(timeSeriesKeys(specificSettings));
+            }
+            if (!configured.isEmpty()) {
+                throw new StorageException(
+                    "OAP sets " + configured + " of the time series index " + IndexController.INSTANCE.getTableName(
+                        model) + ", remove them from advanced and the specific index settings");
+            }
+            // advanced may have replaced the index object
+            final Map<String, Object> index = (Map<String, Object>) setting.get("index");
+            index.put("mode", TIME_SERIES_MODE);
+            index.put("routing_path", routingPath);
+            if (disablesSyntheticId()) {
+                // The mapping object can be the parsed specific settings, which every model of the table shares.
+                final Map<String, Object> mapping =
+                    new HashMap<>((Map<String, Object>) index.getOrDefault("mapping", Map.of()));
+                mapping.put("synthetic_id", false);
+                index.put("mapping", mapping);
+            }
+        }
+
         return setting;
+    }
+
+    /**
+     * Synthetic _id is on by default since 9.4, which is the first version with the setting.
+     */
+    private boolean disablesSyntheticId() {
+        return !config.isEnableTimeSeriesSyntheticId() && !((ElasticSearchClient) client).version().isEarlierThan(9, 4);
+    }
+
+    /**
+     * @return the keys of the settings that OAP sets in the time series index templates
+     */
+    private List<String> timeSeriesKeys(final Map<String, Object> settings) {
+        // Elasticsearch silently takes one of two spellings of a setting, so OAP's must be the only one.
+        final List<String> configured = new ArrayList<>(IndexStructures.flattenSettings(settings).keySet());
+        configured.retainAll(disablesSyntheticId()
+            ? List.of("index.mode", "index.routing_path", "index.mapping.synthetic_id")
+            : List.of("index.mode", "index.routing_path"));
+        return configured;
     }
 
     //In the `No-Sharding Mode`:
@@ -513,6 +780,7 @@ public class StorageEsInstaller extends ModelInstaller {
     }
 
     protected Mappings createMapping(Model model) {
+        final boolean timeSeries = IndexController.INSTANCE.isTimeSeriesIndexModel(model);
         final var properties = new HashMap<String, Object>();
         final var source = new Mappings.Source();
         for (ModelColumn columnDefine : model.getColumns()) {
@@ -543,8 +811,23 @@ public class StorageEsInstaller extends ModelInstaller {
                     columnProperties.put("index", false);
                 }
             }
-            if (!"text".equals(type) && !elasticSearchExtension.isDocValuesEnabled()) {
+            if (!timeSeries && !"text".equals(type) && !elasticSearchExtension.isDocValuesEnabled()) {
                 columnProperties.put("doc_values", false);
+            }
+            if (timeSeries && ("binary".equals(type)
+                || "text".equals(type) && Boolean.FALSE.equals(columnProperties.get("index")))) {
+                // The synthetic _source rebuilds a text value from a keyword sub-field, as a text field alone can
+                // read back the value of another document (https://github.com/elastic/elasticsearch/issues/123110).
+                // With ignore_above 1 a value longer than 1 character goes to the fallback stored field, not to doc values.
+                columnProperties.put("type", "text");
+                columnProperties.put("index", false);
+                columnProperties.put("fields", Map.of(STORED_TEXT_FIELD, Map.of(
+                    "type", "keyword", "index", false, "ignore_above", STORED_TEXT_IGNORE_ABOVE)));
+                // Before 8.9 the synthetic _source drops a value that ignore_above skips
+                // (https://github.com/elastic/elasticsearch/issues/97320), so the text field stores it itself.
+                if (((ElasticSearchClient) client).version().isEarlierThan(8, 9)) {
+                    columnProperties.put("store", true);
+                }
             }
             properties.put(columnName, columnProperties);
 
@@ -559,11 +842,24 @@ public class StorageEsInstaller extends ModelInstaller {
             properties.put(IndexController.LogicIndicesRegister.MANAGEMENT_TABLE_NAME, column);
         }
 
-        if ((model.isMetric() && !config.isLogicSharding())
-            || (config.isLogicSharding() && IndexController.INSTANCE.isFunctionMetric(model))) {
+        if (IndexController.INSTANCE.hasMetricTableColumn(model)) {
             Map<String, Object> column = new HashMap<>();
             column.put("type", "keyword");
+            if (timeSeries) {
+                column.putAll(dimension());
+            }
             properties.put(IndexController.LogicIndicesRegister.METRIC_TABLE_NAME, column);
+        }
+        if (timeSeries) {
+            // A time series index rebuilds the _source from the fields, and has no _source excludes.
+            if (!source.getExcludes().isEmpty()) {
+                throw new IllegalArgumentException(
+                    model.getName() + " excludes " + source.getExcludes() + " from _source, which a time series "
+                        + "index does not support");
+            }
+            properties.put(IndexController.TS_TIMESTAMP, new HashMap<>(Map.of("type", "date")));
+            properties.put(IndexController.TS_GRANULARITY, dimension());
+            properties.put(IndexController.TS_SERIES_ID, dimension());
         }
         if (!config.isLogicSharding() && model.isRecord() && !model.isSuperDataset()) {
             Map<String, Object> column = new HashMap<>();
@@ -580,6 +876,10 @@ public class StorageEsInstaller extends ModelInstaller {
         }
 
         return mappings;
+    }
+
+    private static Map<String, Object> dimension() {
+        return new HashMap<>(Map.of("type", "keyword", "time_series_dimension", true, "index", true));
     }
 
     /**

@@ -695,7 +695,12 @@ public class PromQLApiHandler {
             List<TimeValuePair> values = rangData.getValues();
             if (values.size() > 0) {
                 MetricInstantData instantData = new MetricInstantData();
-                instantData.setValue(values.get(values.size() - 1));
+                TimeValuePair value = values.get(values.size() - 1);
+                if (matrixResult.isCalculated()) {
+                    value = new TimeValuePair(value.getTime(),
+                                              formatDoubleValue(Double.parseDouble(value.getValue())));
+                }
+                instantData.setValue(value);
                 instantData.setMetric(rangData.getMetric());
                 exprRspData.getResult().add(instantData);
             }
@@ -722,7 +727,18 @@ public class PromQLApiHandler {
         response.setData(responseData);
         MetricsRangeResult matrixResult = (MetricsRangeResult) parseResult;
         response.setStatus(ResultStatus.SUCCESS);
-        responseData.getResult().addAll(matrixResult.getMetricDataList());
+        if (matrixResult.isCalculated()) {
+            matrixResult.getMetricDataList().forEach(metricData -> {
+                MetricRangeData responseMetricData = new MetricRangeData();
+                responseMetricData.setMetric(metricData.getMetric());
+                responseMetricData.setValues(metricData.getValues().stream().map(value -> new TimeValuePair(
+                    value.getTime(), formatDoubleValue(Double.parseDouble(value.getValue()))
+                )).collect(Collectors.toList()));
+                responseData.getResult().add(responseMetricData);
+            });
+        } else {
+            responseData.getResult().addAll(matrixResult.getMetricDataList());
+        }
     }
 
     private void buildScalarMatrixRsp(Duration duration, ParseResult parseResult, ExprQueryRsp response) {

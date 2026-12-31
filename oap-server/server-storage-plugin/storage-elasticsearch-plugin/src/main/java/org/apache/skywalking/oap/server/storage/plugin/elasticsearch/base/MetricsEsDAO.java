@@ -18,6 +18,7 @@
 
 package org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,6 +29,7 @@ import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.library.elasticsearch.response.Documents;
 import org.apache.skywalking.library.elasticsearch.response.search.SearchResponse;
+import org.apache.skywalking.oap.server.core.Const;
 import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
@@ -51,11 +53,31 @@ public class MetricsEsDAO extends EsDAO implements IMetricsDAO {
     }
 
     @Override
-    public List<Metrics> multiGet(Model model, List<Metrics> metrics) {
+    public List<Metrics> multiGet(Model model, List<Metrics> metrics) throws IOException {
         Map<String, List<Metrics>> groupIndices = new HashMap<>();
         List<Metrics> result = new ArrayList<>(metrics.size());
 
-        if (model.isTimeRelativeID()) {
+        if (IndexController.INSTANCE.isTimeSeriesIndexModel(model)) {
+            final List<TimeSeriesReader.Point> points = new ArrayList<>(metrics.size());
+            for (final Metrics metric : metrics) {
+                final Map<String, Object> columns =
+                    IndexController.INSTANCE.appendTimeSeriesColumns(model, metric, new HashMap<>());
+                final String seriesId = (String) columns.get(IndexController.TS_SERIES_ID);
+                // The storage ID can't be built with a null entity fragment, which the series holds as an empty
+                // string the way the write does, so the series and time bucket key the point.
+                points.add(new TimeSeriesReader.Point(
+                    IndexNames.writeIndex(model, metric.getTimeBucket()),
+                    metric.getTimeBucket() + Const.ID_CONNECTOR + seriesId,
+                    seriesId,
+                    metric.getTimeBucket(),
+                    (Long) columns.get(IndexController.TS_TIMESTAMP)
+                ));
+            }
+            readTimeSeriesDebuggable(model.getName(), model.getDownsampling(), points)
+                .values()
+                .forEach(source -> result.add(storageBuilder.storage2Entity(
+                    new ElasticSearchConverter.ToEntity(model.getName(), source))));
+        } else if (model.isTimeRelativeID()) {
             metrics.forEach(metric -> {
                 // Try to use with timestamp index name(write index),
                 String indexName = IndexNames.writeIndex(model, metric.getTimeBucket());
@@ -103,6 +125,11 @@ public class MetricsEsDAO extends EsDAO implements IMetricsDAO {
         storageBuilder.entity2Storage(metrics, toStorage);
         Map<String, Object> builder = IndexController.INSTANCE.appendTableColumn(model, toStorage.obtain());
         String modelName = IndexNames.writeIndex(model, metrics.getTimeBucket());
+        if (IndexController.INSTANCE.isTimeSeriesIndexModel(model)) {
+            IndexController.INSTANCE.appendTimeSeriesColumns(model, metrics, builder);
+            return new MetricTimeSeriesIndexWrapper(
+                getClient().prepareInsert(modelName, null, builder), callback, false);
+        }
         String id = IndexController.INSTANCE.generateDocId(model, metrics.id().build());
         return new MetricIndexRequestWrapper(getClient().prepareInsert(modelName, id, builder), callback);
     }
@@ -114,6 +141,11 @@ public class MetricsEsDAO extends EsDAO implements IMetricsDAO {
         Map<String, Object> builder =
             IndexController.INSTANCE.appendTableColumn(model, toStorage.obtain());
         String modelName = IndexNames.writeIndex(model, metrics.getTimeBucket());
+        if (IndexController.INSTANCE.isTimeSeriesIndexModel(model)) {
+            IndexController.INSTANCE.appendTimeSeriesColumns(model, metrics, builder);
+            return new MetricTimeSeriesIndexWrapper(
+                getClient().prepareInsert(modelName, null, builder), callback, true);
+        }
         String id = IndexController.INSTANCE.generateDocId(model, metrics.id().build());
         return new MetricIndexUpdateWrapper(getClient().prepareUpdate(modelName, id, builder), callback);
     }

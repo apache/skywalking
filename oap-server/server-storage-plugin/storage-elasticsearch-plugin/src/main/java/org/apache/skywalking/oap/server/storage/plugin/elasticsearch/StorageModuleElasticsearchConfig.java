@@ -171,6 +171,21 @@ public class StorageModuleElasticsearchConfig extends ModuleConfig {
     private boolean logicSharding = false;
 
     /**
+     * Where the metrics whose model is marked {@code timeRelativeID} are stored: {@code true} in
+     * {@code index.mode: time_series} indices, {@code false} in plain indices, {@code auto} as the metrics indices and
+     * templates of the namespace are, case ignored, {@code auto} by default. An Object, not a String: the config loader turns {@code true} and
+     * {@code false} into a Boolean.
+     */
+    private Object enableMetricsTimeSeries = "auto";
+
+    /**
+     * If disabled, OAP sets {@code index.mapping.synthetic_id: false} in the time series index templates on
+     * Elasticsearch 9.4+. If enabled, OAP doesn't set it: a value given in {@code advanced} or the specific index
+     * settings is kept, otherwise the Elasticsearch default applies.
+     */
+    private boolean enableTimeSeriesSyntheticId = false;
+
+    /**
      * if enabled, custom routing values will be used, to reduce the number of shards that need to be searched.
      */
     private boolean enableCustomRouting = false;

@@ -18,10 +18,14 @@
 
 package org.apache.skywalking.oap.server.library.client.elasticsearch;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.google.common.base.Stopwatch;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Iterables;
+import com.linecorp.armeria.common.AggregatedHttpResponse;
+import com.linecorp.armeria.common.HttpStatus;
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
@@ -36,6 +40,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.Setter;
+import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.library.elasticsearch.requests.search.Query;
 import org.apache.skywalking.library.elasticsearch.response.Documents;
@@ -242,6 +247,29 @@ public class ElasticSearchClient implements Client, HealthCheckable {
         return es.get().index().get(indexName);
     }
 
+    /**
+     * Reads {@code index.mode} and {@code index.uuid} of the indices, open and closed, which have the names OAP formats
+     * with its namespace. Every index has a UUID, so an index without a mode, a plain one, is also in the result.
+     *
+     * @param indexPatterns the formatted names or wildcard patterns of the indices
+     * @return the settings of every matched index by its name
+     */
+    @SneakyThrows
+    public Map<String, Index> getIndexModes(Collection<String> indexPatterns) {
+        final ElasticSearch client = es.get();
+        final AggregatedHttpResponse response = client.client().get(
+            "/" + String.join(",", indexPatterns) + "/_settings/index.mode,index.uuid?expand_wildcards=open,closed")
+            .aggregate().join();
+        if (response.status() != HttpStatus.OK) {
+            throw new IllegalStateException(
+                "cannot read the settings of " + indexPatterns + ": " + response.contentUtf8());
+        }
+        try (InputStream is = response.content().toInputStream()) {
+            return client.version().join().codec().decode(is, new TypeReference<Map<String, Index>>() {
+            });
+        }
+    }
+
     public Collection<String> retrievalIndexByAliases(String alias) {
         alias = indexNameConverter.apply(alias);
 
@@ -258,6 +286,13 @@ public class ElasticSearchClient implements Client, HealthCheckable {
      */
     public boolean deleteByIndexName(String indexName) {
         return es.get().index().delete(indexName);
+    }
+
+    /**
+     * @return the version of the connected cluster, waiting for the connection when it is not known yet
+     */
+    public ElasticSearchVersion version() {
+        return es.get().version().join();
     }
 
     public boolean isExistsIndex(String indexName) {

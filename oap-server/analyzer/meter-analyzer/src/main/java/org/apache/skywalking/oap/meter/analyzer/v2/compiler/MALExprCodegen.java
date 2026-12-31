@@ -18,6 +18,7 @@
 package org.apache.skywalking.oap.meter.analyzer.v2.compiler;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -50,6 +51,7 @@ final class MALExprCodegen {
 
     private final List<String> closureFieldNames;
     private final MALMethodChainCodegen chainCodegen;
+    private final MALCounterCodegen counterCodegen = new MALCounterCodegen();
     private final String ruleName;
     private int closureFieldIndex;
     private int varCounter;
@@ -72,7 +74,7 @@ final class MALExprCodegen {
     MALExprCodegen(final List<String> closureFieldNames, final String ruleName) {
         this.closureFieldNames = closureFieldNames;
         this.ruleName = ruleName == null ? "" : ruleName;
-        this.chainCodegen = new MALMethodChainCodegen(this);
+        this.chainCodegen = new MALMethodChainCodegen(this, counterCodegen);
     }
 
     String getRuleName() {
@@ -85,6 +87,14 @@ final class MALExprCodegen {
      */
     Set<String> getDeclaredVars() {
         return declaredVars;
+    }
+
+    /**
+     * Returns the initializers of the fields that hold the windows of the counter calls, known once the run method is
+     * generated.
+     */
+    List<String> getWindowInitializers() {
+        return counterCodegen.getWindowInitializers();
     }
 
     /**
@@ -138,7 +148,7 @@ final class MALExprCodegen {
         final StringBuilder sb = new StringBuilder();
         sb.append("public ").append(SF)
           .append(" run(java.util.Map samples) {\n");
-        final String result = emitExpr(sb, ast);
+        final String result = emitExpr(sb, ast, Collections.emptyList());
         sb.append("  return ").append(result).append(";\n");
         sb.append("}\n");
         return sb.toString();
@@ -154,9 +164,13 @@ final class MALExprCodegen {
      *   <li>{@code metric1 + metric2} → emits both, returns combined expression</li>
      *   <li>{@code -metric} → emits metric, returns {@code _metric.negative()}</li>
      * </ul>
+     *
+     * @param functions the counter functions the expression goes through, the inner one first. Its metrics are read into
+     *                  their windows, or left to the caller to read, see {@link MALCounterCodegen}.
      */
     String emitExpr(final StringBuilder sb,
-                     final MALExpressionModel.Expr expr) {
+                     final MALExpressionModel.Expr expr,
+                     final List<String> functions) {
         // Where a sample family is due, a number is EMPTY: (2).multiply(3), count(1 + 2), (1 + 2).sum(...).
         if (exactConstant(expr) != null) {
             throw new IllegalArgumentException("A number is no sample family; a method or function on it computes"
@@ -167,20 +181,20 @@ final class MALExprCodegen {
             throw new IllegalArgumentException("A method on a number computes nothing in MAL: " + describe(expr));
         }
         if (expr instanceof MALExpressionModel.MetricExpr) {
-            return emitMetricExpr(sb, (MALExpressionModel.MetricExpr) expr);
+            return emitMetricExpr(sb, (MALExpressionModel.MetricExpr) expr, functions);
         } else if (expr instanceof MALExpressionModel.NumberExpr) {
             return emitNumberExpr(sb, (MALExpressionModel.NumberExpr) expr);
         } else if (expr instanceof MALExpressionModel.BinaryExpr) {
-            return emitBinaryExpr(sb, (MALExpressionModel.BinaryExpr) expr);
+            return emitBinaryExpr(sb, (MALExpressionModel.BinaryExpr) expr, functions);
         } else if (expr instanceof MALExpressionModel.UnaryNegExpr) {
             return emitUnaryNegExpr(
-                sb, (MALExpressionModel.UnaryNegExpr) expr);
+                sb, (MALExpressionModel.UnaryNegExpr) expr, functions);
         } else if (expr instanceof MALExpressionModel.FunctionCallExpr) {
             return emitFunctionCallExpr(
-                sb, (MALExpressionModel.FunctionCallExpr) expr);
+                sb, (MALExpressionModel.FunctionCallExpr) expr, functions);
         } else if (expr instanceof MALExpressionModel.ParenChainExpr) {
             return emitParenChainExpr(
-                sb, (MALExpressionModel.ParenChainExpr) expr);
+                sb, (MALExpressionModel.ParenChainExpr) expr, functions);
         } else {
             throw new IllegalArgumentException(
                 "Unknown expr type: "
@@ -198,7 +212,8 @@ final class MALExprCodegen {
      * Returns {@code "_metric"}.
      */
     private String emitMetricExpr(final StringBuilder sb,
-                                   final MALExpressionModel.MetricExpr expr) {
+                                   final MALExpressionModel.MetricExpr expr,
+                                   final List<String> functions) {
         final String var = metricVar(expr.getMetricName());
         sb.append("  ").append(SF).append(" ").append(var)
           .append(" = ((").append(SF)
@@ -208,7 +223,10 @@ final class MALExprCodegen {
         // First read of an input metric — capture the SampleFamily as it enters the chain.
         // The metric name itself is the sourceText: the UI shows "input: <metric>".
         MALCodegenHelper.emitCaptureInput(sb, ruleName, expr.getMetricName(), var);
-        chainCodegen.emitChainStatements(sb, var, expr.getMethodChain());
+        final List<List<String>> functionsAfter =
+            MALCounterCodegen.functionsAfter(expr.getMethodChain(), functions);
+        counterCodegen.addUnread(var, functionsAfter.get(0));
+        chainCodegen.emitChainStatements(sb, var, expr.getMethodChain(), functionsAfter);
         return var;
     }
 
@@ -244,11 +262,12 @@ final class MALExprCodegen {
      * </pre>
      */
     private String emitBinaryExpr(final StringBuilder sb,
-                                   final MALExpressionModel.BinaryExpr expr) {
+                                   final MALExpressionModel.BinaryExpr expr,
+                                   final List<String> functions) {
         final MALExpressionModel.Expr left = expr.getLeft();
         final MALExpressionModel.Expr right = expr.getRight();
         final MALExpressionModel.ArithmeticOp op = expr.getOp();
-        final String resultVar = emitBinaryExprBody(sb, left, right, op);
+        final String resultVar = emitBinaryExprBody(sb, left, right, op, functions);
         // Treat each binary op as one stage so the UI sees the value after the operator
         // in the same waterfall column as named chain stages. The operator's method name
         // (plus, minus, multiply, divide) is the verbatim DSL fragment.
@@ -260,14 +279,21 @@ final class MALExprCodegen {
     private String emitBinaryExprBody(final StringBuilder sb,
                                       final MALExpressionModel.Expr left,
                                       final MALExpressionModel.Expr right,
-                                      final MALExpressionModel.ArithmeticOp op) {
+                                      final MALExpressionModel.ArithmeticOp op,
+                                      final List<String> functions) {
 
         final boolean leftIsScalar = isScalar(left);
         final boolean rightIsScalar = isScalar(right);
 
         if (leftIsScalar && !rightIsScalar) {
             // N op SF
-            final String rightVar = emitExpr(sb, right);
+            if (op == MALExpressionModel.ArithmeticOp.DIV) {
+                MALCounterCodegen.checkChainedProduct(op, functions);
+            }
+            final String rightVar = emitExpr(sb, right, functions);
+            if (op != MALExpressionModel.ArithmeticOp.MUL || !MALCounterCodegen.isPositive(left)) {
+                counterCodegen.emitRead(sb, rightVar);
+            }
             switch (op) {
                 case ADD:
                     sb.append("  ").append(rightVar).append(" = ")
@@ -300,7 +326,12 @@ final class MALExprCodegen {
             return rightVar;
         } else if (!leftIsScalar && rightIsScalar) {
             // SF op N
-            final String leftVar = emitExpr(sb, left);
+            final String leftVar = emitExpr(sb, left, functions);
+            final boolean scaling = op == MALExpressionModel.ArithmeticOp.MUL
+                || op == MALExpressionModel.ArithmeticOp.DIV;
+            if (!scaling || !MALCounterCodegen.isPositive(right)) {
+                counterCodegen.emitRead(sb, leftVar);
+            }
             sb.append("  ").append(leftVar).append(" = ")
               .append(leftVar).append(".")
               .append(MALCodegenHelper.opMethodName(op)).append("(");
@@ -309,8 +340,11 @@ final class MALExprCodegen {
             return leftVar;
         } else {
             // SF op SF
-            final String leftVar = emitExpr(sb, left);
-            final String rightVar = emitExpr(sb, right);
+            MALCounterCodegen.checkChainedProduct(op, functions);
+            final String leftVar = emitExpr(sb, left, functions);
+            counterCodegen.emitRead(sb, leftVar);
+            final String rightVar = emitExpr(sb, right, functions);
+            counterCodegen.emitRead(sb, rightVar);
             sb.append("  ").append(leftVar).append(" = ")
               .append(leftVar).append(".")
               .append(MALCodegenHelper.opMethodName(op))
@@ -324,8 +358,10 @@ final class MALExprCodegen {
      */
     private String emitUnaryNegExpr(
             final StringBuilder sb,
-            final MALExpressionModel.UnaryNegExpr expr) {
-        final String var = emitExpr(sb, expr.getOperand());
+            final MALExpressionModel.UnaryNegExpr expr,
+            final List<String> functions) {
+        final String var = emitExpr(sb, expr.getOperand(), functions);
+        counterCodegen.emitRead(sb, var);
         sb.append("  ").append(var).append(" = ")
           .append(var).append(".negative();\n");
         MALCodegenHelper.emitCaptureStage(sb, ruleName, "negative", var);
@@ -338,7 +374,8 @@ final class MALExprCodegen {
      */
     private String emitFunctionCallExpr(
             final StringBuilder sb,
-            final MALExpressionModel.FunctionCallExpr expr) {
+            final MALExpressionModel.FunctionCallExpr expr,
+            final List<String> functions) {
         final String fn = expr.getFunctionName();
         final List<MALExpressionModel.Argument> args = expr.getArguments();
 
@@ -347,7 +384,7 @@ final class MALExprCodegen {
             final MALExpressionModel.Argument firstArg = args.get(0);
             if (firstArg instanceof MALExpressionModel.ExprArgument) {
                 var = emitExpr(
-                    sb, ((MALExpressionModel.ExprArgument) firstArg).getExpr());
+                    sb, ((MALExpressionModel.ExprArgument) firstArg).getExpr(), Collections.emptyList());
             } else {
                 var = tempVar();
             }
@@ -372,7 +409,10 @@ final class MALExprCodegen {
             }
             sb.append(");\n");
         }
-        chainCodegen.emitChainStatements(sb, var, expr.getMethodChain());
+        final List<List<String>> functionsAfter =
+            MALCounterCodegen.functionsAfter(expr.getMethodChain(), functions);
+        counterCodegen.addUnread(var, functionsAfter.get(0));
+        chainCodegen.emitChainStatements(sb, var, expr.getMethodChain(), functionsAfter);
         return var;
     }
 
@@ -381,9 +421,12 @@ final class MALExprCodegen {
      */
     private String emitParenChainExpr(
             final StringBuilder sb,
-            final MALExpressionModel.ParenChainExpr expr) {
-        final String var = emitExpr(sb, expr.getInner());
-        chainCodegen.emitChainStatements(sb, var, expr.getMethodChain());
+            final MALExpressionModel.ParenChainExpr expr,
+            final List<String> functions) {
+        final List<List<String>> functionsAfter =
+            MALCounterCodegen.functionsAfter(expr.getMethodChain(), functions);
+        final String var = emitExpr(sb, expr.getInner(), functionsAfter.get(0));
+        chainCodegen.emitChainStatements(sb, var, expr.getMethodChain(), functionsAfter);
         return var;
     }
 

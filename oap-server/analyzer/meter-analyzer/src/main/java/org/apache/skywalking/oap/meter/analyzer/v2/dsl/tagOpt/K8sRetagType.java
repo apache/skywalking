@@ -56,7 +56,7 @@ public enum K8sRetagType implements Retag {
                     }
                     Map<String, String> labels = Maps.newHashMap(sample.getLabels());
                     labels.put(newLabelName, serviceName);
-                    return sample.toBuilder().labels(ImmutableMap.copyOf(labels)).build();
+                    return sample.withLabels(ImmutableMap.copyOf(labels));
                 }
                 return sample;
             }).toArray(Sample[]::new);

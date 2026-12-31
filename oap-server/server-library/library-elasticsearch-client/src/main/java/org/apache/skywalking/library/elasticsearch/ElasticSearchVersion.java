@@ -42,7 +42,7 @@ public final class ElasticSearchVersion {
         this.major = major;
         this.minor = minor;
 
-        if (distribution.equalsIgnoreCase("OpenSearch")) {
+        if (isOpenSearch()) {
             requestFactory = new V81RequestFactory(this);
             codec = V78Codec.INSTANCE;
             return;
@@ -71,6 +71,14 @@ public final class ElasticSearchVersion {
             }
         }
         throw new UnsupportedOperationException("Unsupported version: " + this);
+    }
+
+    public boolean isOpenSearch() {
+        return distribution.equalsIgnoreCase("OpenSearch");
+    }
+
+    public boolean isEarlierThan(final int major, final int minor) {
+        return this.major < major || (this.major == major && this.minor < minor);
     }
 
     @Override

@@ -73,6 +73,7 @@ import static org.apache.skywalking.oap.query.promql.rt.PromOpUtils.matrixScalar
 import static org.apache.skywalking.oap.query.promql.rt.PromOpUtils.matrixScalarCompareOp;
 import static org.apache.skywalking.oap.query.promql.rt.PromOpUtils.scalarBinaryOp;
 import static org.apache.skywalking.oap.query.promql.rt.PromOpUtils.scalarCompareOp;
+import static org.apache.skywalking.oap.query.promql.rt.PromOpUtils.swapOperands;
 import static org.apache.skywalking.oap.server.core.analysis.metrics.DataLabel.GENERAL_LABEL_NAME;
 
 @Slf4j
@@ -205,7 +206,8 @@ public class PromQLExprQueryVisitor extends PromQLParserBaseVisitor<ParseResult>
             } else if (left.getResultType() == ParseResultType.METRICS_RANGE && right.getResultType() == ParseResultType.SCALAR) {
                 return matrixScalarCompareOp((MetricsRangeResult) left, (ScalarResult) right, opType, boolModifier);
             } else if (left.getResultType() == ParseResultType.SCALAR && right.getResultType() == ParseResultType.METRICS_RANGE) {
-                return matrixScalarCompareOp((MetricsRangeResult) right, (ScalarResult) left, opType, boolModifier);
+                return matrixScalarCompareOp(
+                    (MetricsRangeResult) right, (ScalarResult) left, swapOperands(opType), boolModifier);
             } else if (left.getResultType() == ParseResultType.METRICS_RANGE && right.getResultType() == ParseResultType.METRICS_RANGE) {
                 try {
                     return matrixCompareOp((MetricsRangeResult) left, (MetricsRangeResult) right, opType, boolModifier);

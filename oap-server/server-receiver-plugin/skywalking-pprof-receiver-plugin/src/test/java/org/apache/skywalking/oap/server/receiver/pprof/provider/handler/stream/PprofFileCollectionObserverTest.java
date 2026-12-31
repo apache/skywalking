@@ -32,6 +32,8 @@ import org.apache.skywalking.apm.network.pprof.v10.PprofCollectionResponse;
 import org.apache.skywalking.apm.network.pprof.v10.PprofData;
 import org.apache.skywalking.apm.network.pprof.v10.PprofMetaData;
 import org.apache.skywalking.apm.network.pprof.v10.PprofProfilingStatus;
+import org.apache.skywalking.oap.server.core.config.NamingControl;
+import org.apache.skywalking.oap.server.core.config.group.EndpointNameGrouping;
 import org.apache.skywalking.oap.server.core.query.type.PprofEventType;
 import org.apache.skywalking.oap.server.core.query.type.PprofTask;
 import org.apache.skywalking.oap.server.core.source.SourceReceiver;
@@ -53,6 +55,8 @@ import static org.mockito.Mockito.when;
 
 public class PprofFileCollectionObserverTest {
 
+    private final NamingControl namingControl = new NamingControl(70, 70, 150, new EndpointNameGrouping());
+
     @Test
     public void createTempFileWithLongTaskIdAndPathSensitiveInstanceId() throws Exception {
         String taskId = "task-" + "x".repeat(250);
@@ -61,7 +65,7 @@ public class PprofFileCollectionObserverTest {
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         when(taskDAO.getById(taskId)).thenReturn(PprofTask.builder().id(taskId).events(PprofEventType.CPU).build());
         PprofFileCollectionObserver observer = new PprofFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(metadata(taskId, "instance/with/path-sensitive-characters", 10));
         Path tempFile = getTempFile(observer);
@@ -84,7 +88,7 @@ public class PprofFileCollectionObserverTest {
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         when(taskDAO.getById("task-1")).thenReturn(pprofTask());
         PprofFileCollectionObserver observer = new PprofFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         byte[] content = gzip(ProfileProto.Profile.newBuilder().addStringTable("").build().toByteArray());
         observer.onNext(metadata("task-1", content.length));
@@ -105,7 +109,7 @@ public class PprofFileCollectionObserverTest {
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         when(taskDAO.getById("task-1")).thenReturn(pprofTask());
         PprofFileCollectionObserver observer = new PprofFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(metadata("task-1", 10));
         Path tempFile = getTempFile(observer);
@@ -128,7 +132,7 @@ public class PprofFileCollectionObserverTest {
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         when(taskDAO.getById("unknown")).thenReturn(null);
         PprofFileCollectionObserver observer = new PprofFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(metadata("unknown", 10));
 
@@ -144,7 +148,7 @@ public class PprofFileCollectionObserverTest {
         StreamObserver<PprofCollectionResponse> responseObserver = mock(StreamObserver.class);
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         PprofFileCollectionObserver observer = new PprofFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(content(new byte[]{1, 2, 3}));
         observer.onCompleted();
@@ -160,7 +164,7 @@ public class PprofFileCollectionObserverTest {
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         when(taskDAO.getById("task-1")).thenReturn(pprofTask());
         PprofFileCollectionObserver observer = new PprofFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(metadata("task-1", 10));
         Path tempFile = getTempFile(observer);
@@ -177,7 +181,7 @@ public class PprofFileCollectionObserverTest {
         SourceReceiver sourceReceiver = mock(SourceReceiver.class);
         when(taskDAO.getById("task-1")).thenReturn(pprofTask());
         PprofFileCollectionObserver observer = new PprofFileCollectionObserver(
-            taskDAO, responseObserver, sourceReceiver, 1024);
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
 
         observer.onNext(metadata("task-1", 5));
         Path tempFile = getTempFile(observer);

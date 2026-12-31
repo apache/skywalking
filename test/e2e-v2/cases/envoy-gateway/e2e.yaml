@@ -1,0 +1,198 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Envoy Gateway dual-layer e2e test (kind):
+#   - Control plane (ENVOY_GATEWAY_CP) & data plane (ENVOY_GATEWAY) metrics scraped
+#     by OpenTelemetry Collector from :19001 and exported over OTLP gRPC to OAP :11800.
+#   - Data plane OTLP access logs (service.layer=ENVOY_GATEWAY) and traces
+#     (service.layer=OTLP_GENERAL) pushed directly from EnvoyProxy CRD to OAP :11800.
+#   - Uses OAP's default application.yml rules and opts into searchable OTLP log tags via SW_OTEL_LOG_SEARCHABLE_TAG_KEYS.
+
+setup:
+  env: kind
+  file: kind.yaml
+  timeout: 25m
+  init-system-environment: ../../script/env
+  kind:
+    import-images:
+      - skywalking/oap:latest
+    expose-ports:
+      - namespace: skywalking
+        resource: service/skywalking-oap
+        port: 12800
+      - namespace: skywalking
+        resource: service/skywalking-oap-traceql
+        port: 3200
+  steps:
+    - name: set PATH
+      command: export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
+    - name: install yq
+      command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh yq
+    - name: install swctl
+      command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh swctl
+    - name: install kubectl
+      command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh kubectl
+    - name: install jq
+      command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh jq
+    - name: install helm
+      command: bash test/e2e-v2/script/prepare/setup-e2e-shell/install.sh helm
+    - name: install SkyWalking and BanyanDB via helm
+      command: |
+        export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
+        CHART_DIR=$(mktemp -d)
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh helm pull \
+          oci://ghcr.io/apache/skywalking-helm/skywalking-helm \
+          --version "0.0.0-${SW_KUBERNETES_COMMIT_SHA}" \
+          --destination "${CHART_DIR}"
+        helm -n skywalking install skywalking \
+          "${CHART_DIR}"/*.tgz \
+          --create-namespace \
+          --set fullnameOverride=skywalking \
+          --set elasticsearch.enabled=false \
+          --set oap.replicas=1 \
+          --set oap.image.repository=skywalking/oap \
+          --set oap.image.tag=latest \
+          --set oap.imagePullPolicy=IfNotPresent \
+          --set oap.storageType=banyandb \
+          --set oap.env.SW_HEALTH_CHECKER=default \
+          --set oap.env.SW_TRACEQL=default \
+          --set oap.env.SW_TRACEQL_ENABLE_DATASOURCE_OTLP="true" \
+          --set-string oap.env.SW_OTEL_LOG_SEARCHABLE_TAG_KEYS="level\,severity\,ai_route_type\,http.status_code\,response.flag" \
+          --set ui.enabled=false \
+          --set banyandb.enabled=true \
+          --set banyandb.standalone.enabled=true \
+          --set banyandb.cluster.enabled=false \
+          --set banyandb.image.repository=ghcr.io/apache/skywalking-banyandb \
+          --set banyandb.image.tag=${SW_BANYANDB_COMMIT} \
+          --timeout 10m
+      wait:
+        - namespace: skywalking
+          resource: deployment/skywalking-oap
+          for: condition=available
+          timeout: 15m
+    - name: expose TraceQL port on OAP service
+      path: oap-traceql-svc.yaml
+    - name: install Envoy Gateway v1.10.1 via helm
+      command: |
+        export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
+        CHART_DIR=$(mktemp -d)
+        bash test/e2e-v2/script/prepare/setup-e2e-shell/retry.sh helm pull \
+          oci://docker.io/envoyproxy/gateway-helm \
+          --version v1.10.1 \
+          --destination "${CHART_DIR}"
+        helm -n envoy-gateway-system install eg \
+          "${CHART_DIR}"/*.tgz \
+          --create-namespace \
+          --timeout 10m
+      wait:
+        - namespace: envoy-gateway-system
+          resource: deployment/envoy-gateway
+          for: condition=available
+          timeout: 5m
+    - name: deploy Gateway, EnvoyProxy, backend, and HTTPRoute
+      path: gateway.yaml
+      wait:
+        - namespace: default
+          resource: deployment/backend
+          for: condition=available
+          timeout: 3m
+    - name: wait for managed Envoy proxy pod ready
+      command: |
+        export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
+        READY=false
+        for i in $(seq 1 60); do
+          COUNT=$(kubectl -n envoy-gateway-system get pods \
+            -l gateway.envoyproxy.io/owning-gateway-name=eg,gateway.envoyproxy.io/owning-gateway-namespace=default \
+            --no-headers 2>/dev/null | wc -l | tr -d ' ')
+          if [ "${COUNT:-0}" -eq 2 ] && kubectl -n envoy-gateway-system wait --for=condition=Ready pod \
+            -l gateway.envoyproxy.io/owning-gateway-name=eg,gateway.envoyproxy.io/owning-gateway-namespace=default \
+            --timeout=5s >/dev/null 2>&1; then
+            READY=true
+            break
+          fi
+          sleep 2
+        done
+        if [ "$READY" != "true" ]; then
+          echo "Managed Envoy proxy pod did not become Ready in time" >&2
+          kubectl -n envoy-gateway-system describe pods -l gateway.envoyproxy.io/owning-gateway-name=eg >&2 || true
+          kubectl -n envoy-gateway-system get events --sort-by='.lastTimestamp' >&2 || true
+          exit 1
+        fi
+        kubectl -n envoy-gateway-system get pods -l gateway.envoyproxy.io/owning-gateway-name=eg
+    - name: deploy OpenTelemetry Collector
+      path: otel-collector.yaml
+      wait:
+        - namespace: skywalking
+          resource: deployment/otel-collector
+          for: condition=available
+          timeout: 5m
+    - name: start in-cluster traffic generator
+      command: |
+        export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
+        EG_SVC=$(kubectl -n envoy-gateway-system get svc \
+          -l gateway.envoyproxy.io/owning-gateway-name=eg,gateway.envoyproxy.io/owning-gateway-namespace=default \
+          -o jsonpath='{.items[0].metadata.name}')
+        if [ -z "$EG_SVC" ]; then
+          echo "Failed to resolve Envoy Gateway Service name" >&2
+          exit 1
+        fi
+        cat <<EOF | kubectl apply -f -
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: traffic-gen
+          namespace: default
+        spec:
+          replicas: 1
+          selector:
+            matchLabels:
+              app: traffic-gen
+          template:
+            metadata:
+              labels:
+                app: traffic-gen
+            spec:
+              containers:
+                - name: curl
+                  image: curlimages/curl:8.11.1
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      while true; do
+                        curl -s -o /dev/null http://${EG_SVC}.envoy-gateway-system.svc.cluster.local/error || true
+                        for i in 1 2 3 4 5 6; do
+                          curl -s -o /dev/null http://${EG_SVC}.envoy-gateway-system.svc.cluster.local/ok || true
+                        done
+                        curl -s -o /dev/null http://${EG_SVC}.envoy-gateway-system.svc.cluster.local:9000/ok || true
+                        sleep 1
+                      done
+        EOF
+      wait:
+        - namespace: default
+          resource: deployment/traffic-gen
+          for: condition=available
+          timeout: 3m
+
+verify:
+  retry:
+    count: 30
+    interval: 10s
+  cases:
+    - includes:
+        - ./envoy-gateway-cases.yaml
+
+cleanup:
+  on: always

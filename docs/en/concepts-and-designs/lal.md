@@ -738,21 +738,24 @@ configure MAL rules to calculate the log count grouping by logging level like th
 
 metrics:
   - name: log_count_debug
-    exp: log_count.tagEqual('level', 'DEBUG').sum(['service', 'instance']).increase('PT1M')
+    exp: log_count.tagEqual('level', 'DEBUG').sum(['service', 'instance']).downsampling(SUM)
   - name: log_count_error
-    exp: log_count.tagEqual('level', 'ERROR').sum(['service', 'instance']).increase('PT1M')
+    exp: log_count.tagEqual('level', 'ERROR').sum(['service', 'instance']).downsampling(SUM)
 
 ```
 
+Every log gives the value `1`, so the logs of a minute are added up. `increase()` and `rate()` are for
+[counters](mal.md#how-the-counter-functions-work), which are totals that keep growing.
+
 The other metrics generated is `http_response_time`, so you can configure MAL rules to generate more useful metrics
-like percentiles.
+like the average response time of each status code. A percentile needs a histogram, with the label `le` for its buckets.
 
 ```yaml
 # ... other configurations of MAL
 
 metrics:
-  - name: response_time_percentile
-    exp: http_response_time.sum(['le', 'service', 'instance']).increase('PT5M').histogram().histogram_percentile([50,75,90,95,99])
+  - name: response_time_avg
+    exp: http_response_time.avg(['status_code', 'service', 'instance'])
 ```
 
 ### Sink

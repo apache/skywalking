@@ -23,14 +23,23 @@ import com.google.protobuf.ByteString;
 import io.grpc.stub.StreamObserver;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.skywalking.apm.network.common.v3.Commands;
 import org.apache.skywalking.apm.network.language.profile.v3.GoProfileData;
+import org.apache.skywalking.apm.network.language.profile.v3.ProfileTaskCommandQuery;
+import org.apache.skywalking.apm.network.language.profile.v3.ProfileTaskFinishReport;
+import org.apache.skywalking.oap.server.core.analysis.IDManager;
+import org.apache.skywalking.oap.server.core.analysis.worker.RecordStreamProcessor;
 import org.apache.skywalking.oap.server.core.cache.ProfileTaskCache;
 import org.apache.skywalking.oap.server.core.command.CommandService;
+import org.apache.skywalking.oap.server.core.config.NamingControl;
+import org.apache.skywalking.oap.server.core.config.group.EndpointNameGrouping;
+import org.apache.skywalking.oap.server.core.profiling.trace.ProfileTaskLogRecord;
 import org.apache.skywalking.oap.server.core.query.type.ProfileTask;
 import org.apache.skywalking.oap.server.library.pprof.parser.PprofParser;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -50,6 +59,9 @@ import static org.mockito.Mockito.when;
 
 public class ProfileTaskServiceHandlerTest {
     private static final byte[] PROFILE = ProfileProto.Profile.newBuilder().addStringTable("").build().toByteArray();
+    private static final int MAX_LENGTH = 10;
+    private static final String SERVICE_ID = IDManager.ServiceID.buildId("checkout-s", true);
+    private static final String INSTANCE_ID = IDManager.ServiceInstanceID.buildId(SERVICE_ID, "pod-123456");
 
     private final ProfileTaskCache profileTaskCache = mock(ProfileTaskCache.class);
     @SuppressWarnings("unchecked")
@@ -175,8 +187,56 @@ public class ProfileTaskServiceHandlerTest {
         assertThrows(IllegalArgumentException.class, () -> handler(0));
     }
 
+    /**
+     * The service and the instance are registered, and the task is created, under the names cut to the length limit.
+     */
+    @Test
+    public void sendTheTaskToAnAgentWithLongNames() {
+        when(profileTaskCache.getProfileTaskList(SERVICE_ID)).thenReturn(List.of(task("task-1", 1)));
+
+        assertEquals(INSTANCE_ID, instanceOfTheTaskLog(() -> handler(1024).getProfileTaskCommands(
+            ProfileTaskCommandQuery.newBuilder()
+                                   .setService("checkout-service")
+                                   .setServiceInstance("pod-1234567890")
+                                   .build(),
+            responseObserver
+        )));
+
+        final ArgumentCaptor<Commands> commands = ArgumentCaptor.forClass(Commands.class);
+        verify(responseObserver).onNext(commands.capture());
+        assertEquals(1, commands.getValue().getCommandsCount());
+    }
+
+    @Test
+    public void logTheFinishedTaskOfAnAgentWithLongNames() {
+        when(profileTaskCache.getProfileTaskById("task-1")).thenReturn(task("task-1", 1));
+
+        assertEquals(INSTANCE_ID, instanceOfTheTaskLog(() -> handler(1024).reportTaskFinish(
+            ProfileTaskFinishReport.newBuilder()
+                                   .setService("checkout-service")
+                                   .setServiceInstance("pod-1234567890")
+                                   .setTaskId("task-1")
+                                   .build(),
+            responseObserver
+        )));
+    }
+
+    private static String instanceOfTheTaskLog(final Runnable request) {
+        final RecordStreamProcessor processor = mock(RecordStreamProcessor.class);
+        try (MockedStatic<RecordStreamProcessor> mocked = mockStatic(RecordStreamProcessor.class)) {
+            mocked.when(RecordStreamProcessor::getInstance).thenReturn(processor);
+            request.run();
+        }
+        final ArgumentCaptor<ProfileTaskLogRecord> log = ArgumentCaptor.forClass(ProfileTaskLogRecord.class);
+        verify(processor).in(log.capture());
+        return log.getValue().getInstanceId();
+    }
+
     private ProfileTaskServiceHandler handler(int profileMaxSize) {
-        return new ProfileTaskServiceHandler(profileTaskCache, mock(CommandService.class), profileMaxSize);
+        return new ProfileTaskServiceHandler(
+            profileTaskCache, new CommandService(null),
+            new NamingControl(MAX_LENGTH, MAX_LENGTH, MAX_LENGTH, new EndpointNameGrouping()), profileMaxSize
+        );
     }
 
     private static ByteString buffered(StreamObserver<GoProfileData> stream) throws Exception {
@@ -187,6 +247,10 @@ public class ProfileTaskServiceHandlerTest {
 
     private static ProfileTask task(String id) {
         return ProfileTask.builder().id(id).build();
+    }
+
+    private static ProfileTask task(final String id, final long createTime) {
+        return ProfileTask.builder().id(id).endpointName("/checkout").createTime(createTime).build();
     }
 
     private static GoProfileData profileData(String taskId, byte[] payload, boolean last) {

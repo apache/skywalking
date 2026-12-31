@@ -252,6 +252,7 @@ public class Analyzer {
      * @param sampleFamilies all sample families from one scrape, keyed by metric name.
      */
     public void analyse(final ImmutableMap<String, SampleFamily> sampleFamilies) {
+        expression.removeIdleSeries();
         // Select only the metric families this expression references (typically 1-2 keys).
         Map<String, SampleFamily> input = samples.stream()
                                                  .map(s -> Tuple.of(s, sampleFamilies.get(s)))
@@ -323,8 +324,12 @@ public class Analyzer {
         // and the per-entity grouping is observable from the meterBuild records' payloads.
         // A separate scope record would carry only the metric type ("single"/"labeled"/…),
         // which is internal classification, not anything the operator authored.
-        meterSamples.forEach((meterEntity, ss) -> {
+        meterSamples.forEach((meterEntity, all) -> {
             EntityTrafficGenerator.generate(meterEntity);
+            final Sample[] ss = isHistogram() ? all : withResult(all);
+            if (ss.length == 0) {
+                return;
+            }
             switch (metricType) {
                 case single:
                     AcceptableValue<Long> sv = meterSystem.buildMetrics(metricName, Long.class);
@@ -354,7 +359,7 @@ public class Analyzer {
                     Stream.of(ss).map(s -> Tuple.of(getDataLabels(s.getLabels(), k -> !Objects.equals("le", k)), s))
                           .collect(groupingBy(Tuple2::_1, mapping(Tuple2::_2, toList())))
                           .forEach((dataLabel, subSs) -> {
-                              if (subSs.size() < 1) {
+                              if (!isCompleteHistogram(subSs)) {
                                   return;
                               }
                               long[] bb = new long[subSs.size()];
@@ -421,6 +426,30 @@ public class Analyzer {
         }
         MALDebug.captureMeterEmit(debugHolder, metricName, entity, metricName,
                                   value, TimeBucket.getMinuteTimeBucket(sourceTimestamp));
+    }
+
+    /**
+     * A counter function gives no result without an older value to compare with, and a division by 0 gives none either.
+     * Nothing is stored then, because a 0 would count in the average of the minute.
+     */
+    private static Sample[] withResult(final Sample[] samples) {
+        return Stream.of(samples)
+                     .filter(sample -> !sample.isMissing() && !Double.isInfinite(sample.getValue()))
+                     .toArray(Sample[]::new);
+    }
+
+    private boolean isHistogram() {
+        return metricType == MetricType.histogram || metricType == MetricType.histogramPercentile;
+    }
+
+    /**
+     * The buckets of a histogram are stored together, as a histogram with other buckets can't be merged. A bucket that
+     * is new counts 0. Without the buckets of a restarted series the percentiles would be wrong, so nothing is stored.
+     */
+    private static boolean isCompleteHistogram(final List<Sample> buckets) {
+        return buckets.stream().anyMatch(bucket -> !bucket.isMissing())
+            && buckets.stream().noneMatch(bucket -> bucket.isMissing() && bucket.isSeriesLeftOut()
+                || Double.isInfinite(bucket.getValue()));
     }
 
     private long getValue(Sample sample) {

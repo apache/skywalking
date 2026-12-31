@@ -1,0 +1,69 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Envoy Gateway Data Plane — Endpoint-level (per xDS upstream cluster) metrics
+#
+# Excludes empty and internal clusters (xds_cluster, prometheus_stats, telemetry/tracing sinks)
+# and the gateway's own zone-aware local cluster (<namespace>/<gateway>, derived from service_name).
+# Envoy duration histograms are already reported in milliseconds.
+# service_instance_id is retained on counters/gauges for multi-pod cumulative counter safety.
+
+filter: "{ tags -> tags.job_name == 'envoy-gateway-proxy' }"
+expPrefix: "filter({ tags -> String svc = tags.service_name; String cluster = tags.envoy_cluster_name; if (svc == null || cluster == null) { return true; } if (svc.startsWith('envoy-gateway::')) { svc = svc.substring(15); } int dot = svc.lastIndexOf('.'); if (dot > 0) { return !cluster.equals(svc.substring(dot + 1) + '/' + svc.substring(0, dot)); } return !cluster.equals(svc); })"
+expSuffix: "tag({tags -> if (tags.service_name != null && !tags.service_name.startsWith('envoy-gateway::')) { tags.service_name = 'envoy-gateway::' + tags.service_name } }).endpoint(['service_name'], ['envoy_cluster_name'], Layer.ENVOY_GATEWAY)"
+metricPrefix: meter_envoy_gw_ep
+
+metricsRules:
+  - name: upstream_rq_rps
+    exp: envoy_cluster_upstream_rq_total.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id', 'envoy_cluster_name']).rate('PT1M')
+
+  - name: upstream_rq_status_rps
+    exp: envoy_cluster_upstream_rq_xx.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id', 'envoy_cluster_name', 'envoy_response_code_class']).rate('PT1M')
+
+  - name: upstream_latency_avg
+    exp: envoy_cluster_upstream_rq_time_sum.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').rate('PT1M').sum(['service_name', 'envoy_cluster_name']).safeDiv(envoy_cluster_upstream_rq_time_count.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').rate('PT1M').sum(['service_name', 'envoy_cluster_name']).valueGreater(0))
+
+  - name: upstream_latency_percentile
+    exp: envoy_cluster_upstream_rq_time.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['le', 'service_name', 'service_instance_id', 'envoy_cluster_name']).increase('PT1M').sum(['le', 'service_name', 'envoy_cluster_name']).histogram('le', TimeUnit.MILLISECONDS).histogram_percentile([50,75,90,95,99])
+
+  - name: upstream_cx_active
+    exp: envoy_cluster_upstream_cx_active.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id', 'envoy_cluster_name'])
+
+  - name: upstream_rx_bytes_rate
+    exp: envoy_cluster_upstream_cx_rx_bytes_total.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id', 'envoy_cluster_name']).rate('PT1M')
+
+  - name: upstream_tx_bytes_rate
+    exp: envoy_cluster_upstream_cx_tx_bytes_total.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id', 'envoy_cluster_name']).rate('PT1M')
+
+  - name: membership_total
+    exp: envoy_cluster_membership_total.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').avg(['service_name', 'envoy_cluster_name'])
+
+  - name: membership_healthy
+    exp: envoy_cluster_membership_healthy.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').min(['service_name', 'envoy_cluster_name']).downsampling(MIN)
+
+  - name: membership_degraded
+    exp: envoy_cluster_membership_degraded.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').max(['service_name', 'envoy_cluster_name']).downsampling(MAX)
+
+  - name: outlier_ejections_active
+    exp: envoy_cluster_outlier_detection_ejections_active.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').max(['service_name', 'envoy_cluster_name']).downsampling(MAX)
+
+  - name: circuit_breaker_overflow_rate
+    exp: (envoy_cluster_upstream_cx_overflow.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id', 'envoy_cluster_name']).rate('PT1M') + envoy_cluster_upstream_rq_pending_overflow.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id', 'envoy_cluster_name']).rate('PT1M')) * 60
+
+  - name: upstream_rq_timeout_rate
+    exp: envoy_cluster_upstream_rq_timeout.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id', 'envoy_cluster_name']).rate('PT1M') * 60
+
+  - name: upstream_rq_retry_rate
+    exp: envoy_cluster_upstream_rq_retry.tagNotEqual('envoy_cluster_name', '').tagNotMatch('envoy_cluster_name', 'xds_cluster|prometheus_stats|wasm_cluster|ratelimit_cluster|EmptyCluster|sds_.*|otel_metric_sink_.*|metrics_otel_.*|accesslog_.*|tracing|tracing/.*').sum(['service_name', 'service_instance_id', 'envoy_cluster_name']).rate('PT1M') * 60

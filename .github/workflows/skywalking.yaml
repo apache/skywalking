@@ -200,7 +200,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: "temurin"
-          java-version: "11"
+          java-version: "25"
           cache: "maven"
       - name: Build distribution tar
         run: |
@@ -478,6 +478,17 @@ jobs:
           - name: Storage ES Sharding 9.3.0
             config: test/e2e-v2/cases/storage/es/es-sharding/e2e.yaml
             env: ES_VERSION=9.3.0
+          - name: Storage ES Time Series 8.18.8
+            config: test/e2e-v2/cases/storage/es/es-time-series/e2e.yaml
+            env: ES_VERSION=8.18.8
+          - name: Storage ES Time Series 9.6.0
+            config: test/e2e-v2/cases/storage/es/es-time-series/e2e.yaml
+            env: ES_VERSION=9.6.0
+          - name: Storage ES Time Series Sharding 9.6.0
+            config: test/e2e-v2/cases/storage/es/es-time-series/e2e.yaml
+            env: |
+              ES_VERSION=9.6.0
+              ES_LOGIC_SHARDING=true
           - name: Storage ES Pre-install Check 8.18.8
             config: test/e2e-v2/cases/storage/es/pre-install-check/e2e.yaml
             env: ES_VERSION=8.18.8
@@ -573,6 +584,9 @@ jobs:
           - name: TTL ES 9.3.0
             config: test/e2e-v2/cases/ttl/es/e2e.yaml
             env: ES_VERSION=9.3.0
+          - name: TTL ES Time Series 9.6.0
+            config: test/e2e-v2/cases/ttl/es-time-series/e2e.yaml
+            env: ES_VERSION=9.6.0
 
           - name: Event BanyanDB
             config: test/e2e-v2/cases/event/banyandb/e2e.yaml
@@ -916,6 +930,8 @@ jobs:
             config: test/e2e-v2/cases/activemq/e2e.yaml
           - name: Kong
             config: test/e2e-v2/cases/kong/e2e.yaml
+          - name: Envoy Gateway
+            config: test/e2e-v2/cases/envoy-gateway/e2e.yaml
           - name: Flink
             config: test/e2e-v2/cases/flink/e2e.yaml
           - name: Airflow

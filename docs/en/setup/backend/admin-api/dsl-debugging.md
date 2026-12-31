@@ -194,7 +194,7 @@ Common across DSLs. Per-DSL pages list any DSL-specific failures.
 |------------------------------|------------------------------------------------------------------------------------|
 | `400 invalid_catalog`        | Wire `catalog` doesn't match any known DSL.                                         |
 | `400 missing_param`          | `name`, `ruleName`, or `clientId` query param missing. `clientId` is required so the receiving node can clean up the prior session bound to it before installing a new one. |
-| `400 invalid_limits`         | `recordCap` / `retentionMillis` outside the per-session bounds (see above).         |
+| `400 invalid_limits`         | `recordCap` / `retentionMillis` outside the per-session bounds (see above) or not a JSON integer, or `granularity` not a JSON string. |
 | `400 invalid_page`           | `pageSize` outside 1 to 1000, or a `capturedSince` that is not `<millis>.<six-digit nanos>`. |
 | `429 too_many_sessions`      | Active-session ceiling on the receiving node (200) is full. Stop a session or wait for retention. |
 | `404 rule_not_found`         | No live DSL artifact for `(catalog, name, ruleName)` on **any reachable** OAP node — every node and peer reported `NOT_LOCAL`. The 404 body carries `peers[]` so operators can see which OAP rejected what. |

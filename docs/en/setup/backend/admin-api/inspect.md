@@ -184,6 +184,10 @@ deterministic metric → storage mapping that merging has used for years), with
 * **ES** — the merged `metrics-all` index, filtered by the `metric_table`
   discriminator. Not supported under `logicSharding=true`, where the physical
   index is derived from the metric's stream class (returns `500`).
+  With [metrics in time series indices](../storages/elasticsearch.md#metrics-in-time-series-indices)
+  on and `logicSharding=false`, a foreign metric is still read from `metrics-all` only, so a
+  foreign metric not marked `timeRelativeID`, which the other OAP stores in `metrics-meta`,
+  is not found.
 * **JDBC** — probes the node's aggregation-function metric tables
   (`metrics_<fn>` / `meter_<fn>`) by the `table_name` discriminator.
 * **BanyanDB** — synthesizes a read-only measure schema from the deterministic
