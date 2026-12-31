@@ -21,12 +21,15 @@ package org.apache.skywalking.oap.server.configuration.consul;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Sets;
 import com.google.common.io.BaseEncoding;
+import org.apache.skywalking.library.consul.RetryingConsulFailoverStrategy;
+import org.kiwiproject.consul.Consul;
 import org.kiwiproject.consul.cache.ConsulCache;
 import org.kiwiproject.consul.cache.KVCache;
 import org.kiwiproject.consul.model.kv.ImmutableValue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -38,7 +41,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_SELF;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -54,6 +61,24 @@ public class ConsulConfigurationWatcherRegisterTest {
     private ConsulConfigurationWatcherRegister register;
     private ConcurrentHashMap<String, KVCache> cacheByKey;
     private ConcurrentHashMap<String, Optional<String>> configItemKeyedByName;
+
+    @Test
+    public void shouldRetryFailedServers() {
+        final ConsulConfigurationCenterSettings settings = new ConsulConfigurationCenterSettings();
+        settings.setHostAndPorts("10.0.0.1:1000,10.0.0.2:1001");
+        final Consul.Builder builder = mock(Consul.Builder.class, RETURNS_SELF);
+        when(builder.build()).thenReturn(mock(Consul.class));
+
+        try (MockedStatic<Consul> consul = mockStatic(Consul.class)) {
+            consul.when(Consul::builder).thenReturn(builder);
+            new ConsulConfigurationWatcherRegister(settings);
+        }
+
+        final InOrder order = inOrder(builder);
+        order.verify(builder).withMultipleHostAndPort(anyCollection(), anyLong());
+        order.verify(builder).withFailoverInterceptor(any(RetryingConsulFailoverStrategy.class));
+        order.verify(builder).build();
+    }
 
     @Test
     public void shouldUpdateCachesWhenNotified() throws Exception {
