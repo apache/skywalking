@@ -154,11 +154,7 @@ public class SkyWalkingOTLPConverter {
                 }
 
                 // Set span name
-                String spanName = swSpan.getEndpointName();
-                if (StringUtil.isEmpty(spanName)) {
-                    spanName = swSpan.getType();
-                }
-                spanBuilder.setName(StringUtil.isNotEmpty(spanName) ? spanName : "unknown");
+                spanBuilder.setName(spanName(swSpan));
 
                 // Set span kind based on type
                 spanBuilder.setKind(convertSpanKind(swSpan.getType()));
@@ -496,6 +492,7 @@ public class SkyWalkingOTLPConverter {
 
         SearchResponse.Span span = new SearchResponse.Span();
         span.setSpanID(swSpan.getSegmentSpanId());
+        span.setName(spanName(swSpan));
         span.setStartTimeUnixNano(String.valueOf(swSpan.getStartTime() * 1_000_000));
         span.setDurationNanos(String.valueOf((swSpan.getEndTime() - swSpan.getStartTime()) * 1_000_000));
 
@@ -527,6 +524,17 @@ public class SkyWalkingOTLPConverter {
 
         span.setAttributes(attributes);
         return span;
+    }
+
+    /**
+     * The name of a span, the same in a search and in the trace opened by its ID: the endpoint, or the type of a span
+     * without one.
+     */
+    private static String spanName(final org.apache.skywalking.oap.server.core.query.type.Span swSpan) {
+        if (StringUtil.isNotEmpty(swSpan.getEndpointName())) {
+            return swSpan.getEndpointName();
+        }
+        return StringUtil.isNotEmpty(swSpan.getType()) ? swSpan.getType() : "unknown";
     }
 
     /**

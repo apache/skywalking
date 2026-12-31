@@ -58,45 +58,46 @@ public class LimitedSizeBufferedDataTest {
             }
             return Long.compare(a.getLatency(), b.getLatency());
         });
+        Assertions.assertEquals(expected.length, result.size());
         int i = 0;
         for (MockStorageData data : result) {
-            Assertions.assertEquals(expected[i++], data.latency);
+            Assertions.assertEquals(expected[i++], data.getLatency());
         }
     }
 
-    private class MockStorageData extends TopN {
-        private long latency;
-        private long timestamp;
+    @Test
+    public void testUnorderedLatencies() {
+        final LimitedSizeBufferedData<MockStorageData> collection = new LimitedSizeBufferedData<>(2);
+        final long timestamp = 1705482000000L;
+        collection.accept(new MockStorageData(900, timestamp));
+        collection.accept(new MockStorageData(300, timestamp));
+        collection.accept(new MockStorageData(700, timestamp));
 
-        public MockStorageData(long latency, long timestamp) {
-            this.latency = latency;
-            this.timestamp = timestamp;
-        }
+        Assertions.assertArrayEquals(new long[] {700, 900}, collection.read().stream()
+            .mapToLong(TopN::getLatency).sorted().toArray());
+    }
 
-        @Override
-        public int compareTo(Object o) {
-            MockStorageData target = (MockStorageData) o;
-            return (int) (latency - target.latency);
+    @Test
+    public void testLargeLatencyDifference() {
+        final LimitedSizeBufferedData<MockStorageData> collection = new LimitedSizeBufferedData<>(1);
+        final long timestamp = 1705482000000L;
+        final MockStorageData slowest = new MockStorageData(1L + Integer.MAX_VALUE, timestamp);
+        collection.accept(new MockStorageData(0, timestamp));
+        collection.accept(slowest);
+
+        Assertions.assertEquals(List.of(slowest), collection.read());
+    }
+
+    private static class MockStorageData extends TopN {
+        private MockStorageData(final long latency, final long timestamp) {
+            setLatency(latency);
+            setTimestamp(timestamp);
+            setEntityId("dbtest");
         }
 
         @Override
         public StorageID id() {
             return new StorageID().append("ID", "id");
-        }
-
-        @Override
-        public long getLatency() {
-            return this.latency;
-        }
-
-        @Override
-        public String getEntityId() {
-            return "dbtest";
-        }
-
-        @Override
-        public long getTimestamp() {
-            return timestamp;
         }
     }
 }

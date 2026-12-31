@@ -60,7 +60,6 @@ public abstract class TopN extends Record implements ComparableStorageData {
 
     @Override
     public int compareTo(Object o) {
-        TopN target = (TopN) o;
-        return (int) (latency - target.latency);
+        return Long.compare(latency, ((TopN) o).latency);
     }
 }

@@ -84,19 +84,19 @@
     - query: |
         read T1 T2 < /tmp/banyandb_ds_slots;
         S=$(date -u -d @$T1 +"%Y-%m-%d %H%M" 2>/dev/null || date -u -r $T1 +"%Y-%m-%d %H%M");
-        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance --service-name=test-service --start "$S" --end "$S"
+        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance-a --service-name=test-service --start "$S" --end "$S"
       expected: expected/metrics-minute-first.yml
     # metrics toHour — one slot = T1's hour -> 200
     - query: |
         read T1 T2 < /tmp/banyandb_ds_slots;
         S=$(date -u -d @$T1 +"%Y-%m-%d %H" 2>/dev/null || date -u -r $T1 +"%Y-%m-%d %H");
-        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance --service-name=test-service --start "$S" --end "$S"
+        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance-a --service-name=test-service --start "$S" --end "$S"
       expected: expected/metrics-hour-first.yml
     # metrics toDay — one slot = T1's day -> 200
     - query: |
         read T1 T2 < /tmp/banyandb_ds_slots;
         S=$(date -u -d @$T1 +"%Y-%m-%d" 2>/dev/null || date -u -r $T1 +"%Y-%m-%d");
-        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance --service-name=test-service --start "$S" --end "$S"
+        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance-a --service-name=test-service --start "$S" --end "$S"
       expected: expected/metrics-day-first.yml
     # send the SECOND batch (2 senders x 100 = 200) at T2 (a distinct minute in the same hour)
     - query: |
@@ -109,17 +109,17 @@
     - query: |
         read T1 T2 < /tmp/banyandb_ds_slots;
         S=$(date -u -d @$T2 +"%Y-%m-%d %H%M" 2>/dev/null || date -u -r $T2 +"%Y-%m-%d %H%M");
-        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance --service-name=test-service --start "$S" --end "$S"
+        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance-a --service-name=test-service --start "$S" --end "$S"
       expected: expected/metrics-minute-second.yml
     # metrics toHour — one slot = T1's hour, now sums both batches -> 400
     - query: |
         read T1 T2 < /tmp/banyandb_ds_slots;
         S=$(date -u -d @$T1 +"%Y-%m-%d %H" 2>/dev/null || date -u -r $T1 +"%Y-%m-%d %H");
-        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance --service-name=test-service --start "$S" --end "$S"
+        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance-a --service-name=test-service --start "$S" --end "$S"
       expected: expected/metrics-hour-second.yml
     # metrics toDay — one slot = T1's day, both batches -> 400
     - query: |
         read T1 T2 < /tmp/banyandb_ds_slots;
         S=$(date -u -d @$T1 +"%Y-%m-%d" 2>/dev/null || date -u -r $T1 +"%Y-%m-%d");
-        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance --service-name=test-service --start "$S" --end "$S"
+        swctl --display yaml --base-url=http://${oap_host}:${oap_12800}/graphql metrics exec --expression=test_meter_downsampling_sum --instance-name=test-instance-a --service-name=test-service --start "$S" --end "$S"
       expected: expected/metrics-day-second.yml
