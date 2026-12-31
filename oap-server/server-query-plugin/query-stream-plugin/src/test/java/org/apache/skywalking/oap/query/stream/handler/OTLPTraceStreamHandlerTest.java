@@ -142,7 +142,7 @@ class OTLPTraceStreamHandlerTest {
         assertEquals("{\"otlpTrace\":{\"traceID\":\"00000000000000000000000000000001\",\"rootFound\":true,"
                          + "\"rootServiceName\":\"checkout\",\"rootTraceName\":\"span-1\","
                          + "\"startTimeUnixNano\":\"1000000\",\"durationMs\":3,\"spanSets\":[{\"spans\":[{"
-                         + "\"spanID\":\"0000000000000001\",\"startTimeUnixNano\":\"1000000\",\"durationNanos\":\"1000000\","
+                         + "\"spanID\":\"0000000000000001\",\"name\":\"span-1\",\"startTimeUnixNano\":\"1000000\",\"durationNanos\":\"1000000\","
                          + "\"attributes\":[{\"key\":\"http.response.status_code\",\"value\":{\"intValue\":\"200\"}},"
                          + "{\"key\":\"service.name\",\"value\":{\"stringValue\":\"checkout\"}},"
                          + "{\"key\":\"span.kind\",\"value\":{\"stringValue\":\"SPAN_KIND_UNSPECIFIED\"}},"

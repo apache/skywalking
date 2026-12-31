@@ -216,7 +216,7 @@ public class ProfileStackNode {
             ProfileStack currentStack = it.next();
 
             // is continuity
-            if (currentTimeWindowEndTack.getSequence() + 1 != currentStack.getSequence()) {
+            if (!currentTimeWindowEndTack.isFollowedBy(currentStack)) {
                 duration += currentTimeWindowEndTack.getDumpTime() - currentTimeWindowStartStack.getDumpTime();
                 currentTimeWindowStartStack = currentStack;
             }

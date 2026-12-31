@@ -196,11 +196,6 @@ public abstract class SumPerMinLabeledFunction extends Meter implements Acceptab
         return remoteBuilder;
     }
 
-    @Override
-    public int remoteHashCode() {
-        return getEntityId().hashCode();
-    }
-
     public static class SumPerMinLabeledStorageBuilder implements StorageBuilder<SumPerMinLabeledFunction> {
 
         @Override

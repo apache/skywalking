@@ -209,6 +209,17 @@ class ZipkinOTLPConverterTest {
         assertEquals(Status.StatusCode.STATUS_CODE_ERROR, openedStatus(trace));
     }
 
+    @ParameterizedTest
+    @CsvSource(nullValues = "NULL", value = {"charge, charge", "NULL, ''"})
+    void shouldListASpanWithTheNameItOpensWith(final String stored, final String name) throws DecoderException {
+        final List<Span> trace = List.of(span("0000000000000001", null, "checkout", stored, 1_000L, 4_000L));
+
+        assertEquals(name, ZipkinOTLPConverter.convertToSearchResponse(List.of(trace), Set.of(), null, 0)
+                                              .getTraces().get(0).getSpanSets().get(0).getSpans().get(0).getName());
+        assertEquals(name, ZipkinOTLPConverter.convertToProtobuf(trace).getTrace().getResourceSpans(0).getScopeSpans(0)
+                                              .getSpans(0).getName());
+    }
+
     private static String listedStatus(final List<Span> trace) {
         return ZipkinOTLPConverter.convertToSearchResponse(List.of(trace), Set.of(), null, 0)
                                   .getTraces().get(0).getSpanSets().get(0).getSpans().get(0).getAttributes().stream()
