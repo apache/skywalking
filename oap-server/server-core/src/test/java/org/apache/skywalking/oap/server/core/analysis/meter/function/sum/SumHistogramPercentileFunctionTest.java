@@ -359,6 +359,55 @@ public class SumHistogramPercentileFunctionTest {
         );
     }
 
+    @Test
+    public void testP99OfMergedHistogramsAboveIntegerMaxValue() {
+        final PercentileFunctionInst minute = histogram(1_568_000L, 32_000L);
+        minute.calculate();
+        assertEquals(new DataTable("{p=99},1000"), minute.getValue());
+
+        final PercentileFunctionInst day = (PercentileFunctionInst) minute.toDay();
+        for (int i = 1; i < 1440; i++) {
+            day.combine(minute);
+            day.calculate();
+        }
+        assertEquals(2_304_000_000L, day.getSummation().sumOfValues());
+        assertEquals(new DataTable("{p=99},1000"), day.getValue());
+    }
+
+    @Test
+    public void testP99RankBeyondFloatPrecision() {
+        // The rank is 99,000,099, below Integer.MAX_VALUE.
+        assertEquals(new DataTable("{p=99},10"), p99(99_000_099L, 1_000_001L));
+        assertEquals(new DataTable("{p=99},1000"), p99(99_000_098L, 1_000_002L));
+    }
+
+    @Test
+    public void testP99OfLongMaxValueObservations() {
+        // 99% of Long.MAX_VALUE.
+        final long rank = 9_131_138_316_486_228_049L;
+        assertEquals(new DataTable("{p=99},10"), p99(rank, Long.MAX_VALUE - rank));
+        assertEquals(new DataTable("{p=99},1000"), p99(rank - 1, Long.MAX_VALUE - rank + 1));
+    }
+
+    private static DataTable p99(final long at10ms, final long at1000ms) {
+        final PercentileFunctionInst inst = histogram(at10ms, at1000ms);
+        inst.calculate();
+        return inst.getValue();
+    }
+
+    private static PercentileFunctionInst histogram(final long at10ms, final long at1000ms) {
+        final PercentileFunctionInst inst = new PercentileFunctionInst();
+        inst.setTimeBucket(202601010000L);
+        inst.accept(
+            MeterEntity.newService("service-test", Layer.GENERAL),
+            new PercentileArgument(
+                new BucketedValues(new long[] {10, 1000}, new long[] {at10ms, at1000ms}),
+                new int[] {99}
+            )
+        );
+        return inst;
+    }
+
     private static class PercentileFunctionInst extends SumHistogramPercentileFunction {
         @Override
         public AcceptableValue<PercentileArgument> createNew() {

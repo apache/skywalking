@@ -20,7 +20,7 @@ package org.apache.skywalking.oap.server.fetcher.cilium;
 
 import io.cilium.api.flow.Endpoint;
 import lombok.Data;
-import org.apache.commons.lang3.StringUtils;
+import org.apache.skywalking.oap.server.library.util.CollectionUtils;
 import org.apache.skywalking.oap.server.library.util.ResourceUtils;
 import org.yaml.snakeyaml.Yaml;
 
@@ -28,6 +28,7 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -39,7 +40,8 @@ public class ExcludeRules {
     public static ExcludeRules loadRules(final String path) throws IOException {
         try (FileReader r = new FileReader(ResourceUtils.getPath(path).toFile())) {
             final RuleYaml yaml = new Yaml().loadAs(r, RuleYaml.class);
-            return new ExcludeRules(yaml);
+            // the YAML of a file with only comments is null
+            return new ExcludeRules(yaml == null ? new RuleYaml() : yaml);
         }
     }
 
@@ -59,47 +61,42 @@ public class ExcludeRules {
     }
 
     private ExcludeRules(RuleYaml yaml) {
-        this.namespaces = Set.copyOf(yaml.getNamespaces());
-        this.labels = yaml.getLabels().stream().map(Labels::new).collect(Collectors.toList());
+        this.namespaces = yaml.getNamespaces() == null ? Set.of() : Set.copyOf(yaml.getNamespaces());
+        this.labels = yaml.getLabels() == null ? List.of() : yaml.getLabels().stream()
+            .filter(CollectionUtils::isNotEmpty)
+            .map(Labels::new)
+            .collect(Collectors.toList());
     }
 
     private static class Labels {
-        private Map<String, String> labelMap;
+        private final List<String> labels;
 
-        public Labels(Map<String, String> labelMap) {
-            this.labelMap = labelMap;
+        public Labels(Map<String, Object> labelMap) {
+            this.labels = labelMap.entrySet().stream()
+                .map(entry -> toCiliumLabel(entry.getKey(), entry.getValue()))
+                .collect(Collectors.toList());
         }
 
         /**
          * validate if the endpoint matches all the labels
          */
         public boolean isMatch(Endpoint endpoint) {
-            int matchCount = 0;
-            for (Map.Entry<String, String> entry : labelMap.entrySet()) {
-                for (String endpointLabel : endpoint.getLabelsList()) {
-                    // ignore when the key is not match
-                    if (endpointLabel.indexOf(entry.getKey()) != 0) {
-                        continue;
-                    }
-                    // ignore when the value is not match
-                    if (!StringUtils.substring(endpointLabel, entry.getKey().length() + 1).equals(entry.getValue())) {
-                        return false;
-                    }
-                    matchCount++;
+            return endpoint.getLabelsList().containsAll(labels);
+        }
 
-                    // check the match count(full matched) to avoid unnecessary iteration
-                    if (matchCount == labelMap.size()) {
-                        return true;
-                    }
-                }
-            }
-            return false;
+        /**
+         * Cilium sends a label as {@code key=value}, or as {@code key} when its value is empty.
+         */
+        private static String toCiliumLabel(String key, Object value) {
+            final String text = Objects.toString(value, "");
+            return text.isEmpty() ? key : key + "=" + text;
         }
     }
 
     @Data
     public static class RuleYaml {
         private List<String> namespaces;
-        private List<Map<String, String>> labels;
+        // YAML reads an unquoted true or 1 as a boolean or a number
+        private List<Map<String, Object>> labels;
     }
 }
