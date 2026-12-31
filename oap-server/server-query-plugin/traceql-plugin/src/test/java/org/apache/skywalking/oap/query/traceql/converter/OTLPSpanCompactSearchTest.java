@@ -290,6 +290,26 @@ class OTLPSpanCompactSearchTest {
     }
 
     @Test
+    void shouldListTheNameOfEachSpanInTheSearchAndInAStream() throws Exception {
+        final Span child = COMPACT_SPAN.toBuilder().setParentSpanId(COMPACT_SPAN.getSpanId()).setName("SELECT orders").build();
+        final List<SpanWrapper> trace = List.of(copy("inventory", child), copy("checkout", COMPACT_SPAN));
+        final OTLPSpanMatcher matcher = new OTLPSpanMatcher(new OTLPTraceQueryCondition(), null, KEPT);
+
+        final SearchResponse.Trace searched =
+            OTLPTraceAssembler.toSearchResponseFromCompactSpans(List.of(trace), matcher, 3).getTraces().get(0);
+        final OTLPStreamedTrace streamed = OTLPTraceAssembler.toStreamedTrace(trace, matcher, 3);
+
+        // The trace carries the name of its root only.
+        assertEquals("POST /stock", searched.getRootTraceName());
+        assertEquals(List.of("SELECT orders", "POST /stock"), names(searched));
+        assertEquals(List.of("SELECT orders", "POST /stock"), names(streamed));
+    }
+
+    private static List<String> names(final SearchResponse.Trace trace) {
+        return trace.getSpanSets().get(0).getSpans().stream().map(SearchResponse.Span::getName).collect(Collectors.toList());
+    }
+
+    @Test
     void shouldTellAStreamedTraceWithoutItsRoot() throws Exception {
         final OTLPSpanMatcher matcher = new OTLPSpanMatcher(new OTLPTraceQueryCondition(), null, KEPT);
         final Span child = COMPACT_SPAN.toBuilder().setParentSpanId(COMPACT_SPAN.getSpanId()).setName("child").build();

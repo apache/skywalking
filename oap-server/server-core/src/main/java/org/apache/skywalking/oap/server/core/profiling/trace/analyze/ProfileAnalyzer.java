@@ -22,10 +22,12 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.skywalking.oap.server.core.profiling.trace.ProfileThreadSnapshotRecord;
 import org.apache.skywalking.oap.server.core.profiling.trace.ProfileLanguageType;
@@ -118,7 +120,7 @@ public class ProfileAnalyzer {
                         return null;
                     }
                 })
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .distinct()
                 .collect(Collectors.toList());
 
@@ -133,8 +135,9 @@ public class ProfileAnalyzer {
         // Step 2: Fallback to Go profile analysis if Java found no data
         // For Go profiles, ignore time window and fetch all records per segment
         List<ProfileThreadSnapshotRecord> goRecords = new ArrayList<>();
-        for (SegmentProfileAnalyzeQuery q : queries) {
-            final String segId = q.getSegmentId();
+        final Set<String> segmentIds =
+            queries.stream().map(SegmentProfileAnalyzeQuery::getSegmentId).collect(Collectors.toCollection(LinkedHashSet::new));
+        for (final String segId : segmentIds) {
             try {
                 int minSeq = getProfileThreadSnapshotQueryDAO().queryMinSequence(segId, 0L, Long.MAX_VALUE);
                 int maxSeqExclusive = getProfileThreadSnapshotQueryDAO().queryMaxSequence(segId, 0L, Long.MAX_VALUE) + 1;

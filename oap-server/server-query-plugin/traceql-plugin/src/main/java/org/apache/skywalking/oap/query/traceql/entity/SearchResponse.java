@@ -56,6 +56,7 @@ public class SearchResponse extends QueryResponse {
     @Data
     public static class Span {
         private String spanID;
+        private String name;
         private String startTimeUnixNano;
         private String durationNanos;
         private List<Attribute> attributes = new ArrayList<>();
