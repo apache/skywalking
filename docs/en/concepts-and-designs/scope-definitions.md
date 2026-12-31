@@ -585,7 +585,7 @@ following **L4**/**L7** metric contents.
 | dns.domain            | The domain of the DNS request.                                              |           | string |
 | dns.queryType         | The query type of the DNS request.                                          |           | string |
 | dns.rcode             | The response code of the DNS request.                                       |           | int    |
-| dns.recodeString      | The response code explanation of the DNS request.                          |           | string |
+| dns.rcodeString       | The response code explanation of the DNS request.                           |           | string |
 | dns.ttl               | The TTL of the DNS request.                                                 |           | int    |
 | dns.ipCount           | The count of the IP addresses of the DNS responsed.                         |           | int    |
 | duration              | The duration(millisecond) of the L7 response.                               |           | long   |
