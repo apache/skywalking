@@ -598,6 +598,7 @@ public final class OTLPTraceAssembler {
                                                     final Set<String> asText) {
         final SearchResponse.Span span = new SearchResponse.Span();
         span.setSpanID(hex(stored.span.getSpanId().toByteArray()));
+        span.setName(stored.span.getName());
         span.setStartTimeUnixNano(String.valueOf(stored.span.getStartTimeUnixNano()));
         span.setDurationNanos(String.valueOf(stored.span.getEndTimeUnixNano() - stored.span.getStartTimeUnixNano()));
         for (final String key : keys) {

@@ -16,9 +16,9 @@
 # under the License.
 
 {{- contains . }}
-- id: {{ b64enc "test-service" }}.1_{{ b64enc "test-instance" }}
-  name: test-instance
+- id: {{ b64enc "test-service" }}.1_{{ b64enc "test-instance-a" }}
+  name: test-instance-a
   attributes: []
   language: UNKNOWN
-  instanceuuid: {{ b64enc "test-service" }}.1_{{ b64enc "test-instance" }}
+  instanceuuid: {{ b64enc "test-service" }}.1_{{ b64enc "test-instance-a" }}
 {{- end}}

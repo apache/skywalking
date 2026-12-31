@@ -18,16 +18,28 @@
 
 package org.apache.skywalking.oap.server.core.config.group.openapi;
 
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.Getter;
 import org.apache.skywalking.oap.server.library.util.StringFormatGroup;
 
 public class EndpointGroupingRule4Openapi {
+    /**
+     * What {@link EndpointGroupingRuleReader4Openapi} puts in the rule for a variable of the path.
+     */
+    private static final String VAR_REGEX = "([^/]+)";
+
     private final Map<String/*serviceName*/, Map<String/*endpointName*/, String/*endpointGroupName*/>> directLookup = new HashMap<>();
     @Getter
     private final Map<String, Map<String, StringFormatGroup>> groupedRules = new HashMap<>();
+    /**
+     * The rules with a variable in the first level of the path, such as /{tenant}/orders. The groups are by first level,
+     * so {@link #sortRulesByService} adds these rules to every group they can match, and to one for all other levels.
+     */
+    private final Map<String/*serviceName*/, Map<String/*ruleRegex*/, String/*endpointGroupName*/>> firstLevelVarRules = new HashMap<>();
 
     void addDirectLookup(String serviceName, String endpointName, String endpointGroupName) {
         Map<String, String> endpointNameLookup = directLookup.computeIfAbsent(serviceName, name -> new HashMap<>());
@@ -37,6 +49,12 @@ public class EndpointGroupingRule4Openapi {
     void addGroupedRule(String serviceName, String endpointGroupName, String ruleRegex) {
         String rulesGroupkey = getGroupedRulesKey(ruleRegex);
         Map<String, StringFormatGroup> rules = groupedRules.computeIfAbsent(serviceName, name -> new HashMap<>());
+        int varIndex = ruleRegex.indexOf(VAR_REGEX);
+        if (varIndex >= 0 && varIndex < rulesGroupkey.length()) {
+            firstLevelVarRules.computeIfAbsent(serviceName, name -> new LinkedHashMap<>())
+                              .putIfAbsent(ruleRegex, endpointGroupName);
+            return;
+        }
         StringFormatGroup formatGroup = rules.computeIfAbsent(rulesGroupkey, name -> new StringFormatGroup());
         formatGroup.addRule(endpointGroupName, ruleRegex);
     }
@@ -49,7 +67,11 @@ public class EndpointGroupingRule4Openapi {
 
         Map<String, StringFormatGroup> rules = groupedRules.get(service);
         if (rules != null) {
-            final StringFormatGroup stringFormatGroup = rules.get(getGroupedRulesKey(endpointName));
+            final String rulesGroupKey = getGroupedRulesKey(endpointName);
+            StringFormatGroup stringFormatGroup = rules.get(rulesGroupKey);
+            if (stringFormatGroup == null) {
+                stringFormatGroup = rules.get(getFirstLevelVarKey(rulesGroupKey));
+            }
             if (stringFormatGroup != null) {
                 return stringFormatGroup.format(endpointName);
             }
@@ -67,6 +89,16 @@ public class EndpointGroupingRule4Openapi {
     void sortRulesByService(String serviceName) {
         Map<String, StringFormatGroup> rules = groupedRules.get(serviceName);
         if (rules != null) {
+            firstLevelVarRules.getOrDefault(serviceName, Collections.emptyMap()).forEach((ruleRegex, endpointGroupName) -> {
+                rules.computeIfAbsent(getFirstLevelVarKey(ruleRegex), name -> new StringFormatGroup())
+                     .addRule(endpointGroupName, ruleRegex);
+                String beforeVar = ruleRegex.substring(0, ruleRegex.indexOf(VAR_REGEX));
+                rules.forEach((rulesGroupKey, formatGroup) -> {
+                    if (rulesGroupKey.startsWith(beforeVar)) {
+                        formatGroup.addRule(endpointGroupName, ruleRegex);
+                    }
+                });
+            });
             rules.entrySet().forEach(stringFormatGroup -> {
                 stringFormatGroup.getValue()
                                  .sortRules(new EndpointGroupingRule4Openapi.EndpointGroupingRulesComparator());
@@ -83,6 +115,10 @@ public class EndpointGroupingRule4Openapi {
             return ss[0] + "/" + ss[1];
         }
         return "/";
+    }
+
+    private String getFirstLevelVarKey(String string) {
+        return string.substring(0, string.indexOf('/') + 1) + VAR_REGEX;
     }
 
     static class EndpointGroupingRulesComparator implements Comparator<StringFormatGroup.PatternRule> {

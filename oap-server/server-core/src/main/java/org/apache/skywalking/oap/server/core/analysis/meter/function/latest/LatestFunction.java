@@ -123,11 +123,6 @@ public abstract class LatestFunction extends Meter implements AcceptableValue<Lo
     }
 
     @Override
-    public int remoteHashCode() {
-        return entityId.hashCode();
-    }
-
-    @Override
     public void deserialize(final RemoteData remoteData) {
         this.value = remoteData.getDataLongs(0);
         setTimeBucket(remoteData.getDataLongs(1));
