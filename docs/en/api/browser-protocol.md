@@ -34,13 +34,13 @@ Input:
   "resTime": 10,
   "sslTime": 10,
   "ttlTime": 10,
-  "firstPackTime": 10,
+  "firstPackTime": 10
 }
 ```
 
 OutPut:
 
-HTTP Status: 204
+HTTP Status: 200
 
 #### POST http://localhost:12800/browser/perfData/webVitals
 
@@ -48,21 +48,23 @@ Send a performance data object in JSON format. Since client-js 1.0.0, the follow
 
 Input:
 
-```json5
+```json
 {
   "service": "web",
   "serviceVersion": "v0.0.1",
   "pagePath": "/index.html",
-  "fmpTime": 10, // Deprecated since skywalking-client-js 1.0. This is no longer recommended. Please use the `useWebVitals` instead.
-  /* NOTE, Safari does not support all core web vitals, and Firefox does not support `CLS`. */
+  "fmpTime": 10,
   "cls": 0.1,
-  "lcpTime": 10,
+  "lcpTime": 10
 }
 ```
 
+`fmpTime` is deprecated since skywalking-client-js 1.0 and no longer recommended, use `useWebVitals` instead.
+Safari does not support all core web vitals, and Firefox does not support `CLS`.
+
 OutPut:
 
-HTTP Status: 204
+HTTP Status: 200
 
 #### POST http://localhost:12800/browser/perfData/webInteractions
 
@@ -76,14 +78,14 @@ Input:
     "service": "web",
     "serviceVersion": "v0.0.1",
     "pagePath": "/index.html",
-    "inpTime": 10,
+    "inpTime": 10
   }
 ]
 ```
 
 OutPut:
 
-HTTP Status: 204
+HTTP Status: 200
 
 #### POST http://localhost:12800/browser/perfData/resources
 
@@ -101,14 +103,14 @@ Input:
     "duration": 600,
     "size": 100000,
     "protocol": "h2",
-    "type": "script",
+    "type": "script"
   }
 ]
 ```
 
 OutPut:
 
-HTTP Status: 204
+HTTP Status: 200
 
 ### Error Logs Report
 
@@ -149,7 +151,7 @@ Input:
 
 OutPut:
 
-HTTP Status: 204
+HTTP Status: 200
 
 ### POST http://localhost:12800/browser/errorLog
 
@@ -163,7 +165,7 @@ Input:
   "service": "web",
   "serviceVersion": "v0.0.1",
   "pagePath": "/index.html",
-  "category": "ajax",    
+  "category": "ajax",
   "message": "error",
   "line": 1,
   "col": 1,
@@ -174,6 +176,6 @@ Input:
 
 OutPut:
 
-HTTP Status: 204
+HTTP Status: 200
 
 Note, `BrowserErrorLog#uniqueId` should be unique in the whole distributed environments.
