@@ -116,6 +116,50 @@ public class PercentileMetricsTest {
         }, metricsMocker.getValues());
     }
 
+    @Test
+    public void p99OfMergedHistogramsAboveIntegerMaxValue() {
+        final PercentileMetricsMocker minute = histogram(1_568_000L, 32_000L);
+        minute.calculate();
+        Assertions.assertEquals(1000, minute.getValues()[4]);
+
+        final PercentileMetricsMocker day = histogram(0L, 0L);
+        for (int i = 0; i < 1440; i++) {
+            day.combine(minute);
+            day.calculate();
+        }
+        Assertions.assertEquals(2_304_000_000L, day.getDataset().sumOfValues());
+        Assertions.assertEquals(1000, day.getValues()[4]);
+    }
+
+    @Test
+    public void p99RankBeyondFloatPrecision() {
+        // The rank is 99,000,099, below Integer.MAX_VALUE.
+        Assertions.assertEquals(10, p99(99_000_099L, 1_000_001L));
+        Assertions.assertEquals(1000, p99(99_000_098L, 1_000_002L));
+    }
+
+    @Test
+    public void p99OfLongMaxValueObservations() {
+        // 99% of Long.MAX_VALUE.
+        final long rank = 9_131_138_316_486_228_049L;
+        Assertions.assertEquals(10, p99(rank, Long.MAX_VALUE - rank));
+        Assertions.assertEquals(1000, p99(rank - 1, Long.MAX_VALUE - rank + 1));
+    }
+
+    private int p99(final long at10ms, final long at1000ms) {
+        final PercentileMetricsMocker metrics = histogram(at10ms, at1000ms);
+        metrics.calculate();
+        return metrics.getValues()[4];
+    }
+
+    private PercentileMetricsMocker histogram(final long at10ms, final long at1000ms) {
+        final PercentileMetricsMocker metrics = new PercentileMetricsMocker();
+        metrics.setPrecision(precision);
+        metrics.getDataset().put("1", at10ms);
+        metrics.getDataset().put("100", at1000ms);
+        return metrics;
+    }
+
     public class PercentileMetricsMocker extends PercentileMetrics {
 
         @Override

@@ -30,6 +30,7 @@ import org.apache.skywalking.oap.server.core.analysis.metrics.DataTable;
 import org.apache.skywalking.oap.server.core.analysis.metrics.IntList;
 import org.apache.skywalking.oap.server.core.analysis.metrics.LabeledValueHolder;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
+import org.apache.skywalking.oap.server.core.analysis.metrics.PercentileRank;
 import org.apache.skywalking.oap.server.core.query.type.Bucket;
 import org.apache.skywalking.oap.server.core.remote.grpc.proto.RemoteData;
 import org.apache.skywalking.oap.server.core.storage.StorageID;
@@ -209,9 +210,9 @@ public abstract class SumHistogramPercentileFunction extends Meter implements Ac
                         return;
                     }
 
-                    int[] roofs = new int[ranks.size()];
+                    long[] roofs = new long[ranks.size()];
                     for (int i = 0; i < ranks.size(); i++) {
-                        roofs[i] = Math.round(total * ranks.get(i) * 1.0f / 100);
+                        roofs[i] = PercentileRank.of(total, ranks.get(i));
                     }
 
                     long count = 0;
@@ -224,7 +225,7 @@ public abstract class SumHistogramPercentileFunction extends Meter implements Ac
 
                         count += value;
                         for (int rankIdx = loopIndex; rankIdx < roofs.length; rankIdx++) {
-                            int roof = roofs[rankIdx];
+                            long roof = roofs[rankIdx];
 
                             if (count >= roof) {
                                 labels.put(PERCENTILE_LABEL_NAME, String.valueOf(ranks.get(rankIdx)));
