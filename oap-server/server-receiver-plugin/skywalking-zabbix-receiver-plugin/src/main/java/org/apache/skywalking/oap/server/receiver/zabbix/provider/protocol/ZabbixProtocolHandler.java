@@ -50,7 +50,7 @@ public class ZabbixProtocolHandler extends SimpleChannelInboundHandler<ZabbixReq
             String hostName = msg.getActiveChecks().getHostName();
 
             // Get all active tasks
-            response.setActiveChecks(Optional.of(metrics.getAllMonitorMetricNames(hostName))
+            response.setActiveChecks(Optional.ofNullable(metrics.getAllMonitorMetricNames(hostName))
                 .map(s -> s.stream().map(key ->
                     ZabbixResponse.ActiveChecks.builder().delay(60).lastlogsize(0).key(key).mtime(0).build()
                 ).collect(Collectors.toList())).orElse(Collections.emptyList()));

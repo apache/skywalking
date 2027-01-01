@@ -66,6 +66,18 @@ public class ZabbixProtocolHandlerTest extends ZabbixBaseTest {
     }
 
     /**
+     * Test active tasks request of a host which matches no rule
+     */
+    @Test
+    public void testActiveChecksOfUnknownHost() throws Throwable {
+        when(zabbixMetrics.getAllMonitorMetricNames("unknown-agent")).thenReturn(null);
+
+        writeZabbixMessage("{\"request\":\"active checks\",\"host\":\"unknown-agent\"}");
+        assertZabbixActiveChecksRequest(0, "unknown-agent");
+        assertZabbixActiveChecksResponse(0);
+    }
+
+    /**
      * Test error protocol
      */
     @Test
