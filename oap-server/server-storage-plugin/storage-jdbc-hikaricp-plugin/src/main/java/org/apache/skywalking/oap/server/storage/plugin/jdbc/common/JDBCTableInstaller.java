@@ -118,8 +118,8 @@ public class JDBCTableInstaller extends ModelInstaller {
      * which still take writes, as a row goes to the table of its own time bucket and every insert names every column
      * (a late record, or one stored just after an upgrade near midnight), and tomorrow's, which the history-delete
      * job of the release before may have created. That job adds the columns to tomorrow's table too, but only one
-     * {@code dataKeeperExecutePeriod} after boot, and not at all when the data keeper is off. Runs only when today's
-     * table exists and lacks a column, the boot after a schema change, so a new install or a new day costs nothing.
+     * {@code dataKeeperExecutePeriod} after boot. Runs only when today's table exists and lacks a column, the boot
+     * after a schema change, so a new install or a new day costs nothing.
      */
     private void addColumnsToOtherDayTables(final Model model, final StorageManipulationOpt opt) throws SQLException {
         final ConfigService configService =
@@ -151,6 +151,18 @@ public class JDBCTableInstaller extends ModelInstaller {
     @SneakyThrows
     public void createTable(Model model, long timeBucket) {
         createTable(model, timeBucket, null);
+    }
+
+    /**
+     * Same as {@link #createTable(Model, long)}, but leaves a table alone that has every column of the model, even if
+     * it lacks an index: it may be in use, and building an index on a big table can block the writes.
+     */
+    @SneakyThrows
+    public void createTableIfIncomplete(final Model model, final long timeBucket) {
+        final String table = TableHelper.getTable(model, timeBucket);
+        if (!((JDBCClient) client).tableExists(table) || lacksColumns(table, model.getColumns())) {
+            createTable(model, timeBucket);
+        }
     }
 
     /**

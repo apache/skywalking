@@ -528,9 +528,7 @@ public class CoreModuleProvider extends ModuleProvider {
         }
         PersistenceTimer.INSTANCE.start(getManager(), moduleConfig);
 
-        if (moduleConfig.isEnableDataKeeperExecutor()) {
-            DataTTLKeeperTimer.INSTANCE.start(getManager(), moduleConfig);
-        }
+        DataTTLKeeperTimer.INSTANCE.start(getManager(), moduleConfig);
 
         CacheUpdateTimer.INSTANCE.start(getManager(), moduleConfig.getMetricsDataTTL());
 

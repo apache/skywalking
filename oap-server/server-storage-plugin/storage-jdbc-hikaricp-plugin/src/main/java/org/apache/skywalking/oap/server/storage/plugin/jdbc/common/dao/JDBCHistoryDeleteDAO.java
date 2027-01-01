@@ -46,10 +46,14 @@ public class JDBCHistoryDeleteDAO implements IHistoryDeleteDAO {
     private final Clock clock;
 
     private final Map<String, Long> lastDeletedTimeBucket = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastCreatedTimeBucket = new ConcurrentHashMap<>();
 
     @Override
     @SneakyThrows
     public void deleteHistory(Model model, String timeBucketColumnName, int ttl) {
+        // Before the deletion, so a table that can't be dropped doesn't leave the model without tomorrow's table.
+        createDayTables(model);
+
         final var endTimeBucket = TimeBucket.getTimeBucket(clock.millis() + TimeUnit.DAYS.toMillis(1), DownSampling.Day);
         final var startTimeBucket = TimeBucket.getTimeBucket(clock.millis() - TimeUnit.DAYS.toMillis(ttl - 1), DownSampling.Day);
         log.info(
@@ -101,10 +105,21 @@ public class JDBCHistoryDeleteDAO implements IHistoryDeleteDAO {
             }
         }
 
-        // Create tables for the next day.
-        final var nextTimeBucket = TimeBucket.getTimeBucket(clock.millis() + TimeUnit.DAYS.toMillis(1), DownSampling.Day);
-        modelInstaller.createTable(model, nextTimeBucket);
-
         lastDeletedTimeBucket.put(model.getName(), deadline);
+    }
+
+    /**
+     * Creates tomorrow's tables, once a day. Today's tables are there already, unless nobody created them yesterday:
+     * the OAP started just before midnight, so this didn't run before midnight, or it failed.
+     */
+    @Override
+    public void createDayTables(final Model model) {
+        final var tomorrow = TimeBucket.getTimeBucket(clock.millis() + TimeUnit.DAYS.toMillis(1), DownSampling.Day);
+        if (tomorrow <= lastCreatedTimeBucket.getOrDefault(model.getName(), 0L)) {
+            return;
+        }
+        modelInstaller.createTableIfIncomplete(model, TimeBucket.getTimeBucket(clock.millis(), DownSampling.Day));
+        modelInstaller.createTable(model, tomorrow);
+        lastCreatedTimeBucket.put(model.getName(), tomorrow);
     }
 }

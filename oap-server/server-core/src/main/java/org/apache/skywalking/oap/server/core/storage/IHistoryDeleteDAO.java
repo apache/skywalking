@@ -35,4 +35,15 @@ public interface IHistoryDeleteDAO extends DAO {
      * @throws IOException when error happens in the deletion process.
      */
     void deleteHistory(Model model, String timeBucketColumnName, int ttl) throws IOException;
+
+    /**
+     * Create what the storage needs to write the data of today and tomorrow, without deleting anything. It is called
+     * instead of {@link #deleteHistory} when the data keeper is off. The default does nothing, for a storage that
+     * creates it by itself at the first write of a day.
+     *
+     * @param model data entity.
+     * @throws IOException when error happens in the creation process.
+     */
+    default void createDayTables(Model model) throws IOException {
+    }
 }
