@@ -127,6 +127,22 @@ public class TraceQLQueryParserTest {
     }
 
     @Test
+    public void testEscapesInStringValues() {
+        assertTagValue("SELECT \"id\" FROM t", "\"SELECT \\\"id\\\" FROM t\"");
+        assertTagValue("it's", "'it\\'s'");
+        assertTagValue("C:\\new", "\"C:\\\\new\"");
+        assertTagValue("a\nb\tc", "\"a\\nb\\tc\"");
+        // Not an escape, so the backslash stays.
+        assertTagValue("\\d+", "\"\\d+\"");
+    }
+
+    private static void assertTagValue(final String expected, final String literal) {
+        final TraceQLParseResult result = TraceQLQueryParser.extractParams("{span.db.statement=" + literal + "}");
+        assertFalse(result.hasError(), result.getErrorInfo());
+        assertEquals(expected, result.getParams().getTags().get("span.db.statement"), literal);
+    }
+
+    @Test
     public void testScopedHttpAttributes() {
         // the scope is kept, the datasources without scopes read the flattened view
         String query = "{span.http.method=\"POST\"}";
