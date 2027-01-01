@@ -18,15 +18,18 @@
 
 package org.apache.skywalking.oap.query.tempo.parser;
 
+import org.apache.skywalking.oap.query.traceql.exception.IllegalExpressionException;
 import org.apache.skywalking.oap.query.traceql.rt.TraceQLParseResult;
 import org.apache.skywalking.oap.query.traceql.rt.TraceQLQueryParams;
 import org.apache.skywalking.oap.query.traceql.rt.TraceQLQueryParser;
+import org.apache.skywalking.oap.query.traceql.rt.TraceQLQueryVisitor;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -351,6 +354,31 @@ public class TraceQLQueryParserTest {
         TraceQLParseResult result = TraceQLQueryParser.extractParams(query);
         assertTrue(result.hasError(), query + " should be refused");
         assertTrue(result.getErrorInfo().contains(reason), query + " -> " + result.getErrorInfo());
+    }
+
+    @Test
+    public void testScientificNotationDurations() throws IllegalExpressionException {
+        assertDurationRange("{duration>=1e3ms && duration<=1.5e2s}", 1_000_000L, 150_000_000L);
+        assertDurationRange("{duration>=1e-3s && duration<=1E+2ms}", 1_000L, 100_000L);
+        assertEquals(1_000_000L, TraceQLQueryVisitor.parseDuration("1e3ms"));
+        assertEquals(150_000L, TraceQLQueryVisitor.parseDuration("1.5e2ms"));
+        assertEquals(1_000L, TraceQLQueryVisitor.parseDuration("1e-3s"));
+        assertEquals(100_000_000L, TraceQLQueryVisitor.parseDuration("1E+2s"));
+        assertEquals(500L, TraceQLQueryVisitor.parseDuration("500"));
+        assertEquals(1L, TraceQLQueryVisitor.parseDuration("1.5us"));
+        assertEquals(0L, TraceQLQueryVisitor.parseDuration("1e-1000000s"));
+        assertEquals(Long.MAX_VALUE, TraceQLQueryVisitor.parseDuration("9223372036854775807"));
+        assertThrows(IllegalExpressionException.class, () -> TraceQLQueryVisitor.parseDuration("9223372036854775808"));
+        assertThrows(IllegalExpressionException.class, () -> TraceQLQueryVisitor.parseDuration("10d"));
+        assertThrows(IllegalExpressionException.class, () -> TraceQLQueryVisitor.parseDuration("500ns"));
+        assertThrows(IllegalExpressionException.class, () -> TraceQLQueryVisitor.parseDuration("1e400ms"));
+        assertThrows(IllegalExpressionException.class, () -> TraceQLQueryVisitor.parseDuration("1e1000000ms"));
+        assertThrows(IllegalExpressionException.class, () -> TraceQLQueryVisitor.parseDuration("-1s"));
+        assertThrows(IllegalExpressionException.class, () -> TraceQLQueryVisitor.parseDuration("1e"));
+        assertThrows(IllegalExpressionException.class, () -> TraceQLQueryVisitor.parseDuration("1."));
+        assertThrows(IllegalExpressionException.class, () -> TraceQLQueryVisitor.parseDuration(".5s"));
+        assertThrows(IllegalExpressionException.class, () -> TraceQLQueryVisitor.parseDuration("1foo"));
+        assertRefused("{duration>9223372036854775807us}", "matches no span");
     }
 
     @Test
