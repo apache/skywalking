@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
+import org.apache.skywalking.oap.server.core.config.ConfigService;
 import org.apache.skywalking.oap.server.core.query.LogQueryService;
 import org.apache.skywalking.oap.server.core.query.TagAutoCompleteQueryService;
 import org.apache.skywalking.oap.server.core.query.type.Log;
@@ -41,6 +42,8 @@ import org.apache.skywalking.oap.server.library.module.ModuleServiceHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
@@ -99,13 +102,23 @@ class LogQLApiHandlerTest {
         Assertions.assertEquals(2, results.get(0).path("values").size());
     }
 
-    @Test
-    void mapsDottedAndHyphenatedTagKeysToLokiCompatibleLabelsAcrossApi() throws Exception {
+    @ParameterizedTest
+    @CsvSource({
+        "http_status_code, http.status_code, http.status_code",
+        "http_status_code, http.status_code|http-status-code|http_status_code, http_status_code",
+        "http_status_code, http.status_code|http-status-code, http-status-code",
+        "_2xx_status, 2xx_status, 2xx_status",
+        "level, level, level"
+    })
+    void resolvesTagLabelsConsistentlyAcrossApi(String label, String keys, String expectedKey) throws Exception {
         final LogQueryService logQueryService = Mockito.mock(LogQueryService.class);
         final TagAutoCompleteQueryService tagQueryService = Mockito.mock(TagAutoCompleteQueryService.class);
-        final Set<String> storedTags = new LinkedHashSet<>(List.of("http.status_code", "x-request-id", "level"));
+        final Set<String> storedTags = new LinkedHashSet<>(List.of(keys.split("[|]")));
+        storedTags.addAll(List.of("service", "service.instance", "endpoint", "trace.id", "trace_id"));
+        final ConfigService configService = Mockito.mock(ConfigService.class);
+        when(configService.getSearchableLogsTagKeys()).thenReturn(storedTags);
         when(tagQueryService.queryTagAutocompleteKeys(anyList(), any())).thenReturn(storedTags);
-        when(tagQueryService.queryTagAutocompleteValues(anyList(), eq("http.status_code"), any()))
+        when(tagQueryService.queryTagAutocompleteValues(anyList(), eq(expectedKey), any()))
             .thenReturn(new LinkedHashSet<>(List.of("200", "500")));
         when(logQueryService.queryLogs(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
             .thenReturn(new Logs());
@@ -115,6 +128,7 @@ class LogQLApiHandlerTest {
         final ModuleServiceHolder serviceHolder = Mockito.mock(ModuleServiceHolder.class);
         when(moduleManager.find(CoreModule.NAME)).thenReturn(providerHolder);
         when(providerHolder.provider()).thenReturn(serviceHolder);
+        when(serviceHolder.getService(ConfigService.class)).thenReturn(configService);
         when(serviceHolder.getService(LogQueryService.class)).thenReturn(logQueryService);
         when(serviceHolder.getService(TagAutoCompleteQueryService.class)).thenReturn(tagQueryService);
 
@@ -131,13 +145,18 @@ class LogQLApiHandlerTest {
             .get(10, TimeUnit.SECONDS);
         Assertions.assertEquals(HttpStatus.OK, labelsRsp.status());
         final JsonNode labelsData = MAPPER.readTree(labelsRsp.contentUtf8()).path("data");
-        Assertions.assertEquals(3, labelsData.size());
-        Assertions.assertEquals("http_status_code", labelsData.get(0).asText());
-        Assertions.assertEquals("x_request_id", labelsData.get(1).asText());
-        Assertions.assertEquals("level", labelsData.get(2).asText());
+        Assertions.assertEquals(1, labelsData.size());
+        Assertions.assertEquals(label, labelsData.get(0).asText());
+
+        final AggregatedHttpResponse reserved = client
+            .get("/loki/api/v1/label/trace_id/values?start=1000000000&end=2000000000")
+            .aggregate()
+            .get(10, TimeUnit.SECONDS);
+        Assertions.assertEquals(HttpStatus.OK, reserved.status());
+        Assertions.assertEquals(0, MAPPER.readTree(reserved.contentUtf8()).path("data").size());
 
         final AggregatedHttpResponse valuesRsp = client
-            .get("/loki/api/v1/label/http_status_code/values?start=1000000000&end=2000000000")
+            .get("/loki/api/v1/label/" + label + "/values?start=1000000000&end=2000000000")
             .aggregate()
             .get(10, TimeUnit.SECONDS);
         Assertions.assertEquals(HttpStatus.OK, valuesRsp.status());
@@ -147,17 +166,20 @@ class LogQLApiHandlerTest {
         Assertions.assertEquals("500", valuesData.get(1).asText());
 
         final AggregatedHttpResponse rangeRsp = client
-            .get("/loki/api/v1/query_range?query=%7Bservice%3D%22shop%22%2C%20http_status_code%3D%22500%22%7D"
+            .get("/loki/api/v1/query_range?query=%7Bservice%3D%22shop%22%2C%20" + label + "%3D%22500%22%7D"
                 + "&start=1000000000&end=2000000000&limit=10&direction=BACKWARD")
             .aggregate()
             .get(10, TimeUnit.SECONDS);
         Assertions.assertEquals(HttpStatus.OK, rangeRsp.status());
+        verify(tagQueryService).queryTagAutocompleteKeys(anyList(), any());
+        verify(tagQueryService).queryTagAutocompleteValues(anyList(), eq(expectedKey), any());
+        Mockito.verifyNoMoreInteractions(tagQueryService);
 
         @SuppressWarnings("unchecked")
         final ArgumentCaptor<List<Tag>> tagsCaptor = ArgumentCaptor.forClass(List.class);
         verify(logQueryService).queryLogs(
             any(), any(), any(), any(), any(), any(), any(), tagsCaptor.capture(), any(), any());
-        Assertions.assertEquals(List.of(new Tag("http.status_code", "500")), tagsCaptor.getValue());
+        Assertions.assertEquals(List.of(new Tag(expectedKey, "500")), tagsCaptor.getValue());
     }
 
     private JsonNode query(final Log first, final Log second) throws Exception {
