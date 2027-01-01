@@ -98,6 +98,28 @@ public class MetricsPersistentWorkerInsertOnceTest {
     }
 
     /**
+     * The hour row is read from the database before the insert, so the answer of the insert doesn't cache it. When
+     * the database answered and lost the row, the next flush of the hour worker, which runs in every 4th round,
+     * writes it again.
+     */
+    @Test
+    public void insertsARelationOfAnHourAgainWhenTheDatabaseDoesNotHaveIt() throws Exception {
+        when(model.isTimeRelativeID()).thenReturn(true);
+        when(model.getDownsampling()).thenReturn(DownSampling.Hour);
+        final MetricsPersistentWorker worker = new MetricsPersistentWorker(
+            moduleDefineHolder, model, metricsDAO, false, SESSION_TIMEOUT, 3, MetricStreamKind.OAL);
+        final long hour = TimeBucket.getTimeBucket(System.currentTimeMillis(), DownSampling.Hour);
+
+        assertEquals(1, flush(worker, hour).size());
+        assertEquals(0, flush(worker, hour).size());
+        assertEquals(0, flush(worker, hour).size());
+        assertEquals(0, flush(worker, hour).size());
+        assertEquals(1, flush(worker, hour).size());
+
+        verify(metricsDAO, times(2)).multiGet(same(model), anyList());
+    }
+
+    /**
      * The fail-safe of a metric written once in the whole TTL: it is not cached by the answer of the insert, and
      * every flush reads it from the database.
      */
@@ -129,12 +151,16 @@ public class MetricsPersistentWorkerInsertOnceTest {
     }
 
     /**
-     * Brings the relation of the current minute in, builds the requests of one flush, and answers every insert as
+     * Brings the relation of the given time bucket in, builds the requests of one flush, and answers every insert as
      * stored, as the storage does after a successful write.
      */
     private List<PrepareRequest> flush(final MetricsPersistentWorker worker) {
+        return flush(worker, TimeBucket.getMinuteTimeBucket(System.currentTimeMillis()));
+    }
+
+    private List<PrepareRequest> flush(final MetricsPersistentWorker worker, final long timeBucket) {
         final ServiceInstanceRelationServerSideMetrics relation = new ServiceInstanceRelationServerSideMetrics();
-        relation.setTimeBucket(TimeBucket.getMinuteTimeBucket(System.currentTimeMillis()));
+        relation.setTimeBucket(timeBucket);
         relation.setEntityId("VXNlcg==.0_VXNlcg==-c2hvcA==.1_cG9kLTE=");
         relation.setSourceServiceId("VXNlcg==.0");
         relation.setSourceServiceInstanceId("VXNlcg==.0_VXNlcg==");

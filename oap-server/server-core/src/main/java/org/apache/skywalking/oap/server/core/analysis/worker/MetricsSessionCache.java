@@ -83,7 +83,7 @@ public class MetricsSessionCache {
     /**
      * This method relies on the response of database flush callback.
      * Push the data into the in-memory cache, except the metrics labeled as {@link MetricsExtension#supportUpdate()}
-     * false whose ID is not time relative.
+     * false, unless they are the minute rows of a time relative ID.
      * Because those data(e.g. {@link ServiceTraffic}) is one-time writing in the whole TTL period, and some
      * database(e.g. BanyanDB) has in-memory cache at the server side to improve performance but trade off the 100%
      * eventual consistency of writing, which means database server could respond
@@ -91,9 +91,10 @@ public class MetricsSessionCache {
      * This fail-safe mechanism would require the cache of this kind of metric must be read through
      * {@link IMetricsDAO#multiGet(Model, List)} which guaranteed data existence.
      *
-     * A metric with a time relative ID is cached even when it is not updatable. It is a new row every minute, and
+     * The minute row of a time relative ID is cached even when it is not updatable. It is a new row every minute, and
      * {@link MetricsPersistentWorker} doesn't read a new minute from the database, so nothing else tells the next
-     * flush of the same minute that the row is stored.
+     * flush of the same minute that the row is stored. The hour and day rows are read from the database before the
+     * insert, so they are not cached.
      */
     public void cacheAfterFlush(Metrics metrics) {
         if (cacheInsertedMetrics) {
