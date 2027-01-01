@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -139,7 +140,12 @@ public final class BulkProcessor {
     @SneakyThrows
     private void flushIfNeeded() {
         if (requests.size() >= bulkActions) {
-            flush();
+            try {
+                flush();
+            } catch (CompletionException ignored) {
+                // doFlush has logged the failure and failed the futures of the requests in the bulk. Throwing it here
+                // as well would stop the caller from adding its following requests.
+            }
         }
     }
 
