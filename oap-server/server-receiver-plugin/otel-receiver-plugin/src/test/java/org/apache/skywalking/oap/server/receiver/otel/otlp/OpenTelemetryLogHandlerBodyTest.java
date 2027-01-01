@@ -68,12 +68,38 @@ class OpenTelemetryLogHandlerBodyTest {
 
         assertEquals("42", bodyText(0));
         assertEquals("true", bodyText(1));
-        assertEquals("a,b", bodyText(2));
+        assertEquals("[\"a\",\"b\"]", bodyText(2));
         assertEquals("{\"level\":\"error\"}", bodyText(3));
         assertEquals("1.5", bodyText(4));
         assertEquals("AQID", bodyText(5));
         assertEquals("plain text", bodyText(6));
         assertEquals("", bodyText(7));
+    }
+
+    @Test
+    void aStructuredBodyKeepsItsNestingAndTypes() {
+        // The shape the Collector's k8sobjects receiver sends a watched Kubernetes event in.
+        export(map(
+            entry("type", string("ADDED")),
+            entry("object", map(
+                entry("message", string("Back-off \"restarting\"")),
+                entry("metadata", map(entry("name", string("cart.17")))),
+                entry("count", AnyValue.newBuilder().setIntValue(3).build()),
+                entry("ratio", AnyValue.newBuilder().setDoubleValue(0.5).build()),
+                entry("limit", AnyValue.newBuilder().setDoubleValue(Double.NaN).build()),
+                entry("ready", AnyValue.newBuilder().setBoolValue(false).build()),
+                entry("finalizers", AnyValue.newBuilder().setArrayValue(
+                    ArrayValue.newBuilder().addValues(map(entry("id", string("a"))))).build()),
+                entry("raw", AnyValue.newBuilder().setBytesValue(ByteString.copyFrom(new byte[] {1, 2, 3})).build()),
+                entry("eventTime", AnyValue.getDefaultInstance())
+            ))
+        ));
+
+        assertEquals(
+            "{\"type\":\"ADDED\",\"object\":{\"message\":\"Back-off \\\"restarting\\\"\",\"metadata\":{\"name\":\"cart.17\"},"
+                + "\"count\":3,\"ratio\":0.5,\"limit\":\"NaN\",\"ready\":false,\"finalizers\":[{\"id\":\"a\"}],"
+                + "\"raw\":\"AQID\",\"eventTime\":null}}",
+            bodyText(0));
     }
 
     private String bodyText(final int index) {
@@ -92,6 +118,15 @@ class OpenTelemetryLogHandlerBodyTest {
                             LogRecord.newBuilder()
                                      .setTimeUnixNano(1_700_000_000_000_000_000L)
                                      .setBody(body)))).build());
+    }
+
+    private static AnyValue map(final KeyValue... entries) {
+        return AnyValue.newBuilder().setKvlistValue(
+            KeyValueList.newBuilder().addAllValues(List.of(entries))).build();
+    }
+
+    private static KeyValue entry(final String key, final AnyValue value) {
+        return KeyValue.newBuilder().setKey(key).setValue(value).build();
     }
 
     private static AnyValue string(final String value) {
