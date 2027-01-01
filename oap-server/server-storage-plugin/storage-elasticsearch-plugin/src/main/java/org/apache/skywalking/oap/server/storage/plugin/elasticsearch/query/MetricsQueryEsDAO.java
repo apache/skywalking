@@ -196,12 +196,12 @@ public class MetricsQueryEsDAO extends EsDAO implements IMetricsQueryDAO {
                                                               .lte(duration.getEndTimeBucket())
                                                               .gte(duration.getStartTimeBucket()));
         if (IndexController.LogicIndicesRegister.isMergedTable(metricName)) {
-                query.must(Query.term(
+            query.must(Query.term(
                 IndexController.LogicIndicesRegister.METRIC_TABLE_NAME,
                 metricName
             ));
-            search.query(query);
         }
+        search.query(query);
         final SearchResponse response = getClient().search(
             IndexNames.rangeIndices(IndexFamily.of(metricName), duration), search.build());
         final String realValueColumn = IndexController.LogicIndicesRegister.getPhysicalColumnName(metricName, valueColumnName);
