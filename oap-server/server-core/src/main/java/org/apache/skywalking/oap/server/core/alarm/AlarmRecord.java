@@ -83,6 +83,7 @@ public class AlarmRecord extends Record {
     private String id0;
     // As long as id0: for an endpoint relation it is the ID of the destination endpoint.
     @Column(name = ID1, length = 512)
+    @SQLDatabase.CompositeIndex(withColumns = {TIME_BUCKET})
     private String id1;
     @ElasticSearch.EnableDocValues
     @Column(name = START_TIME)

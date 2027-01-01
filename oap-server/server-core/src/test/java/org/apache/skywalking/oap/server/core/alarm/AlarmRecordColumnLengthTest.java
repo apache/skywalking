@@ -21,8 +21,11 @@ package org.apache.skywalking.oap.server.core.alarm;
 import org.apache.skywalking.oap.server.core.CoreModuleConfig;
 import org.apache.skywalking.oap.server.core.analysis.IDManager;
 import org.apache.skywalking.oap.server.core.storage.annotation.Column;
+import org.apache.skywalking.oap.server.core.storage.annotation.SQLDatabase;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -46,5 +49,17 @@ public class AlarmRecordColumnLengthTest {
                 field + " holds " + length + " characters, an endpoint ID has up to " + endpointId.length()
             );
         }
+    }
+
+    /**
+     * The JDBC storage creates no index of its own for a column of 256 characters or more, and the alarms of a
+     * relation are queried by id1.
+     */
+    @Test
+    public void id1HasAnIndexWithTheTimeBucket() throws Exception {
+        final SQLDatabase.CompositeIndex index =
+            AlarmRecord.class.getDeclaredField("id1").getAnnotation(SQLDatabase.CompositeIndex.class);
+        assertNotNull(index, "id1 has no index");
+        assertArrayEquals(new String[] {AlarmRecord.TIME_BUCKET}, index.withColumns());
     }
 }
