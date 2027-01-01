@@ -132,11 +132,12 @@ public class EndpointNameGrouping implements EndpointNameGroupService {
             }
         }
 
-        // If there are too many unformatted URIs, we will abandon the unformatted URIs to reduce
-        // the load of OAP and storage.
+        // If there are too many unformatted URIs, we will abandon the new unformatted URIs to reduce
+        // the load of OAP and storage. The URIs counted already keep their names.
         final var unformattedUrisOfService = unformattedHttpUrisCache.getUnchecked(serviceName);
         if (!formattedName._2()) {
-            if (unformattedUrisOfService.size() < maxHttpUrisNumberPerService) {
+            if (unformattedUrisOfService.contains(endpointName)
+                || unformattedUrisOfService.size() < maxHttpUrisNumberPerService) {
                 unformattedUrisOfService.add(endpointName);
             } else {
                 formattedName = new Tuple2<>(ABANDONED_ENDPOINT_NAME, true);
