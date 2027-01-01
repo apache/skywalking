@@ -237,7 +237,7 @@ public class TraceQLQueryVisitor extends TraceQLParserBaseVisitor<TraceQLParseRe
         if (ctx instanceof TraceQLParser.StringLiteralContext) {
             String text = ctx.getText();
             // Remove quotes
-            return text.substring(1, text.length() - 1);
+            return unescape(text.substring(1, text.length() - 1));
         } else if (ctx instanceof TraceQLParser.NumericLiteralContext) {
             return ctx.getText();
         } else if (ctx instanceof TraceQLParser.DurationLiteralContext) {
@@ -248,6 +248,45 @@ public class TraceQLQueryVisitor extends TraceQLParserBaseVisitor<TraceQLParseRe
             return "false";
         }
         return ctx.getText();
+    }
+
+    /**
+     * Resolve the escapes of a quoted string, as Tempo does. A backslash that starts no escape stays as written.
+     */
+    private static String unescape(String text) {
+        if (text.indexOf('\\') < 0) {
+            return text;
+        }
+        StringBuilder result = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c != '\\') {
+                result.append(c);
+                continue;
+            }
+            // The lexer takes a backslash only together with the character after it.
+            char escaped = text.charAt(++i);
+            switch (escaped) {
+                case '\\':
+                case '"':
+                case '\'':
+                    result.append(escaped);
+                    break;
+                case 'n':
+                    result.append('\n');
+                    break;
+                case 'r':
+                    result.append('\r');
+                    break;
+                case 't':
+                    result.append('\t');
+                    break;
+                default:
+                    result.append(c).append(escaped);
+                    break;
+            }
+        }
+        return result.toString();
     }
 
     /**
