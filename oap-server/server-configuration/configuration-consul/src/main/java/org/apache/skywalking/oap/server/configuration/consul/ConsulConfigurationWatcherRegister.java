@@ -33,6 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.skywalking.library.consul.RetryingConsulFailoverStrategy;
 import org.apache.skywalking.oap.server.configuration.api.ConfigTable;
 import org.apache.skywalking.oap.server.configuration.api.FetchingConfigWatcherRegister;
 import org.apache.skywalking.oap.server.configuration.api.GroupConfigTable;
@@ -41,6 +42,7 @@ import org.apache.skywalking.oap.server.configuration.api.GroupConfigTable;
 @Slf4j
 public class ConsulConfigurationWatcherRegister extends FetchingConfigWatcherRegister {
     private static final int DEFAULT_PORT = 8500;
+    private static final long FAILED_SERVER_TIMEOUT_MILLIS = 5000;
 
     private final KeyValueClient consul;
     private final Map<String, Optional<String>> configItemKeyedByName;
@@ -65,7 +67,10 @@ public class ConsulConfigurationWatcherRegister extends FetchingConfigWatcherReg
         if (hostAndPorts.size() == 1) {
             builder.withHostAndPort(hostAndPorts.get(0));
         } else {
-            builder.withMultipleHostAndPort(hostAndPorts, 5000);
+            builder.withMultipleHostAndPort(hostAndPorts, FAILED_SERVER_TIMEOUT_MILLIS);
+            // Has to come second, because the call before sets the strategy of the client.
+            builder.withFailoverInterceptor(
+                new RetryingConsulFailoverStrategy(hostAndPorts, FAILED_SERVER_TIMEOUT_MILLIS));
         }
 
         if (StringUtils.isNotEmpty(settings.getAclToken())) {
