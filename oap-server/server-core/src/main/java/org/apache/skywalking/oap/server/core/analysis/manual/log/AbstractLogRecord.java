@@ -60,11 +60,13 @@ public abstract class AbstractLogRecord extends Record {
     @Setter
     @Getter
     @Column(name = SERVICE_INSTANCE_ID, length = 512)
+    @SQLDatabase.CompositeIndex(withColumns = {TIME_BUCKET})
     @BanyanDB.Stream.SeriesID(index = 1)
     private String serviceInstanceId;
     @Setter
     @Getter
     @Column(name = ENDPOINT_ID, length = 512)
+    @SQLDatabase.CompositeIndex(withColumns = {TIME_BUCKET})
     private String endpointId;
     @Setter
     @Getter

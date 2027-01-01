@@ -90,10 +90,12 @@ public class SegmentRecord extends Record implements BanyanDBTrace {
     @Setter
     @Getter
     @Column(name = SERVICE_INSTANCE_ID, length = 512)
+    @SQLDatabase.CompositeIndex(withColumns = {TIME_BUCKET})
     private String serviceInstanceId;
     @Setter
     @Getter
     @Column(name = ENDPOINT_ID, length = 512)
+    @SQLDatabase.CompositeIndex(withColumns = {TIME_BUCKET})
     private String endpointId;
     @Setter
     @Getter
