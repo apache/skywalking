@@ -68,6 +68,11 @@ public class MultipleFilesChangeMonitor {
      */
     private volatile long lastCheckNanos = NEVER_CHECKED;
     /**
+     * A change was detected, and the notifier hasn't accepted it yet. Volatile for the same reason as
+     * {@link #lastCheckNanos}.
+     */
+    private volatile boolean notificationPending = false;
+    /**
      * The period of watching thread checking the file status. Unit is the second.
      */
     private final long watchingPeriodInSec;
@@ -100,7 +105,8 @@ public class MultipleFilesChangeMonitor {
     }
 
     /**
-     * Check file changed status, if so, send the notification.
+     * Check file changed status, if so, send the notification. A notification that failed is sent again in the next
+     * check, with the contents of that time, even if no file has changed since.
      */
     void checkAndNotify() {
         final long now = System.nanoTime();
@@ -112,21 +118,21 @@ public class MultipleFilesChangeMonitor {
         // notification callback then delays the work it does itself, not every following check.
         lastCheckNanos = now;
 
-        boolean isChanged = false;
         for (final WatchedFile watchedFile : watchedFiles) {
             if (watchedFile.detectContentChanged()) {
-                isChanged = true;
+                notificationPending = true;
             }
         }
-        if (isChanged) {
+        if (notificationPending) {
             List<byte[]> contents = new ArrayList<>(watchedFiles.size());
             watchedFiles.forEach(file -> {
                 contents.add(file.fileContent);
             });
             try {
                 notifier.filesChanged(contents);
+                notificationPending = false;
             } catch (Exception e) {
-                log.error("Files=" + this + " notification process failure.", e);
+                log.error("Files=" + this + " notification process failure, it is sent again in the next check.", e);
             }
         }
     }
@@ -197,6 +203,7 @@ public class MultipleFilesChangeMonitor {
          * Notify the new content by providing the file input stream for all files in this group.
          *
          * @param readableContents include the new contents. NULL if the file doesn't exist.
+         * @throws Exception if the new contents can't be applied now. The notification is sent again in the next check.
          */
         void filesChanged(List<byte[]> readableContents) throws Exception;
     }

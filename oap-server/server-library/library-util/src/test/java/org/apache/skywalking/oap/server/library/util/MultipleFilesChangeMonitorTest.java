@@ -64,6 +64,35 @@ public class MultipleFilesChangeMonitorTest {
     }
 
     @Test
+    public void shouldNotifyAgainUntilTheNotifierAcceptsTheChange(@TempDir Path directory) throws IOException {
+        final Path watched = directory.resolve("secrets.properties");
+        final byte[] content = "password=new".getBytes(StandardCharsets.UTF_8);
+        Files.write(watched, content);
+        final AtomicInteger notifications = new AtomicInteger();
+        final AtomicReference<byte[]> accepted = new AtomicReference<>();
+        final MultipleFilesChangeMonitor monitor = new MultipleFilesChangeMonitor(
+            0, contents -> {
+            if (notifications.incrementAndGet() < 3) {
+                throw new IllegalStateException("The server doesn't accept the new password yet");
+            }
+            accepted.set(contents.get(0));
+        }, watched.toString());
+
+        monitor.checkAndNotify();
+        monitor.checkAndNotify();
+        assertEquals(2, notifications.get());
+        assertNull(accepted.get());
+
+        monitor.checkAndNotify();
+        assertEquals(3, notifications.get());
+        assertArrayEquals(content, accepted.get());
+
+        // Nothing is left to send.
+        monitor.checkAndNotify();
+        assertEquals(3, notifications.get());
+    }
+
+    @Test
     public void test() throws InterruptedException, IOException {
         StringBuilder content = new StringBuilder();
         MultipleFilesChangeMonitor monitor = new MultipleFilesChangeMonitor(

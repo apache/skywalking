@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -208,7 +209,13 @@ public class ElasticSearchClient implements Client, HealthCheckable {
                 newOne.close();
             }
         });
-        f.join();
+        try {
+            f.join();
+        } catch (CompletionException e) {
+            // The old one stays in use, so nobody else closes the threads and the health check of the new one.
+            newOne.close();
+            throw e;
+        }
     }
 
     @Override
