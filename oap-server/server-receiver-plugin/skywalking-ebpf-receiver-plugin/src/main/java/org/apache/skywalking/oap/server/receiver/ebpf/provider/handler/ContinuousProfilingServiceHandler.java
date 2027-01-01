@@ -215,6 +215,7 @@ public class ContinuousProfilingServiceHandler extends ContinuousProfilingServic
                 final EBPFProfilingTaskExtension networkExtension = new EBPFProfilingTaskExtension();
                 networkExtension.setNetworkSamplings(request.getNetwork().getSamplingURIRegexesList().stream().map(uri -> {
                     final EBPFNetworkSamplingRule rule = new EBPFNetworkSamplingRule();
+                    rule.setUriRegex(uri);
                     rule.setMinDuration(0);
                     rule.setWhen4xx(true);
                     rule.setWhen5xx(true);
