@@ -21,7 +21,11 @@ package org.apache.skywalking.oap.meter.analyzer.v2.prometheus;
 import com.google.common.collect.ImmutableMap;
 import io.vavr.Tuple;
 import io.vavr.Tuple2;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -34,11 +38,13 @@ import org.apache.skywalking.oap.server.library.util.prometheus.metrics.Histogra
 import org.apache.skywalking.oap.server.library.util.prometheus.metrics.Metric;
 import org.apache.skywalking.oap.server.library.util.prometheus.metrics.Summary;
 
-import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.vavr.API.$;
 import static io.vavr.API.Case;
 import static io.vavr.API.Match;
 import static io.vavr.Predicates.instanceOf;
+import static java.util.stream.Collectors.collectingAndThen;
+import static java.util.stream.Collectors.groupingBy;
+import static java.util.stream.Collectors.mapping;
 import static java.util.stream.Collectors.toList;
 import static org.apache.skywalking.oap.meter.analyzer.v2.Analyzer.NIL;
 
@@ -48,18 +54,27 @@ import static org.apache.skywalking.oap.meter.analyzer.v2.Analyzer.NIL;
 @Slf4j
 public class PrometheusMetricConverter {
     public static ImmutableMap<String, SampleFamily> convertPromMetricToSampleFamily(Stream<Metric> metricStream) {
-        return metricStream
+        final Map<String, SampleFamily> families = metricStream
             .peek(metric -> log.debug("Prom metric to be convert to SampleFamily: {}", metric))
             .flatMap(PrometheusMetricConverter::convertMetric)
             .filter(t -> t != NIL && t._2.samples.length > 0)
             .peek(t -> log.debug("SampleFamily: {}", t))
-            .collect(toImmutableMap(Tuple2::_1, Tuple2::_2, (a, b) -> {
-                log.debug("merge {} {}", a, b);
-                Sample[] m = new Sample[a.samples.length + b.samples.length];
-                System.arraycopy(a.samples, 0, m, 0, a.samples.length);
-                System.arraycopy(b.samples, 0, m, a.samples.length, b.samples.length);
-                return SampleFamilyBuilder.newBuilder(m).build();
-            }));
+            .collect(groupingBy(
+                Tuple2::_1,
+                LinkedHashMap::new,
+                collectingAndThen(mapping(Tuple2::_2, toList()), PrometheusMetricConverter::merge)
+            ));
+        return ImmutableMap.copyOf(families);
+    }
+
+    // Merges all families of a name at once. Merging them one by one copies the samples merged so far every time.
+    private static SampleFamily merge(final List<SampleFamily> families) {
+        if (families.size() == 1) {
+            return families.get(0);
+        }
+        return SampleFamilyBuilder.newBuilder(
+            families.stream().flatMap(family -> Arrays.stream(family.samples)).toArray(Sample[]::new)
+        ).build();
     }
 
     private static Stream<Tuple2<String, SampleFamily>> convertMetric(Metric metric) {
