@@ -33,8 +33,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
@@ -58,6 +60,7 @@ import org.apache.skywalking.oap.query.logql.rt.result.LogQLParseResult;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.analysis.IDManager;
 import org.apache.skywalking.oap.server.core.analysis.manual.searchtag.Tag;
+import org.apache.skywalking.oap.server.core.config.ConfigService;
 import org.apache.skywalking.oap.server.core.query.DurationUtils;
 import org.apache.skywalking.oap.server.core.query.LogQueryService;
 import org.apache.skywalking.oap.server.core.query.TagAutoCompleteQueryService;
@@ -72,11 +75,13 @@ import org.apache.skywalking.oap.server.library.util.StringUtil;
 @Blocking
 public class LogQLApiHandler {
 
+    private final ConfigService configService;
     private final LogQueryService logQueryService;
     private final TagAutoCompleteQueryService tagAutoCompleteQueryService;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     public LogQLApiHandler(ModuleManager moduleManager) {
+        this.configService = moduleManager.find(CoreModule.NAME).provider().getService(ConfigService.class);
         this.logQueryService = moduleManager.find(CoreModule.NAME)
                                             .provider()
                                             .getService(LogQueryService.class);
@@ -97,8 +102,13 @@ public class LogQLApiHandler {
         }
 
         Duration duration = DurationUtils.timestamp2Duration(nano2Millis(start), nano2Millis(end));
+        Set<String> normalizedLabels = new LinkedHashSet<>();
         tagAutoCompleteQueryService.queryTagAutocompleteKeys(TagAutoCompleteQueryService.logTagTypes(null), duration)
-                                   .forEach(tag -> labelsQueryRsp.getData().add(tag));
+                                   .stream()
+                                   .map(LogQLApiHandler::toLokiLabelName)
+                                   .filter(label -> !LabelName.containsLabel(label))
+                                   .forEach(normalizedLabels::add);
+        labelsQueryRsp.getData().addAll(normalizedLabels);
 
         return successResponse(labelsQueryRsp);
     }
@@ -115,8 +125,13 @@ public class LogQLApiHandler {
             return badResponse("start and end are required");
         }
 
+        if (LabelName.containsLabel(labelName)) {
+            return successResponse(response);
+        }
         Duration duration = DurationUtils.timestamp2Duration(nano2Millis(start), nano2Millis(end));
-        tagAutoCompleteQueryService.queryTagAutocompleteValues(TagAutoCompleteQueryService.logTagTypes(null), labelName, duration)
+        String resolvedTagKey = resolveTagKey(labelName);
+        tagAutoCompleteQueryService.queryTagAutocompleteValues(
+                                       TagAutoCompleteQueryService.logTagTypes(null), resolvedTagKey, duration)
                                    .forEach(value -> response.getData().add(value));
 
         return successResponse(response);
@@ -171,13 +186,12 @@ public class LogQLApiHandler {
             traceScopeCondition.setTraceId(traceId);
         }
 
-        List<Tag> tags = labelMap.entrySet().stream()
-                                 // labels in stream selector all belongs to log tag except labels define in LabelName
-                                 .filter(entry -> !LabelName.containsLabel(entry.getKey()))
-                                 .map(entry -> new Tag(entry.getKey(), entry.getValue()))
-                                 .collect(Collectors.toList());
-
         Duration duration = DurationUtils.timestamp2Duration(nano2Millis(start), nano2Millis(end));
+
+        List<Tag> tags = labelMap.entrySet().stream()
+                                 .filter(entry -> !LabelName.containsLabel(entry.getKey()))
+                                 .map(entry -> new Tag(resolveTagKey(entry.getKey()), entry.getValue()))
+                                 .collect(Collectors.toList());
 
         Logs logs = logQueryService.queryLogs(
             serviceId,
@@ -228,6 +242,37 @@ public class LogQLApiHandler {
             });
 
         return successResponse(logRangeQueryRsp);
+    }
+
+    static String toLokiLabelName(final String tagKey) {
+        if (StringUtil.isEmpty(tagKey)) {
+            return tagKey;
+        }
+        StringBuilder sb = new StringBuilder(tagKey.length());
+        if (tagKey.charAt(0) >= '0' && tagKey.charAt(0) <= '9') {
+            sb.append('_');
+        }
+        for (int i = 0; i < tagKey.length(); i++) {
+            char c = tagKey.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '_') {
+                sb.append(c);
+            } else {
+                sb.append('_');
+            }
+        }
+        return sb.toString();
+    }
+
+    private String resolveTagKey(final String labelName) {
+        Set<String> keys = configService.getSearchableLogsTagKeys();
+        if (keys.contains(labelName)) {
+            return labelName;
+        }
+        return keys.stream()
+                   .filter(key -> labelName.equals(toLokiLabelName(key)))
+                   .min(String::compareTo)
+                   .orElse(labelName);
     }
 
     private long nano2Millis(Long nanosecond) {
