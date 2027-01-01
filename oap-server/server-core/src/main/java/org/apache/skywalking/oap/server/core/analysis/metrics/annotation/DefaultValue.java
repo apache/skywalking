@@ -27,8 +27,23 @@ import java.lang.annotation.Target;
  * An optional argument, such as the most labels a metric keeps. It configures the metric, so a script gives it as a
  * literal: a value read from each event would differ between the events merged into one metric.
  */
+/**
+ * An optional argument of a metrics function, which configures the metric and is a literal in the OAL script.
+ */
 @Target(ElementType.PARAMETER)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface DefaultValue {
+    /**
+     * @return the argument when the OAL script leaves it out
+     */
     String value();
+
+    /**
+     * Only the instances made for a source pass the entrance method. The ones made to roll a metric up to hour and day,
+     * to read it from the storage, or to receive it from another OAP node get the argument through this setter.
+     *
+     * @return the name of the setter which the constructor of the generated metrics class calls with the argument, empty
+     * if only the entrance method needs it
+     */
+    String setter() default "";
 }

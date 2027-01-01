@@ -23,6 +23,7 @@ import java.util.List;
 import lombok.Builder;
 import lombok.Getter;
 import org.apache.skywalking.oal.v2.model.MetricDefinition;
+import org.apache.skywalking.oap.server.core.analysis.metrics.annotation.DefaultValue;
 
 /**
  * Code generation model for OAL metrics.
@@ -307,6 +308,12 @@ public class CodeGenModel {
         private List<Object> argsExpressions = new ArrayList<>();
         @Builder.Default
         private List<Integer> argTypes = new ArrayList<>();
+        /**
+         * The calls in the constructor of the metrics class, such as {@code setMaxLabelCount(50);}, see
+         * {@link DefaultValue#setter()}.
+         */
+        @Builder.Default
+        private List<String> constructorStatements = new ArrayList<>();
     }
 
     /**

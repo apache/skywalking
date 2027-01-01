@@ -227,12 +227,14 @@ public class OALClassGeneratorV2 {
         ClassFile metricsClassClassFile = metricsClass.getClassFile();
         ConstPool constPool = metricsClassClassFile.getConstPool();
 
-        // Create empty constructor
+        // Create no-arg constructor
         try {
-            CtConstructor defaultConstructor = CtNewConstructor.make("public " + className + "() {}", metricsClass);
+            CtConstructor defaultConstructor = CtNewConstructor.make(
+                "public " + className + "() {" + String.join("", model.getEntranceMethod().getConstructorStatements())
+                    + "}", metricsClass);
             metricsClass.addConstructor(defaultConstructor);
         } catch (CannotCompileException e) {
-            log.error("Can't add empty constructor in " + className + ".", e);
+            log.error("Can't add no-arg constructor in " + className + ".", e);
             throw new OALCompileException(e.getMessage(), e);
         }
 
