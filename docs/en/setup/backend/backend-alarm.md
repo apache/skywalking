@@ -44,8 +44,9 @@ By default, it works in the same manner as **period**. The same Alarm (having th
 The default value is 0, which means immediate recovery notification when the condition becomes false. 
 **Notice:** because the alarm will not be triggered again during the silence period, recovery won't be triggered during the silence period after an alarm is fired. It will be in the OBSERVING_RECOVERY state, the recovery will be triggered only after the silence period is over and the condition remains false for the specified observation periods.
 
-An alarm recovers only if the period has a value of a newer minute than when the condition was true the last time. When a service, an instance or an endpoint stops reporting before that, its alarm stays open and no recovery is sent, because missing data doesn't show that the problem is gone.
+The recovery of an alarm starts only when the condition is false and the period has a value of a newer minute than when the condition was true the last time. When a service, an instance or an endpoint stops reporting before that, its alarm stays open and no recovery is sent, because missing data doesn't show that the problem is gone.
 This also applies when the condition becomes false only because old values have left the window. An update of a minute that was already there doesn't count as new data.
+A recovery that has started is completed after the observation period, also without new data, as long as the window still has values.
 When the window has no values left, OAP removes it. If the entity reports again after that, the earlier alarm doesn't recover, and a new alarm is triggered when the condition is true.
 
 
