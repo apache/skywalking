@@ -188,7 +188,7 @@ Once it is changed manually or through a 3rd party tool, such as [Vault](https:/
 the storage provider will use the new username, password, JKS password, and keystore password to establish the connection and close the old one. If the information exists in the file,
 the `user/password/trustStorePass/keyStorePass` will be overridden.
 If the new connection can't be established, for example because the ElasticSearch server doesn't accept the new password yet,
-the OAP server keeps the old connection and tries again every 10 seconds until it succeeds.
+the OAP server keeps the old connection and tries again after 10 seconds, until it succeeds.
 
 
 ### Index Settings

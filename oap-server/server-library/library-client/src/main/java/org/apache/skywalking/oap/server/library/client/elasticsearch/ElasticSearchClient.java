@@ -34,9 +34,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -148,6 +148,8 @@ public class ElasticSearchClient implements Client, HealthCheckable {
     public void connect() {
         initTelemetry();
         final ElasticSearch oldOne = es.get();
+        // While there is an old one, a new one that can't connect doesn't make OAP unhealthy.
+        final AtomicBoolean inUse = new AtomicBoolean(oldOne == null);
 
         final ElasticSearchBuilder cb =
             ElasticSearch
@@ -159,6 +161,9 @@ public class ElasticSearchClient implements Client, HealthCheckable {
                 .socketTimeout(socketTimeout)
                 .numHttpClientThread(numHttpClientThread)
                 .healthyListener(healthy -> {
+                    if (!inUse.get()) {
+                        return;
+                    }
                     if (healthy) {
                         healthChecker.health();
                     } else {
@@ -189,32 +194,29 @@ public class ElasticSearchClient implements Client, HealthCheckable {
 
         final var newOne = cb.build();
         final var stopWatch = Stopwatch.createStarted();
-        // Only swap the old / new after the new one established a new connection.
-        final CompletableFuture<ElasticSearchVersion> f = newOne.connect();
-        f.whenComplete((ignored, exception) -> {
-            stopWatch.stop();
-            if (exception != null) {
-                log.error("Failed to recreate ElasticSearch client based on config", exception);
-                return;
-            }
-            final var connectingTime = stopWatch.elapsed(TimeUnit.MILLISECONDS);
-            if (connectingTime > 1000) {
-                log.warn(
-                    "Connecting to ElasticSearch took {} ms, which is longer than expected and can impact performance.",
-                    connectingTime);
-            }
-            if (es.compareAndSet(oldOne, newOne)) {
-                oldOne.close();
-            } else {
-                newOne.close();
-            }
-        });
         try {
-            f.join();
+            newOne.connect().join();
         } catch (CompletionException e) {
+            log.error("Failed to recreate ElasticSearch client based on config", e);
             // The old one stays in use, so nobody else closes the threads and the health check of the new one.
             newOne.close();
             throw e;
+        }
+        final var connectingTime = stopWatch.stop().elapsed(TimeUnit.MILLISECONDS);
+        if (connectingTime > 1000) {
+            log.warn(
+                "Connecting to ElasticSearch took {} ms, which is longer than expected and can impact performance.",
+                connectingTime);
+        }
+        // Only swap the old / new after the new one established a new connection.
+        if (!es.compareAndSet(oldOne, newOne)) {
+            newOne.close();
+            return;
+        }
+        inUse.set(true);
+        healthChecker.health();
+        if (oldOne != null) {
+            oldOne.close();
         }
     }
 

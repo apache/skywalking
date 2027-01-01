@@ -133,6 +133,9 @@ public class MultipleFilesChangeMonitor {
                 notificationPending = false;
             } catch (Exception e) {
                 log.error("Files=" + this + " notification process failure, it is sent again in the next check.", e);
+                // A failure can take longer than the period, such as a refused connection. The groups share one thread,
+                // so without a full period until the next attempt, the other groups would hardly be checked.
+                lastCheckNanos = System.nanoTime();
             }
         }
     }
