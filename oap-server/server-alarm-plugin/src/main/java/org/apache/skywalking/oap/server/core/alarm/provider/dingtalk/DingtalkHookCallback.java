@@ -120,8 +120,8 @@ public class DingtalkHookCallback extends HttpAlarmCallback {
             for (final var webHookUrl : setting.getWebhooks()) {
                 final var url = getUrl(webHookUrl);
                 for (final var alarmMessage : messages) {
-                    final var requestBody = String.format(template, escapeJsonString(alarmMessage.getAlarmMessage()));
                     try {
+                        final var requestBody = String.format(template, escapeJsonString(alarmMessage.getAlarmMessage()));
                         post(hookName, url, requestBody, Map.of());
                     } catch (Exception e) {
                         log.error(
