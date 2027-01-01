@@ -18,7 +18,9 @@
 
 package org.apache.skywalking.oap.server.receiver.otel.otlp;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
@@ -76,6 +78,39 @@ public final class OTLPValues {
             json.addProperty(keyValue.getKey(), render(keyValue.getValue()));
         }
         return json;
+    }
+
+    /**
+     * Render a log body as text, as OpenTelemetry represents a value where its types aren't supported: a key-value
+     * list or an array as JSON that keeps the nesting and the types, every other kind as {@link #render} does.
+     */
+    public static String renderBody(final AnyValue body) {
+        return body.hasKvlistValue() || body.hasArrayValue() ? toJson(body).toString() : render(body);
+    }
+
+    private static JsonElement toJson(final AnyValue value) {
+        switch (value.getValueCase()) {
+            case KVLIST_VALUE:
+                final JsonObject object = new JsonObject();
+                value.getKvlistValue().getValuesList().forEach(it -> object.add(it.getKey(), toJson(it.getValue())));
+                return object;
+            case ARRAY_VALUE:
+                final JsonArray array = new JsonArray();
+                value.getArrayValue().getValuesList().forEach(it -> array.add(toJson(it)));
+                return array;
+            case BOOL_VALUE:
+                return new JsonPrimitive(value.getBoolValue());
+            case INT_VALUE:
+                return new JsonPrimitive(value.getIntValue());
+            case DOUBLE_VALUE:
+                // JSON has no NaN and no infinity.
+                return Double.isFinite(value.getDoubleValue())
+                    ? new JsonPrimitive(value.getDoubleValue()) : new JsonPrimitive(render(value));
+            case VALUE_NOT_SET:
+                return JsonNull.INSTANCE;
+            default:
+                return new JsonPrimitive(render(value));
+        }
     }
 
     /**

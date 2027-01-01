@@ -103,7 +103,7 @@ Input:
     "duration": 600,
     "size": 100000,
     "protocol": "h2",
-    "type": "script"
+    "resourceType": "script"
   }
 ]
 ```
