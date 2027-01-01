@@ -240,7 +240,7 @@ public class OpenTelemetryLogHandler
     private static LogDataBody buildBody(LogRecord logRecord) {
         return LogDataBody.newBuilder().setText(
             TextLog.newBuilder().setText(
-                logRecord.getBody().getStringValue()
+                OTLPValues.renderBody(logRecord.getBody())
             ).build()
         ).build();
     }
