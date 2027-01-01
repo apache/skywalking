@@ -31,9 +31,10 @@ EQ:          '=';
 
 // Literals
 NAME_STRING: NameLetter+;
-VALUE_STRING: '\'' .*? '\'' | '"' .*? '"' | '`' .*? '`';
+VALUE_STRING: '\'' (Escape | ~['\\])* '\'' | '"' (Escape | ~["\\])* '"' | '`' .*? '`';
 
 // Fragments
 fragment NameLetter: [a-zA-Z0-9_];
+fragment Escape:     '\\' .;
 
 WS : [ \t\r\n]+ -> skip;
