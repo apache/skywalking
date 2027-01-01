@@ -39,10 +39,10 @@ public class ElasticSearchBuilderTest {
         Files.write(trustStore, "not a trust store".getBytes(StandardCharsets.UTF_8));
         final EventLoopGroup workerGroup = EventLoopGroups.newEventLoopGroup(1);
 
-        try (MockedStatic<EventLoopGroups> groups =
-                 Mockito.mockStatic(EventLoopGroups.class, Mockito.CALLS_REAL_METHODS)) {
-            groups.when(() -> EventLoopGroups.newEventLoopGroup(1)).thenReturn(workerGroup);
-
+        try (MockedStatic<EventLoopGroups> ignored = Mockito.mockStatic(
+            EventLoopGroups.class, invocation -> "newEventLoopGroup".equals(invocation.getMethod().getName())
+                ? workerGroup
+                : invocation.callRealMethod())) {
             final ElasticSearchBuilder builder = ElasticSearch.builder()
                                                               .endpoints("127.0.0.1:9200")
                                                               .protocol("https")
