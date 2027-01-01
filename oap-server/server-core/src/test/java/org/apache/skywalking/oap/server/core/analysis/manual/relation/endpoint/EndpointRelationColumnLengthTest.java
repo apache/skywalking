@@ -21,8 +21,11 @@ package org.apache.skywalking.oap.server.core.analysis.manual.relation.endpoint;
 import org.apache.skywalking.oap.server.core.CoreModuleConfig;
 import org.apache.skywalking.oap.server.core.analysis.IDManager;
 import org.apache.skywalking.oap.server.core.storage.annotation.Column;
+import org.apache.skywalking.oap.server.core.storage.annotation.SQLDatabase;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -46,6 +49,21 @@ public class EndpointRelationColumnLengthTest {
                 length >= endpointId.length(),
                 field + " holds " + length + " characters, an endpoint ID has up to " + endpointId.length()
             );
+        }
+    }
+
+    /**
+     * The JDBC storage creates no index of its own for a column of 256 characters or more, and the topology of an
+     * endpoint is queried by these two columns.
+     */
+    @Test
+    public void endpointColumnsHaveAnIndexWithTheTimeBucket() throws Exception {
+        for (final String field : new String[] {"sourceEndpoint", "destEndpoint"}) {
+            final SQLDatabase.CompositeIndex index =
+                EndpointRelationServerSideMetrics.class.getDeclaredField(field)
+                                                       .getAnnotation(SQLDatabase.CompositeIndex.class);
+            assertNotNull(index, field + " has no index");
+            assertArrayEquals(new String[] {EndpointRelationServerSideMetrics.TIME_BUCKET}, index.withColumns());
         }
     }
 }

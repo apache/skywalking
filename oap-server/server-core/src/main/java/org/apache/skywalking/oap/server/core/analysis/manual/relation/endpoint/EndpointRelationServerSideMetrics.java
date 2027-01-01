@@ -31,6 +31,7 @@ import org.apache.skywalking.oap.server.core.storage.StorageID;
 import org.apache.skywalking.oap.server.core.storage.annotation.BanyanDB;
 import org.apache.skywalking.oap.server.core.storage.annotation.Column;
 import org.apache.skywalking.oap.server.core.storage.annotation.ElasticSearch;
+import org.apache.skywalking.oap.server.core.storage.annotation.SQLDatabase;
 import org.apache.skywalking.oap.server.core.storage.type.Convert2Entity;
 import org.apache.skywalking.oap.server.core.storage.type.Convert2Storage;
 import org.apache.skywalking.oap.server.core.storage.type.StorageBuilder;
@@ -51,10 +52,12 @@ public class EndpointRelationServerSideMetrics extends Metrics {
     @Setter
     @Getter
     @Column(name = SOURCE_ENDPOINT, length = 512)
+    @SQLDatabase.CompositeIndex(withColumns = {TIME_BUCKET})
     private String sourceEndpoint;
     @Setter
     @Getter
     @Column(name = DEST_ENDPOINT, length = 512)
+    @SQLDatabase.CompositeIndex(withColumns = {TIME_BUCKET})
     private String destEndpoint;
     @Setter
     @Getter
