@@ -52,6 +52,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.apache.skywalking.oap.server.testing.util.ReflectUtil;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
@@ -558,6 +559,7 @@ public class RunningRuleTest {
         Assertions.assertEquals(1, getAlarmFiringMessageList(runningRule.check()).size()); //alarm
         runningRule.moveTo(startTime.plusMinutes(8).toLocalDateTime());
         Assertions.assertEquals(0, getAlarmRecoveryMessageList(runningRule.check()).size()); //no recovery
+        runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(startTime.plusMinutes(9).getMillis()), 90));
         runningRule.moveTo(startTime.plusMinutes(9).toLocalDateTime());
         Assertions.assertEquals(0, getAlarmRecoveryMessageList(runningRule.check()).size()); //recoverObserving
         Assertions.assertEquals(0, getAlarmRecoveryMessageList(runningRule.check()).size()); //recoverObserving
@@ -586,87 +588,179 @@ public class RunningRuleTest {
         runningRule.in(getMetaInAlarm(123), getMetrics(timeInPeriod3, 74));
         runningRule.moveTo(startTime.toLocalDateTime());
         Assertions.assertEquals(1, getAlarmFiringMessageList(runningRule.check()).size()); //alarm
+        runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(startTime.plusMinutes(9).getMillis()), 90));
         runningRule.moveTo(startTime.plusMinutes(9).toLocalDateTime());
         Assertions.assertEquals(1, getAlarmRecoveryMessageList(runningRule.check()).size()); //recovery
     }
 
     @Test
-    public void testRecoverAfterMetricsStop() throws IllegalExpressionException {
-        // The rule matches as long as the only value is in the window, in the minutes 0 to 2.
-        assertRecoveryAfterMetricsStop(0, 0, 3, 3);
-        // Fires once, the silence is over at the minute 4.
-        assertRecoveryAfterMetricsStop(3, 0, 1, 4);
-        // The observation starts with the first mismatch at the minute 3.
-        assertRecoveryAfterMetricsStop(0, 2, 3, 5);
-        assertRecoveryAfterMetricsStop(5, 2, 1, 6);
+    public void testNoRecoveryAfterMetricsStop() throws IllegalExpressionException {
+        // The only values, of the minutes 0 to 2, leave the window one by one. It is empty at the minute 7.
+        // Matches until the last value leaves.
+        assertNoRecoveryAfterMetricsStop("sum(endpoint_percent < 75) >= 1", 0, 0, 7);
+        assertNoRecoveryAfterMetricsStop("avg(endpoint_percent) < 75", 3, 0, 2);
+        // False from the minute 5, when the window still has values.
+        assertNoRecoveryAfterMetricsStop("sum(endpoint_percent < 75) >= 3", 0, 0, 3);
+        assertNoRecoveryAfterMetricsStop("sum(endpoint_percent < 75) >= 3", 1, 0, 2);
+        assertNoRecoveryAfterMetricsStop("sum(endpoint_percent < 75) >= 3", 0, 1, 3);
+        // The additional minutes of the trend keep the window for longer than the period.
+        assertNoRecoveryAfterMetricsStop("sum(abs(increase(endpoint_percent,2)) >= 0) >= 1", 0, 0, 5);
     }
 
-    private void assertRecoveryAfterMetricsStop(final int silencePeriod,
-                                                final int recoveryObservationPeriod,
-                                                final int expectedFirings,
-                                                final int expectedRecoveryMinute) throws IllegalExpressionException {
-        final AlarmRule alarmRule = new AlarmRule(null);
-        alarmRule.setAlarmRuleName("endpoint_percent_rule");
-        alarmRule.setExpression("sum(endpoint_percent < 75) >= 1");
-        alarmRule.setPeriod(3);
-        alarmRule.setSilencePeriod(silencePeriod);
-        alarmRule.setRecoveryObservationPeriod(recoveryObservationPeriod);
-        alarmRule.setTags(Collections.emptyMap());
-        final RunningRule runningRule = new RunningRule(alarmRule, null);
-
+    private void assertNoRecoveryAfterMetricsStop(final String expression,
+                                                  final int silencePeriod,
+                                                  final int recoveryObservationPeriod,
+                                                  final int expectedFirings) throws IllegalExpressionException {
+        final RunningRule runningRule = createEndpointPercentRule(expression, 5, silencePeriod, recoveryObservationPeriod);
         final DateTime now = DateTime.now();
-        runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(now.getMillis()), 70));
-
         int firings = 0;
-        String lastFiringUuid = null;
-        for (int minute = 0; minute <= expectedRecoveryMinute; minute++) {
+        int minute = 0;
+        do {
+            if (minute <= 2) {
+                reportEndpointPercent(runningRule, now.plusMinutes(minute), 70);
+            }
             runningRule.moveTo(now.plusMinutes(minute).toLocalDateTime());
             final List<AlarmMessage> messages = runningRule.check();
-            for (final AlarmMessage firing : getAlarmFiringMessageList(messages)) {
-                firings++;
-                lastFiringUuid = firing.getUuid();
-            }
-            final List<AlarmMessage> recoveries = getAlarmRecoveryMessageList(messages);
-            Assertions.assertEquals(minute == expectedRecoveryMinute ? 1 : 0, recoveries.size(),
-                                    "Recovery at minute " + minute);
-            if (!recoveries.isEmpty()) {
-                Assertions.assertEquals(lastFiringUuid, recoveries.get(0).getUuid());
-            }
+            firings += getAlarmFiringMessageList(messages).size();
+            Assertions.assertEquals(0, getAlarmRecoveryMessageList(messages).size(),
+                                    expression + " recovers at minute " + minute);
+            minute++;
         }
-        Assertions.assertEquals(expectedFirings, firings);
-
-        runningRule.moveTo(now.plusMinutes(expectedRecoveryMinute + 1).toLocalDateTime());
-        Assertions.assertTrue(runningRule.check().isEmpty());
-        Assertions.assertTrue(runningRule.getWindows().isEmpty(), "The window is removed after the recovery");
+        while (!runningRule.getWindows().isEmpty() && minute < 20);
+        Assertions.assertTrue(runningRule.getWindows().isEmpty(), "The window is removed although its alarm is open");
+        Assertions.assertEquals(expectedFirings, firings, expression);
     }
 
     @Test
-    public void testRecoverOnceWhenEntityReturnsWithOpenAlarm() throws IllegalExpressionException {
-        final AlarmRule alarmRule = new AlarmRule(null);
-        alarmRule.setAlarmRuleName("endpoint_percent_rule");
-        alarmRule.setExpression("sum(endpoint_percent < 75) >= 1");
-        alarmRule.setPeriod(3);
-        alarmRule.setSilencePeriod(5);
-        alarmRule.setTags(Collections.emptyMap());
-        final RunningRule runningRule = new RunningRule(alarmRule, null);
-
+    public void testRecoverWithTheFirstHealthyValueAfterAGap() throws IllegalExpressionException {
+        // The values of the minutes 0 to 2 match. The expression is false from the minute 5.
+        final RunningRule runningRule = createEndpointPercentRule("sum(endpoint_percent < 75) >= 3", 5, 0, 0);
         final DateTime now = DateTime.now();
-        runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(now.getMillis()), 70));
-        for (int minute = 0; minute <= 8; minute++) {
-            final DateTime time = now.plusMinutes(minute);
-            // The window is empty at the minute 3, the entity is back and healthy from the minute 4.
-            if (minute >= 4) {
-                runningRule.in(
-                    getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(time.getMillis()), 80));
+        for (int minute = 0; minute <= 7; minute++) {
+            if (minute <= 2) {
+                reportEndpointPercent(runningRule, now.plusMinutes(minute), 70);
             }
-            runningRule.moveTo(time.toLocalDateTime());
-            final List<AlarmMessage> messages = runningRule.check();
-            Assertions.assertEquals(minute == 0 ? 1 : 0, getAlarmFiringMessageList(messages).size(),
-                                    "Firing at minute " + minute);
-            Assertions.assertEquals(minute == 6 ? 1 : 0, getAlarmRecoveryMessageList(messages).size(),
+            if (minute == 6) {
+                reportEndpointPercent(runningRule, now.plusMinutes(minute), 90);
+            }
+            runningRule.moveTo(now.plusMinutes(minute).toLocalDateTime());
+            Assertions.assertEquals(minute == 6 ? 1 : 0, getAlarmRecoveryMessageList(runningRule.check()).size(),
                                     "Recovery at minute " + minute);
         }
-        Assertions.assertEquals(1, runningRule.getWindows().size());
+    }
+
+    @Test
+    public void testLateValueOfAnEarlierMinuteIsNoRecovery() throws IllegalExpressionException {
+        final RunningRule runningRule = createEndpointPercentRule("sum(endpoint_percent < 75) >= 2", 3, 0, 0);
+        final DateTime now = DateTime.now();
+        reportEndpointPercent(runningRule, now, 70);
+        reportEndpointPercent(runningRule, now.plusMinutes(2), 70);
+        runningRule.moveTo(now.plusMinutes(2).toLocalDateTime());
+        Assertions.assertEquals(1, getAlarmFiringMessageList(runningRule.check()).size());
+
+        // Healthy, but older than the latest value that matched.
+        reportEndpointPercent(runningRule, now.plusMinutes(1), 90);
+        runningRule.moveTo(now.plusMinutes(3).toLocalDateTime());
+        Assertions.assertTrue(runningRule.check().isEmpty());
+        reportEndpointPercent(runningRule, now.plusMinutes(4), 90);
+        runningRule.moveTo(now.plusMinutes(4).toLocalDateTime());
+        Assertions.assertEquals(1, getAlarmRecoveryMessageList(runningRule.check()).size());
+    }
+
+    @Test
+    public void testLateValueBeforeThePeriodIsNoRecovery() throws IllegalExpressionException {
+        assertNoRecoveryWithALateValueBeforeThePeriod(false);
+        assertNoRecoveryWithALateValueBeforeThePeriod(true);
+    }
+
+    private void assertNoRecoveryWithALateValueBeforeThePeriod(
+        final boolean addedBeforeTheMove) throws IllegalExpressionException {
+        // The window has 2 more minutes for the trend before the period of 1 minute.
+        final RunningRule runningRule = createEndpointPercentRule("sum(abs(increase(endpoint_percent,2)) >= 0) >= 1", 1, 0, 0);
+        final DateTime now = DateTime.now();
+        for (int minute = 0; minute <= 2; minute++) {
+            reportEndpointPercent(runningRule, now.plusMinutes(minute), 70);
+        }
+        runningRule.moveTo(now.plusMinutes(2).toLocalDateTime());
+        Assertions.assertEquals(1, getAlarmFiringMessageList(runningRule.check()).size());
+
+        // The value of the minute 3 comes after the check of this minute.
+        runningRule.moveTo(now.plusMinutes(3).toLocalDateTime());
+        Assertions.assertTrue(runningRule.check().isEmpty());
+        if (addedBeforeTheMove) {
+            reportEndpointPercent(runningRule, now.plusMinutes(3), 70);
+        }
+        runningRule.moveTo(now.plusMinutes(4).toLocalDateTime());
+        if (!addedBeforeTheMove) {
+            reportEndpointPercent(runningRule, now.plusMinutes(3), 70);
+        }
+        // The period is the minute 4. The value of the minute 3 is newer, but the expression isn't calculated for it.
+        Assertions.assertTrue(runningRule.check().isEmpty(), "Added before the move: " + addedBeforeTheMove);
+    }
+
+    @Test
+    public void testRecoverWhenMetricsStopDuringTheObservation() throws IllegalExpressionException {
+        // The value of the minute 1 makes the expression false. The observation goes on without new values.
+        final RunningRule runningRule = createEndpointPercentRule("avg(endpoint_percent) < 75", 5, 0, 2);
+        final DateTime now = DateTime.now();
+        for (int minute = 0; minute <= 3; minute++) {
+            if (minute <= 1) {
+                reportEndpointPercent(runningRule, now.plusMinutes(minute), minute == 0 ? 70 : 90);
+            }
+            runningRule.moveTo(now.plusMinutes(minute).toLocalDateTime());
+            Assertions.assertEquals(minute == 3 ? 1 : 0, getAlarmRecoveryMessageList(runningRule.check()).size(),
+                                    "Recovery at minute " + minute);
+        }
+    }
+
+    @Test
+    public void testAlarmStaysOpenDuringAGap() throws IllegalExpressionException {
+        assertFiringsWithAGap(0, List.of(2, 3, 4, 6, 7));
+        // The silence goes on during the gap.
+        assertFiringsWithAGap(4, List.of(2, 7));
+    }
+
+    /**
+     * The expression is true from the minute 2 to 4, false at the minute 5 without a new value, and true again with the
+     * value of the minute 6.
+     */
+    private void assertFiringsWithAGap(final int silencePeriod,
+                                       final List<Integer> expectedFirings) throws IllegalExpressionException {
+        final RunningRule runningRule = createEndpointPercentRule(
+            "sum(endpoint_percent < 75) >= 2", 5, silencePeriod, 0);
+        final List<Integer> firings = new ArrayList<>();
+        final DateTime now = DateTime.now();
+        for (int minute = 0; minute <= 7; minute++) {
+            if (minute == 0 || minute == 2 || minute >= 6) {
+                reportEndpointPercent(runningRule, now.plusMinutes(minute), 70);
+            }
+            runningRule.moveTo(now.plusMinutes(minute).toLocalDateTime());
+            final List<AlarmMessage> messages = runningRule.check();
+            if (!getAlarmFiringMessageList(messages).isEmpty()) {
+                firings.add(minute);
+            }
+            Assertions.assertEquals(0, getAlarmRecoveryMessageList(messages).size(), "Recovery at minute " + minute);
+        }
+        Assertions.assertEquals(expectedFirings, firings);
+    }
+
+    private RunningRule createEndpointPercentRule(final String expression,
+                                                  final int period,
+                                                  final int silencePeriod,
+                                                  final int recoveryObservationPeriod) throws IllegalExpressionException {
+        final AlarmRule alarmRule = new AlarmRule(null);
+        alarmRule.setAlarmRuleName("endpoint_percent_rule");
+        alarmRule.setExpression(expression);
+        alarmRule.getIncludeMetrics().add("endpoint_percent");
+        alarmRule.setPeriod(period);
+        alarmRule.setSilencePeriod(silencePeriod);
+        alarmRule.setRecoveryObservationPeriod(recoveryObservationPeriod);
+        alarmRule.setTags(Collections.emptyMap());
+        return new RunningRule(alarmRule, null);
+    }
+
+    private void reportEndpointPercent(final RunningRule runningRule, final DateTime time, final int value) {
+        runningRule.in(getMetaInAlarm(123), getMetrics(TimeBucket.getMinuteTimeBucket(time.getMillis()), value));
     }
 
     @Test

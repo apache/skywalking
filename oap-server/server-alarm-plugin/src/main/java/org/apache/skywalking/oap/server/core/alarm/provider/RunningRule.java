@@ -56,6 +56,7 @@ import org.joda.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -250,8 +251,7 @@ public class RunningRule {
         List<AlarmEntity> expiredEntityList = new ArrayList<>();
 
         windows.forEach((alarmEntity, window) -> {
-            // A window with an open alarm is kept until the alarm recovers, as an empty window is a mismatch.
-            if (window.isExpired() && !window.hasOpenAlarm()) {
+            if (window.isExpired()) {
                 expiredEntityList.add(alarmEntity);
                 if (log.isTraceEnabled()) {
                     log.trace("RuleName:{} AlarmEntity {} {} {} expired", ruleName, alarmEntity.getName(),
@@ -293,6 +293,8 @@ public class RunningRule {
         @Getter
         private final AlarmStateMachine stateMachine;
         private LinkedList<Map<String, Metrics>> values;
+        // The latest minute of the period with a value, when the expression was true the last time.
+        private LocalDateTime latestMatchedValueTime;
         private ReentrantLock lock = new ReentrantLock();
         @Getter
         private AlarmMessage lastAlarmMessage;
@@ -402,13 +404,28 @@ public class RunningRule {
         }
 
         public Optional<AlarmMessage> checkAlarm() {
-            boolean match = isMatch();
+            final boolean match;
+            final boolean hasNewerValue;
+            lock.lock();
+            try {
+                match = isMatch();
+                final LocalDateTime latestValueTime = findLatestValueTime();
+                hasNewerValue = latestValueTime != null && !latestValueTime.equals(latestMatchedValueTime);
+                if (match) {
+                    latestMatchedValueTime = latestValueTime;
+                }
+            } finally {
+                lock.unlock();
+            }
             if (log.isTraceEnabled()) {
                 log.trace("RuleName {} AlarmEntity {} {} {} isMatch:{}", ruleName, entity.getName(), entity.getId0(),
                         entity.getId1(), match);
             }
             if (match) {
                 stateMachine.onMatch();
+            } else if (stateMachine.isFiring() && !hasNewerValue) {
+                // The expression is false only because old values left the window. That is no sign of a recovery.
+                stateMachine.onNoNewerValue();
             } else {
                 stateMachine.onMismatch();
             }
@@ -423,6 +440,19 @@ public class RunningRule {
                 return Optional.of(alarmRecoveryMessage);
             }
             return Optional.empty();
+        }
+
+        /**
+         * @return the latest minute of the period with a value, null if the period is empty
+         */
+        private LocalDateTime findLatestValueTime() {
+            final Iterator<Map<String, Metrics>> latestFirst = values.descendingIterator();
+            for (int minutes = 0; minutes < period; minutes++) {
+                if (latestFirst.next() != null) {
+                    return endTime.minusMinutes(minutes);
+                }
+            }
+            return null;
         }
 
         private AlarmMessage buildAlarmMessage() {
@@ -522,13 +552,6 @@ public class RunningRule {
             return true;
         }
 
-        /**
-         * @return true if an alarm was sent and its recovery wasn't
-         */
-        private boolean hasOpenAlarm() {
-            return lastAlarmMessage != null;
-        }
-
         public void scanWindowValues(Consumer<LinkedList<Map<String, Metrics>>> scanFunction) {
             lock.lock();
             try {
@@ -549,6 +572,7 @@ public class RunningRule {
             try {
                 init();
                 endTime = null;
+                latestMatchedValueTime = null;
                 lastAlarmMessage = null;
                 mqeMetricsSnapshot = null;
                 stateMachine.reset();
@@ -638,6 +662,24 @@ public class RunningRule {
                     case NORMAL:
                     default:
                         break;
+                }
+            }
+
+            private boolean isFiring() {
+                return currentState == State.FIRING || currentState == State.SILENCED_FIRING;
+            }
+
+            /**
+             * The entity has reported nothing newer since the last match, so the alarm stays open.
+             */
+            public void onNoNewerValue() {
+                if (log.isTraceEnabled()) {
+                    log.trace("RuleName:{} AlarmEntity {} {} {} onNoNewerValue silenceCountdown:{} currentState:{}",
+                            ruleName, entity.getName(), entity.getId0(), entity.getId1(), silenceCountdown, currentState);
+                }
+                silenceCountdown--;
+                if (currentState == State.FIRING) {
+                    transitionTo(State.SILENCED_FIRING);
                 }
             }
 
