@@ -17,10 +17,12 @@
 
 package org.apache.skywalking.oap.server.receiver.otel.otlp;
 
+import com.google.protobuf.ByteString;
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
 import io.opentelemetry.proto.common.v1.AnyValue;
 import io.opentelemetry.proto.common.v1.ArrayValue;
 import io.opentelemetry.proto.common.v1.KeyValue;
+import io.opentelemetry.proto.common.v1.KeyValueList;
 import io.opentelemetry.proto.logs.v1.LogRecord;
 import io.opentelemetry.proto.logs.v1.ResourceLogs;
 import io.opentelemetry.proto.logs.v1.ScopeLogs;
@@ -56,10 +58,22 @@ class OpenTelemetryLogHandlerBodyTest {
         export(AnyValue.newBuilder().setBoolValue(true).build());
         export(AnyValue.newBuilder().setArrayValue(
             ArrayValue.newBuilder().addValues(string("a")).addValues(string("b"))).build());
+        export(AnyValue.newBuilder().setKvlistValue(
+            KeyValueList.newBuilder().addValues(
+                KeyValue.newBuilder().setKey("level").setValue(string("error")))).build());
+        export(AnyValue.newBuilder().setDoubleValue(1.5).build());
+        export(AnyValue.newBuilder().setBytesValue(ByteString.copyFrom(new byte[] {1, 2, 3})).build());
+        export(string("plain text"));
+        export(AnyValue.getDefaultInstance());
 
         assertEquals("42", bodyText(0));
         assertEquals("true", bodyText(1));
         assertEquals("a,b", bodyText(2));
+        assertEquals("{\"level\":\"error\"}", bodyText(3));
+        assertEquals("1.5", bodyText(4));
+        assertEquals("AQID", bodyText(5));
+        assertEquals("plain text", bodyText(6));
+        assertEquals("", bodyText(7));
     }
 
     private String bodyText(final int index) {
