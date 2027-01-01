@@ -38,6 +38,7 @@ import org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverModule;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -48,6 +49,43 @@ class OTLPZipkinTraceStorageInvalidPortTest {
 
     @Test
     void nonNumericPortAttributeDoesNotDropTheSpan() {
+        final List<zipkin2.Span> forwarded = forward(mapSpan("net.peer.port", "not-a-port", "net.peer.name", "peer.example"));
+
+        assertEquals(1, forwarded.size());
+        assertEquals("peer.example", forwarded.get(0).remoteServiceName());
+        assertNull(forwarded.get(0).remoteEndpoint().port());
+    }
+
+    @Test
+    void nonPositiveAndOutOfRangePortAttributesAreIgnored() {
+        for (final String port : new String[] {"0", "-1", "70000"}) {
+            final List<zipkin2.Span> forwarded =
+                forward(mapSpan("net.peer.port", port, "net.peer.name", "peer.example"));
+
+            assertEquals(1, forwarded.size(), port);
+            assertEquals("peer.example", forwarded.get(0).remoteServiceName(), port);
+            assertNull(forwarded.get(0).remoteEndpoint().port(), port);
+        }
+    }
+
+    @Test
+    void validRemotePortAttributeIsKept() {
+        final List<zipkin2.Span> forwarded = forward(mapSpan("net.peer.port", "8080", "net.peer.name", "peer.example"));
+
+        assertEquals(1, forwarded.size());
+        assertEquals("peer.example", forwarded.get(0).remoteServiceName());
+        assertEquals(8080, forwarded.get(0).remoteEndpoint().portAsInt());
+    }
+
+    @Test
+    void validLocalPortAttributeIsKept() {
+        final List<zipkin2.Span> forwarded = forward(mapSpan("net.host.port", "8081"));
+
+        assertEquals(1, forwarded.size());
+        assertEquals(8081, forwarded.get(0).localEndpoint().portAsInt());
+    }
+
+    private static List<zipkin2.Span> forward(final Span span) {
         final List<zipkin2.Span> forwarded = new ArrayList<>();
         final SpanForwardService forwardService = mock(SpanForwardService.class);
         doAnswer(inv -> forwarded.addAll(inv.getArgument(0))).when(forwardService).send(any(), any(), any());
@@ -64,21 +102,22 @@ class OTLPZipkinTraceStorageInvalidPortTest {
             ResourceSpans.newBuilder().setResource(Resource.getDefaultInstance()).build(),
             Map.of("service.name", "cart"));
         export.openScope(ScopeSpans.newBuilder().setScope(InstrumentationScope.getDefaultInstance()).build(), stored);
-        export.store(
-            Span.newBuilder()
-                .setTraceId(ByteString.copyFrom(TRACE_ID))
-                .setSpanId(ByteString.copyFrom(new byte[] {0, 0, 0, 0, 0, 0, 0, 1}))
-                .setName("GET /cart")
-                .setStartTimeUnixNano(1_700_000_000_000_000_000L)
-                .setEndTimeUnixNano(1_700_000_000_100_000_000L)
-                .addAttributes(string("net.peer.name", "peer.example"))
-                .addAttributes(string("net.peer.port", "not-a-port"))
-                .build(),
-            "cart", stored, Collections.emptyMap(), false);
+        export.store(span, "cart", stored, Collections.emptyMap(), false);
         export.finish();
+        return forwarded;
+    }
 
-        assertEquals(1, forwarded.size());
-        assertEquals("peer.example", forwarded.get(0).remoteServiceName());
+    private static Span mapSpan(final String... keysAndValues) {
+        final Span.Builder builder = Span.newBuilder()
+            .setTraceId(ByteString.copyFrom(TRACE_ID))
+            .setSpanId(ByteString.copyFrom(new byte[] {0, 0, 0, 0, 0, 0, 0, 1}))
+            .setName("GET /cart")
+            .setStartTimeUnixNano(1_700_000_000_000_000_000L)
+            .setEndTimeUnixNano(1_700_000_000_100_000_000L);
+        for (int i = 0; i < keysAndValues.length; i += 2) {
+            builder.addAttributes(string(keysAndValues[i], keysAndValues[i + 1]));
+        }
+        return builder.build();
     }
 
     private static KeyValue string(final String key, final String value) {
