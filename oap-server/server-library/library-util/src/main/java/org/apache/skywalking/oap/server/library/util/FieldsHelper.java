@@ -38,7 +38,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
@@ -165,8 +164,6 @@ public class FieldsHelper {
      * @param target the {@code target} to be inflated.
      */
     public void inflate(final Struct metadata, final Object target) {
-        final Value empty = Value.newBuilder().setStringValue("-").build();
-        final Value root = Value.newBuilder().setStructValue(metadata).build();
         for (final var entry : fieldNameMapping.entrySet()) {
             final FieldFormat fieldFormat = entry.getValue();
             final Object[] values = new String[fieldFormat.properties.size()];
@@ -174,16 +171,15 @@ public class FieldsHelper {
                 values[i] = "-"; // Give it a default value
                 final Property property = fieldFormat.properties.get(i);
                 for (final Field field : property) {
-                    Value value = root;
-                    for (final String segment : field.dsvSegments) {
-                        final var fieldMaps = new TreeMap<String, Value>(String.CASE_INSENSITIVE_ORDER);
-                        fieldMaps.putAll(value.getStructValue().getFieldsMap());
-                        value = fieldMaps.getOrDefault(segment, empty);
-                    }
-                    if (Strings.isNullOrEmpty(value.getStringValue()) || "-".equals(value.getStringValue())) {
+                    final Value value = resolveField(metadata, field.dsvSegments);
+                    if (value == null) {
                         continue;
                     }
-                    values[i] = value.getStringValue();
+                    final String stringValue = value.getStringValue();
+                    if (Strings.isNullOrEmpty(stringValue) || "-".equals(stringValue)) {
+                        continue;
+                    }
+                    values[i] = stringValue;
                     break;
                 }
             }
@@ -192,6 +188,40 @@ public class FieldsHelper {
                 fieldSetterMapping.get(entry.getKey()).accept(target, value);
             }
         }
+    }
+
+    private static Value resolveField(final Struct metadata, final List<String> segments) {
+        if (segments.isEmpty()) {
+            return null;
+        }
+        Struct current = metadata;
+        Value value = null;
+        for (int i = 0; i < segments.size(); i++) {
+            value = getFieldIgnoreCase(current.getFieldsMap(), segments.get(i));
+            if (value == null) {
+                return null;
+            }
+            if (i + 1 < segments.size()) {
+                if (value.getKindCase() != Value.KindCase.STRUCT_VALUE) {
+                    return null;
+                }
+                current = value.getStructValue();
+            }
+        }
+        return value;
+    }
+
+    private static Value getFieldIgnoreCase(final Map<String, Value> fieldsMap, final String segment) {
+        final Value exact = fieldsMap.get(segment);
+        if (exact != null) {
+            return exact;
+        }
+        for (final Map.Entry<String, Value> entry : fieldsMap.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(segment)) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
     @RequiredArgsConstructor
