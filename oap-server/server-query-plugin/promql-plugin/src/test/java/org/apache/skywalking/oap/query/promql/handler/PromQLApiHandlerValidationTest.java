@@ -219,6 +219,44 @@ class PromQLApiHandlerValidationTest {
     void queryRejectsInvalidTimestamp() throws Exception {
         assertBadData(handler.query("up", Optional.of("NaN"), Optional.empty()));
         assertBadData(handler.query_range("up", "bad", "200", Optional.empty(), Optional.empty()));
+        assertBadData(handler.query_range("up", "200", "100", Optional.empty(), Optional.empty()));
+    }
+
+    @Test
+    void queryRangeReturnsBadDataForMismatchedMatrixSeriesCounts() throws Exception {
+        final String singleMetric = "promql_single_series_metric";
+        final String twoMetric = "promql_two_series_metric";
+        ValueColumnMetadata.INSTANCE.putIfAbsent(
+            singleMetric, "value", Column.ValueDataType.LABELED_VALUE, 0, DefaultScopeDefine.SERVICE);
+        ValueColumnMetadata.INSTANCE.putIfAbsent(
+            twoMetric, "value", Column.ValueDataType.LABELED_VALUE, 0, DefaultScopeDefine.SERVICE);
+        try {
+            when(metricsQueryService.readLabeledMetricsValues(
+                any(MetricsCondition.class), anyList(), any(Duration.class)))
+                .thenAnswer(invocation -> {
+                    final MetricsCondition condition = invocation.getArgument(0);
+                    final Duration d = invocation.getArgument(2);
+                    final MetricsValues first = metricValues(d, 1);
+                    first.setLabel("{service_instance_id=a}");
+                    if (singleMetric.equals(condition.getName())) {
+                        return List.of(first);
+                    }
+                    final MetricsValues second = metricValues(d, 2);
+                    second.setLabel("{service_instance_id=b}");
+                    return List.of(first, second);
+                });
+
+            final JsonNode response = body(handler.query_range(
+                twoMetric + "{service='serviceA', layer='GENERAL'} + "
+                    + singleMetric + "{service='serviceA', layer='GENERAL'}",
+                "2023-02-20T12:00:00Z", "2023-02-20T12:02:00Z", Optional.empty(), Optional.empty()));
+            assertEquals("error", response.path("status").asText());
+            assertEquals("bad_data", response.path("errorType").asText());
+            assertEquals("Left and right metric series counts do not match.", response.path("error").asText());
+        } finally {
+            ValueColumnMetadata.INSTANCE.remove(singleMetric);
+            ValueColumnMetadata.INSTANCE.remove(twoMetric);
+        }
     }
 
     @Test

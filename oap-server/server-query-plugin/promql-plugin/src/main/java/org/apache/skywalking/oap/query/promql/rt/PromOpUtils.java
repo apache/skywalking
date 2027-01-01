@@ -83,6 +83,9 @@ public class PromOpUtils {
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrixLeft.isRangeExpression());
         result.setCalculated(true);
+        if (matrixLeft.getMetricDataList().size() != matrixRight.getMetricDataList().size()) {
+            throw new IllegalExpressionException("Left and right metric series counts do not match.");
+        }
         for (int i = 0; i < matrixLeft.getMetricDataList().size(); i++) {
             MetricRangeData dataLeft = matrixLeft.getMetricDataList().get(i);
             MetricRangeData dataRight = matrixRight.getMetricDataList().get(i);
@@ -290,6 +293,9 @@ public class PromOpUtils {
         result.setRangeExpression(matrixLeft.isRangeExpression());
         if (!boolModifier) {
             result.setCalculated(matrixLeft.isCalculated());
+        }
+        if (matrixLeft.getMetricDataList().size() != matrixRight.getMetricDataList().size()) {
+            throw new IllegalExpressionException("Left and right metric series counts do not match.");
         }
         for (int i = 0; i < matrixLeft.getMetricDataList().size(); i++) {
             MetricRangeData dataLeft = matrixLeft.getMetricDataList().get(i);

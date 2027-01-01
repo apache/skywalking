@@ -25,6 +25,7 @@ import lombok.SneakyThrows;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.apache.skywalking.oap.query.promql.entity.ErrorType;
 import org.apache.skywalking.oap.query.promql.entity.LabelValuePair;
 import org.apache.skywalking.oap.query.promql.entity.TimeValuePair;
 import org.apache.skywalking.oap.query.promql.handler.PromQLApiHandler;
@@ -73,6 +74,54 @@ public class PromQLExprQueryVisitorTest {
     private static final long TIME_2023022012 = DurationUtils.INSTANCE.parseToDateTime(
                                                                 Step.HOUR, 2023022012)
                                                                      .getMillis() / 1000;
+
+    @Test
+    public void testMismatchedMatrixSeriesCountReturnsBadData() throws Exception {
+        ValueColumnMetadata.INSTANCE.putIfAbsent(
+            "service_single_series", "value", Column.ValueDataType.LABELED_VALUE, 0, DefaultScopeDefine.SERVICE);
+        ValueColumnMetadata.INSTANCE.putIfAbsent(
+            "service_two_series", "value", Column.ValueDataType.LABELED_VALUE, 0, DefaultScopeDefine.SERVICE);
+        try {
+            final List<MetricsValues> twoSeries = mockLabeledMetricsValues();
+            Mockito.doReturn(List.of(twoSeries.get(0)))
+                   .when(metricsQueryService)
+                   .readLabeledMetricsValues(
+                       Mockito.argThat(cond -> "service_single_series".equals(cond.getName())), any(), any());
+            Mockito.doReturn(twoSeries)
+                   .when(metricsQueryService)
+                   .readLabeledMetricsValues(
+                       Mockito.argThat(cond -> "service_two_series".equals(cond.getName())), any(), any());
+
+            for (final String expression : List.of(
+                "service_two_series{service='serviceA', layer='GENERAL'} + service_single_series{service='serviceA', layer='GENERAL'}",
+                "service_single_series{service='serviceA', layer='GENERAL'} + service_two_series{service='serviceA', layer='GENERAL'}",
+                "service_two_series{service='serviceA', layer='GENERAL'} > service_single_series{service='serviceA', layer='GENERAL'}",
+                "service_single_series{service='serviceA', layer='GENERAL'} > service_two_series{service='serviceA', layer='GENERAL'}")) {
+                PromQLLexer lexer = new PromQLLexer(CharStreams.fromString(expression));
+                PromQLParser parser = new PromQLParser(new CommonTokenStream(lexer));
+                PromQLExprQueryVisitor visitor = new PromQLExprQueryVisitor(
+                    metricsQueryService, recordQueryService, aggregationQueryService, duration,
+                    PromQLApiHandler.QueryType.RANGE);
+                ParseResult parseResult = visitor.visit(parser.expression());
+                Assertions.assertEquals(ErrorType.BAD_DATA, parseResult.getErrorType(), expression);
+                Assertions.assertEquals(
+                    "Left and right metric series counts do not match.", parseResult.getErrorInfo(), expression);
+            }
+
+            final String equalQuery =
+                "service_two_series{service='serviceA', layer='GENERAL'} + service_two_series{service='serviceA', layer='GENERAL'}";
+            final PromQLParser equalParser = new PromQLParser(new CommonTokenStream(new PromQLLexer(CharStreams.fromString(equalQuery))));
+            final PromQLExprQueryVisitor equalVisitor = new PromQLExprQueryVisitor(
+                metricsQueryService, recordQueryService, aggregationQueryService, duration,
+                PromQLApiHandler.QueryType.RANGE);
+            final MetricsRangeResult equalResult = (MetricsRangeResult) equalVisitor.visit(equalParser.expression());
+            Assertions.assertNull(equalResult.getErrorInfo());
+            Assertions.assertEquals(2, equalResult.getMetricDataList().size());
+        } finally {
+            ValueColumnMetadata.INSTANCE.remove("service_single_series");
+            ValueColumnMetadata.INSTANCE.remove("service_two_series");
+        }
+    }
 
     @Test
     public void testFinalValueFormattingRemainsUnchanged() {
