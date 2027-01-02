@@ -21,7 +21,12 @@ package org.apache.skywalking.oap.server.exporter.provider.grpc;
 import io.grpc.ManagedChannel;
 import io.grpc.stub.StreamObserver;
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
@@ -55,7 +60,6 @@ import org.apache.skywalking.oap.server.library.batchqueue.BufferStrategy;
 import org.apache.skywalking.oap.server.library.batchqueue.ThreadPolicy;
 import org.apache.skywalking.oap.server.library.client.grpc.GRPCClient;
 import org.apache.skywalking.oap.server.library.util.CollectionUtils;
-import org.apache.skywalking.oap.server.library.util.GRPCStreamStatus;
 
 @Slf4j
 public class GRPCMetricsExporter extends MetricFormatter implements MetricValuesExportService {
@@ -69,6 +73,11 @@ public class GRPCMetricsExporter extends MetricFormatter implements MetricValues
     private BatchQueue<ExportData> queue;
     private ReentrantLock fetchListLock;
     private volatile List<SubscriptionMetric> subscriptionList;
+    /**
+     * Null when {@link #subscriptionList} is empty (meaning all INCREMENT metrics are exported);
+     * otherwise maps subscribed metric names to their allowed event types.
+     */
+    private volatile Map<String, Set<ExportEvent.EventType>> subscriptionIndex;
     private volatile long lastFetchTimestamp = 0;
 
     public GRPCMetricsExporter(ExporterSetting setting) {
@@ -92,6 +101,7 @@ public class GRPCMetricsExporter extends MetricFormatter implements MetricValues
                 .build()
         );
         subscriptionList = new ArrayList<>();
+        subscriptionIndex = null;
         fetchListLock = new ReentrantLock();
     }
 
@@ -100,15 +110,16 @@ public class GRPCMetricsExporter extends MetricFormatter implements MetricValues
         Metrics metrics = event.getMetrics();
         if (metrics instanceof WithMetadata) {
             MetricsMetaInfo meta = ((WithMetadata) metrics).getMeta();
-            if (subscriptionList.size() == 0 && ExportEvent.EventType.INCREMENT.equals(event.getType())) {
-                queue.produce(new ExportData(meta, metrics, event.getType()));
+            final Map<String, Set<ExportEvent.EventType>> currentIndex = subscriptionIndex;
+            if (currentIndex == null) {
+                if (ExportEvent.EventType.INCREMENT.equals(event.getType())) {
+                    queue.produce(new ExportData(meta, metrics, event.getType()));
+                }
             } else {
-                subscriptionList.forEach(subscriptionMetric -> {
-                    if (subscriptionMetric.getMetricName().equals(meta.getMetricsName()) &&
-                        eventTypeMatch(event.getType(), subscriptionMetric.getEventType())) {
-                        queue.produce(new ExportData(meta, metrics, event.getType()));
-                    }
-                });
+                final Set<ExportEvent.EventType> subscribedTypes = currentIndex.get(meta.getMetricsName());
+                if (subscribedTypes != null && subscribedTypes.contains(event.getType())) {
+                    queue.produce(new ExportData(meta, metrics, event.getType()));
+                }
             }
 
             fetchSubscriptionList();
@@ -132,7 +143,9 @@ public class GRPCMetricsExporter extends MetricFormatter implements MetricValues
                     lastFetchTimestamp = currentTimeMillis;
                     SubscriptionsResp subscription = blockingStub.withDeadlineAfter(10, TimeUnit.SECONDS)
                                                                  .subscription(SubscriptionReq.newBuilder().build());
-                    subscriptionList = subscription.getMetricsList();
+                    final List<SubscriptionMetric> metricsList = subscription.getMetricsList();
+                    subscriptionIndex = buildSubscriptionIndex(metricsList);
+                    subscriptionList = metricsList;
                     log.debug("Get exporter subscription list, {}", subscriptionList);
                 }
             } catch (Throwable e) {
@@ -145,7 +158,7 @@ public class GRPCMetricsExporter extends MetricFormatter implements MetricValues
 
     void consumeExportData(List<ExportData> data) {
         if (CollectionUtils.isNotEmpty(data)) {
-            GRPCStreamStatus status = new GRPCStreamStatus();
+            CountDownLatch completionLatch = new CountDownLatch(1);
             StreamObserver<ExportMetricValue> streamObserver =
                 exportServiceFutureStub.withDeadlineAfter(10, TimeUnit.SECONDS)
                                        .export(
@@ -163,12 +176,12 @@ public class GRPCMetricsExporter extends MetricFormatter implements MetricValues
                                                              setting.getGRPCTargetHost(),
                                                              setting.getGRPCTargetPort(), throwable
                                                    );
-                                                   status.done();
+                                                   completionLatch.countDown();
                                                }
 
                                                @Override
                                                public void onCompleted() {
-                                                   status.done();
+                                                   completionLatch.countDown();
                                                }
                                            });
             AtomicInteger exportNum = new AtomicInteger();
@@ -225,40 +238,61 @@ public class GRPCMetricsExporter extends MetricFormatter implements MetricValues
 
             streamObserver.onCompleted();
 
-            long sleepTime = 0;
-            long cycle = 100L;
+            final long startNanos = System.nanoTime();
 
             //For memory safe of oap, we must wait for the peer confirmation.
-            while (!status.isDone()) {
+            while (true) {
                 try {
-                    sleepTime += cycle;
-                    Thread.sleep(cycle);
+                    if (completionLatch.await(2000L, TimeUnit.MILLISECONDS)) {
+                        break;
+                    }
                 } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
                 }
 
-                if (sleepTime > 2000L) {
-                    log.warn(
-                        "Export {} metrics to {}:{}, wait {} milliseconds.", exportNum.get(),
-                        setting.getGRPCTargetHost(),
-                        setting
-                            .getGRPCTargetPort(), sleepTime
-                    );
-                    cycle = 2000L;
-                }
+                final long waitMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+                log.warn(
+                    "Export {} metrics to {}:{}, wait {} milliseconds.", exportNum.get(),
+                    setting.getGRPCTargetHost(),
+                    setting.getGRPCTargetPort(), waitMillis
+                );
             }
 
+            final long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
             log.debug(
                 "Exported {} metrics to {}:{} in {} milliseconds.", exportNum.get(), setting.getGRPCTargetHost(),
-                setting
-                    .getGRPCTargetPort(), sleepTime
+                setting.getGRPCTargetPort(), elapsedMillis
             );
         }
         fetchSubscriptionList();
     }
 
-    private boolean eventTypeMatch(ExportEvent.EventType eventType,
-                                   org.apache.skywalking.oap.server.exporter.grpc.EventType subscriptionType) {
-        return (ExportEvent.EventType.INCREMENT.equals(eventType) && EventType.INCREMENT.equals(subscriptionType))
-            || (ExportEvent.EventType.TOTAL.equals(eventType) && EventType.TOTAL.equals(subscriptionType));
+    private static Map<String, Set<ExportEvent.EventType>> buildSubscriptionIndex(
+            final List<SubscriptionMetric> metricsList) {
+        if (CollectionUtils.isEmpty(metricsList)) {
+            return null;
+        }
+        final Map<String, Set<ExportEvent.EventType>> index =
+            new HashMap<>(Math.max(16, (int) (metricsList.size() / 0.75f) + 1));
+        for (final SubscriptionMetric metric : metricsList) {
+            final ExportEvent.EventType mappedType = mapEventType(metric.getEventType());
+            if (mappedType != null) {
+                index.computeIfAbsent(metric.getMetricName(), k -> EnumSet.noneOf(ExportEvent.EventType.class))
+                     .add(mappedType);
+            }
+        }
+        return index;
+    }
+
+    private static ExportEvent.EventType mapEventType(
+            final org.apache.skywalking.oap.server.exporter.grpc.EventType subscriptionType) {
+        if (EventType.INCREMENT.equals(subscriptionType)) {
+            return ExportEvent.EventType.INCREMENT;
+        }
+        if (EventType.TOTAL.equals(subscriptionType)) {
+            return ExportEvent.EventType.TOTAL;
+        }
+        return null;
     }
 }
