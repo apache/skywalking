@@ -10,6 +10,8 @@ SkyWalking leverages postgres-exporter for collecting metrics data from PostgreS
 
 ### Set up
 1. Set up [postgres-exporter](https://github.com/prometheus-community/postgres_exporter#quick-start).
+   For PostgreSQL 17 and later, use postgres-exporter 0.17.0 or later and start it with `--collector.stat_checkpointer`.
+   PostgreSQL 17 moved the checkpoint statistics to the view `pg_stat_checkpointer`, which the exporter doesn't read by default.
 2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/install/docker/). For details on Prometheus Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/postgresql/postgres-exporter/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 
@@ -43,6 +45,8 @@ PostgreSQL cluster is cataloged as a `Layer: PostgreSQL` `Service` in OAP. Each 
 | Active Sessions |      | meter_pg_active_sessions | The number of connections which state is active  | postgres-exporter|
 | Idle Sessions |      | meter_pg_idle_sessions | The number of connections which state is idle,idle in transaction or idle in transaction (aborted)  | postgres-exporter|
 | Locks Count |      | meter_pg_locks_count | Number of locks  | postgres-exporter|
+
+`meter_pg_buffers_backend` and `meter_pg_buffers_backend_fsync` have no data for PostgreSQL 17 and later, which no longer counts them in `pg_stat_bgwriter`.
 
 ### Customizations
 You can customize your own metrics/expression/dashboard panel.

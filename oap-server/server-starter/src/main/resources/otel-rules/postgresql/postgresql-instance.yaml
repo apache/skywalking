@@ -87,14 +87,16 @@ metricsRules:
     exp: pg_stat_database_temp_files.sum(['datname','host_name','service_instance_id']).rate('PT1M')
 
   ## checkpoint
+  # PostgreSQL 17 moved these counters from pg_stat_bgwriter to pg_stat_checkpointer, and counts the restartpoints of a
+  # standby on their own. A server sends one of the two, and '+' takes an EMPTY family as identity.
   - name: instance_checkpoint_write_time_rate
-    exp: pg_stat_bgwriter_checkpoint_write_time_total.rate('PT1M')
+    exp: (pg_stat_bgwriter_checkpoint_write_time_total + pg_stat_checkpointer_write_time_total).rate('PT1M')
   - name: instance_checkpoint_sync_time_rate
-    exp: pg_stat_bgwriter_checkpoint_sync_time_total.rate('PT1M')
+    exp: (pg_stat_bgwriter_checkpoint_sync_time_total + pg_stat_checkpointer_sync_time_total).rate('PT1M')
   - name: instance_checkpoint_req_rate
-    exp: pg_stat_bgwriter_checkpoints_req_total.rate('PT1M')
+    exp: (pg_stat_bgwriter_checkpoints_req_total + pg_stat_checkpointer_num_requested_total + pg_stat_checkpointer_restartpoints_req_total).rate('PT1M')
   - name: instance_checkpoints_timed_rate
-    exp: pg_stat_bgwriter_checkpoints_timed_total.rate('PT1M')
+    exp: (pg_stat_bgwriter_checkpoints_timed_total + pg_stat_checkpointer_num_timed_total + pg_stat_checkpointer_restartpoints_timed_total).rate('PT1M')
 
   ## conflicts and deadlocks
   - name: instance_conflicts_rate
@@ -104,7 +106,7 @@ metricsRules:
 
   ## buffers
   - name: instance_buffers_checkpoint
-    exp: pg_stat_bgwriter_buffers_checkpoint_total.rate('PT1M')
+    exp: (pg_stat_bgwriter_buffers_checkpoint_total + pg_stat_checkpointer_buffers_written_total).rate('PT1M')
   - name: instance_buffers_clean
     exp: pg_stat_bgwriter_buffers_clean_total.rate('PT1M')
   - name: instance_buffers_backend_fsync
