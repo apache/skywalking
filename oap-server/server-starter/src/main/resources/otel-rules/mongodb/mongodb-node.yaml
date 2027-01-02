@@ -91,12 +91,14 @@ metricsRules:
   - name: asserts
     exp: mongodb_ss_asserts.max(['cluster','service_instance_id',"assert_type"]).increase('PT1M')
 
+  # MongoDB 8.0 split the oplog buffer into a write buffer and an apply buffer. A node sends the old one or the two new
+  # ones, and '+' takes an EMPTY family as identity.
   - name: repl_buffer_count
-    exp: mongodb_ss_metrics_repl_buffer_count
+    exp: mongodb_ss_metrics_repl_buffer_count + mongodb_ss_metrics_repl_buffer_write_count + mongodb_ss_metrics_repl_buffer_apply_count
   - name: repl_buffer_size
-    exp: mongodb_ss_metrics_repl_buffer_sizeBytes
+    exp: mongodb_ss_metrics_repl_buffer_sizeBytes + mongodb_ss_metrics_repl_buffer_write_sizeBytes + mongodb_ss_metrics_repl_buffer_apply_sizeBytes
   - name: repl_buffer_size_max
-    exp: mongodb_ss_metrics_repl_buffer_maxSizeBytes
+    exp: mongodb_ss_metrics_repl_buffer_maxSizeBytes + mongodb_ss_metrics_repl_buffer_write_maxSizeBytes + mongodb_ss_metrics_repl_buffer_apply_maxSizeBytes
   - name: queued_operation
     exp: mongodb_ss_globalLock_currentQueue.max(['cluster','service_instance_id',"count_type"])
 
