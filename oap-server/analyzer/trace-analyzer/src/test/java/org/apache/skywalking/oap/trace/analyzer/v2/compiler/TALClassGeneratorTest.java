@@ -311,7 +311,7 @@ class TALClassGeneratorTest {
             + "  metrics { name \"by_route\"; scope svc; function sumLabeled; labels r: attr(\"r\"); value 1;"
             + " labelLimit 200 }\n"
             + "} }");
-        assertEquals(50, generator.getMetricDeclarations().get(0).labelLimit, "OAL's labelCount default");
+        assertEquals(100, generator.getMetricDeclarations().get(0).labelLimit, "OAL's labelCount default");
         assertEquals(200, generator.getMetricDeclarations().get(1).labelLimit);
     }
 
