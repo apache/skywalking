@@ -40,6 +40,11 @@ public class ConfigService implements Service {
     private final String searchableAlarmTags;
     private final int metricsDataTTL;
     private final int recordDataTTL;
+    private final boolean enableDataKeeperExecutor;
+    /**
+     * In minutes. The data keeper also waits this long after the boot before its first run.
+     */
+    private final int dataKeeperExecutePeriod;
     private final int persistentPeriod;
     private final Set<String> searchableLogsTagKeys = ConcurrentHashMap.newKeySet();
     private final Set<String> otlpSpanCompactTagKeys = ConcurrentHashMap.newKeySet();
@@ -57,6 +62,8 @@ public class ConfigService implements Service {
         this.searchableAlarmTags = moduleConfig.getSearchableAlarmTags();
         this.metricsDataTTL = moduleConfig.getMetricsDataTTL();
         this.recordDataTTL = moduleConfig.getRecordDataTTL();
+        this.enableDataKeeperExecutor = moduleConfig.isEnableDataKeeperExecutor();
+        this.dataKeeperExecutePeriod = moduleConfig.getDataKeeperExecutePeriod();
         this.persistentPeriod = moduleConfig.getPersistentPeriod();
     }
 
