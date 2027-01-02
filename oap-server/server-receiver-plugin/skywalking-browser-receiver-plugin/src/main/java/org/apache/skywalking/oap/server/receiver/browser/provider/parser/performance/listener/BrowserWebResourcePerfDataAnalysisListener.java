@@ -20,6 +20,8 @@ package org.apache.skywalking.oap.server.receiver.browser.provider.parser.perfor
 
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
+import org.apache.skywalking.oap.server.core.analysis.metrics.DataLabel;
+import org.apache.skywalking.oap.server.core.analysis.metrics.DataTable;
 import org.apache.skywalking.oap.server.core.browser.source.BrowserAppResourcePerf;
 import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.source.SourceReceiver;
@@ -48,11 +50,19 @@ public class BrowserWebResourcePerfDataAnalysisListener implements PerfDataAnaly
         browserAppResourcePerf.setTimeBucket(TimeBucket.getMinuteTimeBucket(decorator.getTime()));
         browserAppResourcePerf.setServiceName(namingControl.formatServiceName(decorator.getService()));
         browserAppResourcePerf.setPath(namingControl.formatEndpointName(browserAppResourcePerf.getServiceName(), decorator.getPagePath()));
-        browserAppResourcePerf.setName(decorator.getName());
+        browserAppResourcePerf.setName(encodeLabelSeparators(decorator.getName()));
         browserAppResourcePerf.setDuration(decorator.getDuration());
         browserAppResourcePerf.setSize(decorator.getSize());
         browserAppResourcePerf.setProtocol(decorator.getProtocol());
         browserAppResourcePerf.setType(decorator.getType());
+    }
+
+    /**
+     * The name is the URL of the resource and a label of the metrics. Browsers leave {@code ,} and {@code |} in a URL as they
+     * are, but {@link DataLabel} and {@link DataTable} separate their entries by them.
+     */
+    private static String encodeLabelSeparators(String url) {
+        return url.replace(",", "%2C").replace("|", "%7C");
     }
 
     public static class Factory implements PerfDataListenerFactory<BrowserResourcePerfDataDecorator> {

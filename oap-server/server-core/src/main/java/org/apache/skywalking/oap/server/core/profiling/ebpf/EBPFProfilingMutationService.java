@@ -49,7 +49,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
@@ -260,15 +259,11 @@ public class EBPFProfilingMutationService implements Service {
             return err;
         }
 
-        // query exist processes
+        // A duration has no upper limit, so a task that started at any time can still run.
         final List<EBPFProfilingTaskRecord> tasks = getProcessProfilingTaskDAO().queryTasksByTargets(
-                request.getServiceId(), null, Arrays.asList(request.getTargetType()), EBPFProfilingTriggerType.FIXED_TIME, request.getStartTime(), 0);
-        if (CollectionUtils.isNotEmpty(tasks)) {
-            final EBPFProfilingTaskRecord mostRecentTask = tasks.stream()
-                    .min(Comparator.comparingLong(EBPFProfilingTaskRecord::getStartTime)).get();
-            if (mostRecentTask.getStartTime() < calculateStartTime(request)) {
-                return "Task's time range overlaps with other tasks";
-            }
+                request.getServiceId(), null, Arrays.asList(request.getTargetType()), EBPFProfilingTriggerType.FIXED_TIME, 0, 0);
+        if (tasks.stream().anyMatch(task -> isOverlapped(task, request))) {
+            return "Task's time range overlaps with other tasks";
         }
         return null;
     }
@@ -341,8 +336,10 @@ public class EBPFProfilingMutationService implements Service {
         return null;
     }
 
-    private long calculateStartTime(EBPFProfilingTaskFixedTimeCreationRequest request) {
-        return request.getStartTime() - TimeUnit.SECONDS.toMillis(request.getDuration());
+    private boolean isOverlapped(EBPFProfilingTaskRecord task, EBPFProfilingTaskFixedTimeCreationRequest request) {
+        final long taskEndTime = task.getStartTime() + TimeUnit.SECONDS.toMillis(task.getFixedTriggerDuration());
+        final long requestEndTime = request.getStartTime() + TimeUnit.SECONDS.toMillis(request.getDuration());
+        return task.getStartTime() < requestEndTime && taskEndTime > request.getStartTime();
     }
 
     private String validateTriggerType(EBPFProfilingTaskFixedTimeCreationRequest request) {

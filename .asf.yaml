@@ -42,9 +42,9 @@ github:
   protected_branches:
     master:
       required_status_checks:
-        # A pull request doesn't have to be up to date with master. Each update repeats the whole CI, about 40 runner
-        # hours. The summary of the `changes` job shows how far it is behind; see tools/ci/pr-gap.sh.
-        strict: false
+        # A pull request has to contain the latest master. When CI is blocked, a maintainer can update it and merge it on
+        # a local run, see .claude/skills/review-pr/SKILL.md.
+        strict: true
         contexts:
           - Required
       required_pull_request_reviews:

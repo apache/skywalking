@@ -44,6 +44,11 @@ By default, it works in the same manner as **period**. The same Alarm (having th
 The default value is 0, which means immediate recovery notification when the condition becomes false. 
 **Notice:** because the alarm will not be triggered again during the silence period, recovery won't be triggered during the silence period after an alarm is fired. It will be in the OBSERVING_RECOVERY state, the recovery will be triggered only after the silence period is over and the condition remains false for the specified observation periods.
 
+The recovery of an alarm starts only when the condition is false and the period has a value of a newer minute than when the condition was true the last time. When a service, an instance or an endpoint stops reporting before that, its alarm stays open and no recovery is sent, because missing data doesn't show that the problem is gone.
+This also applies when the condition becomes false only because old values have left the window. An update of a minute that was already there doesn't count as new data.
+A recovery that has started is completed after the observation period, also without new data, as long as the window still has values.
+When the window has no values left, OAP removes it. If the entity reports again after that, the earlier alarm doesn't recover, and a new alarm is triggered when the condition is true.
+
 
 Such as for a metric, there is a shifting window as following at T7.
 
@@ -202,6 +207,8 @@ hooks:
       webhooks:
         - https://hooks.slack.com/services/x/y/custom1
 ```
+
+The text templates of the Slack, WeChat, DingTalk and Feishu hooks are JSON documents. OAP puts the alarm message into their `%s` as the text of a JSON string, so a quote, a backslash or a line break in the `message` of a rule or in an entity name is sent as it is. Write the `message` as plain text, without JSON escapes: a `\n` typed in it is sent as these two characters, as the other hooks do. For a line break, put `\n` in the template, or a real line break in the `message`.
 
 Currently, SkyWalking supports the following hook types:
 
@@ -602,6 +609,36 @@ The [OAP self observability dashboard](dashboards-so11y.md) charts these metrics
 `meter_oap_instance_alarm_http_delivery_latency_percentile`, and the OAP
 [Grafana dashboards](backend-telemetry.md#grafana-visualization) chart the raw series.
 
+## Metrics with an implausible time
+The alarm rules evaluate a metric at the time it carries, which usually comes from the clock of the monitored service.
+Metrics whose time doesn't fit are ignored by the rules:
+
+- **Too new**: compared by minute, the metric is two or more minutes ahead of the clock of the OAP server. One minute
+  ahead is accepted. So a service whose clock is always two or more minutes ahead gets no alarms.
+- **Too old**: the metric is before the time window of the rule.
+
+This only affects alarms. The metrics are still stored and can be queried, unless they are older than the
+[TTL](ttl.md).
+
+When the OAP [telemetry](backend-telemetry.md) selector is `prometheus`, these counters show the metrics with such a time:
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `alarm_metrics_too_new_total` | | One increment per metric that is too new. All rules ignore it |
+| `alarm_metrics_too_old_total` | | One increment per metric and rule that ignores it as too old |
+| `metrics_persistent_too_new_total` | | One increment per metric that is too new when it reaches the minute persistence worker, whether an alarm rule matches it or not. It is still stored |
+| `metrics_persistent_expired_total` | `dimensionality` | One increment per metric that is not stored, because it is older than the TTL |
+
+These counters count metrics after the initial aggregation of the OAP server, not the telemetry samples it receives. One
+metric can stand for many samples of an entity in a minute.
+
+If one of the too new counters increases, synchronize the clocks of the monitored services and the OAP servers, for
+example through NTP. The debug log of `NotifyHandler` names the metrics and the entities the alarm rules ignore.
+
+The [OAP self observability dashboard](dashboards-so11y.md) has these metrics as
+`meter_oap_instance_alarm_metrics_too_new_count`, `meter_oap_instance_alarm_metrics_too_old_count`,
+`meter_oap_instance_metrics_persistent_too_new_count` and `meter_oap_instance_metrics_persistent_expired_count`.
+
 ## Update the settings dynamically
 Since 6.5.0, the alerting settings can be updated dynamically at runtime by [Dynamic Configuration](dynamic-config.md),
 which will override the settings in `alarm-settings.yml`.
@@ -634,7 +671,7 @@ stateDiagram-v2
     [*] --> NORMAL
     NORMAL --> FIRING: Expression true<br/>not in silence period
     
-    FIRING --> SILENCED_FIRING: Expression true<br/>in silence period
+    FIRING --> SILENCED_FIRING: Expression true<br/>in silence period,<br/>or expression false without new data
     FIRING --> OBSERVING_RECOVERY: Expression false<br/>in recovery window or in silence period
     FIRING --> RECOVERED: Expression false<br/>not in recovery window and not in silence period
   
@@ -648,3 +685,6 @@ stateDiagram-v2
     RECOVERED --> FIRING: Expression true<br/>not in silence period
     RECOVERED --> NORMAL: Expression false
 ```
+
+From FIRING and SILENCED_FIRING, the other transitions with `Expression false` need new data: a value of a newer minute than when the expression was true the last time.
+Without it, the alarm doesn't recover. It can still fire again when the expression is true, with the values that are left.

@@ -19,6 +19,8 @@
 package org.apache.skywalking.oap.server.storage.plugin.jdbc.common.dao;
 
 import lombok.RequiredArgsConstructor;
+import org.apache.skywalking.oap.server.core.analysis.DownSampling;
+import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
 import org.apache.skywalking.oap.server.core.storage.IMetricsDAO;
 import org.apache.skywalking.oap.server.core.storage.SessionCacheCallback;
@@ -33,6 +35,7 @@ import org.apache.skywalking.oap.server.storage.plugin.jdbc.common.TableHelper;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static java.util.stream.Collectors.toList;
 
@@ -60,5 +63,20 @@ public class JDBCMetricsDAO extends JDBCSQLExecutor implements IMetricsDAO {
     @Override
     public SQLExecutor prepareBatchUpdate(Model model, Metrics metrics, SessionCacheCallback callback) {
         return getUpdateExecutor(model, metrics, metrics.getTimeBucket(), storageBuilder, callback);
+    }
+
+    /**
+     * A row expires with its day table. {@link TableHelper} reads the tables of today and the {@code ttl - 1} days
+     * before, and {@link JDBCHistoryDeleteDAO} drops the older ones, whatever the time of day the row is from.
+     */
+    @Override
+    public boolean isExpiredCache(final Model model, final Metrics cachedValue, final long currentTimeMillis, final int ttl) {
+        final long metricTimestamp = TimeBucket.getTimestamp(cachedValue.getTimeBucket(), model.getDownsampling());
+        final long oldestTimestampKept = currentTimeMillis - TimeUnit.DAYS.toMillis(ttl - 1);
+        if (metricTimestamp >= oldestTimestampKept) {
+            return false;
+        }
+        return TimeBucket.getTimeBucket(metricTimestamp, DownSampling.Day)
+            < TimeBucket.getTimeBucket(oldestTimestampKept, DownSampling.Day);
     }
 }

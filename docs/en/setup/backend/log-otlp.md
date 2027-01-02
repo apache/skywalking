@@ -56,6 +56,10 @@ Note, that these attributes should be set manually through OpenTelemetry SDK or 
 
 The OTLP log record body is delivered to [LAL](../../concepts-and-designs/lal.md) as a plain-text body, even when the string content is JSON-shaped. A LAL rule can still parse such content with the `json {}` parser — when the JSON body is empty and a text body is present, `json {}` tries the text as JSON. On a successful parse the log is normalized to a JSON body, so it is stored and rendered as JSON. See [`json`](../../concepts-and-designs/lal.md#json) for details.
 
+A body that isn't a string becomes text first. A map, as the `k8sobjects`, `journald` and Windows event log receivers of the
+OpenTelemetry Collector send it, becomes a JSON object with its nesting and types kept, so `json {}` can read its fields.
+An array becomes a JSON array, which `json {}` doesn't read. A number or a boolean is written as it is, and bytes as base64.
+
 A log record's attributes become the log's tags. Its `severity_number` adds two more:
 
 - `severity`: the `SeverityNumber` enum constant, such as `SEVERITY_NUMBER_INFO`, `SEVERITY_NUMBER_INFO2` or

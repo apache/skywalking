@@ -30,8 +30,10 @@ import org.kiwiproject.consul.model.agent.Registration;
 import org.kiwiproject.consul.model.health.ServiceHealth;
 import org.kiwiproject.consul.option.QueryOptions;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.core.cluster.ClusterCoordinator;
 import org.apache.skywalking.oap.server.core.cluster.ClusterHealthStatus;
@@ -56,6 +58,10 @@ public class ConsulCoordinator extends ClusterCoordinator {
     private final String serviceName;
     private final ClusterModuleConsulConfig config;
     private volatile Address selfAddress;
+    /**
+     * Null until this node is registered, and always in a node that only receives data, as it is never registered.
+     */
+    private volatile Registration selfRegistration;
     private HealthCheckMetrics healthChecker;
 
     public ConsulCoordinator(final ModuleDefineHolder manager,
@@ -69,22 +75,12 @@ public class ConsulCoordinator extends ClusterCoordinator {
 
     @Override
     public List<RemoteInstance> queryRemoteNodes() {
-        List<RemoteInstance> remoteInstances = new ArrayList<>();
+        final List<RemoteInstance> remoteInstances;
         try {
             HealthClient healthClient = client.healthClient();
             // Discover only "passing" nodes
             List<ServiceHealth> nodes = healthClient.getHealthyServiceInstances(serviceName).getResponse();
-            if (CollectionUtils.isNotEmpty(nodes)) {
-                nodes.forEach(node -> {
-                    if (!Strings.isNullOrEmpty(node.getService().getAddress())) {
-                        Address address = new Address(node.getService().getAddress(), node.getService().getPort(), false);
-                        if (address.equals(selfAddress)) {
-                            address.setSelf(true);
-                        }
-                        remoteInstances.add(new RemoteInstance(address));
-                    }
-                });
-            }
+            remoteInstances = CollectionUtils.isEmpty(nodes) ? new ArrayList<>() : buildRemoteInstances(nodes);
             ClusterHealthStatus healthStatus = OAPNodeChecker.isHealth(remoteInstances);
             if (healthStatus.isHealth()) {
                 this.healthChecker.health();
@@ -98,7 +94,30 @@ public class ConsulCoordinator extends ClusterCoordinator {
         if (log.isDebugEnabled()) {
             remoteInstances.forEach(instance -> log.debug("Cosule cluster instance: {}", instance));
         }
+        if (selfRegistration != null && remoteInstances.stream().noneMatch(it -> it.getAddress().isSelf())) {
+            registerAgainIfLost(selfRegistration);
+        }
         return remoteInstances;
+    }
+
+    /**
+     * A registration belongs to the Consul agent that received it. It is lost when that agent restarts without its data
+     * or goes down, and the client talks to the next address of the configuration then, whose agent doesn't know this
+     * node. A node that is registered but doesn't pass its health check isn't in the list of nodes either, and must
+     * stay as it is. There is no retry here, because the nodes are queried periodically.
+     */
+    private void registerAgainIfLost(final Registration registration) {
+        try {
+            final AgentClient agentClient = client.agentClient();
+            if (agentClient.isRegistered(registration.getId())) {
+                return;
+            }
+            agentClient.register(registration);
+            log.warn("Registered {} again in Consul coordinator, the Consul agent didn't know it", selfAddress);
+        } catch (Throwable e) {
+            healthChecker.unHealth(e);
+            log.error("Failed to register {} again in Consul coordinator", selfAddress, e);
+        }
     }
 
     @Override
@@ -125,6 +144,7 @@ public class ConsulCoordinator extends ClusterCoordinator {
                                                              .build();
 
             agentClient.register(registration);
+            selfRegistration = registration;
             healthChecker.health();
 
         } catch (Throwable e) {
@@ -147,12 +167,21 @@ public class ConsulCoordinator extends ClusterCoordinator {
         return !Strings.isNullOrEmpty(config.getInternalComHost()) && config.getInternalComPort() > 0;
     }
 
-    private RemoteInstance buildRemoteInstance(String host, int port) {
-        Address address = new Address(host, port, false);
-        if (address.equals(selfAddress)) {
-            address.setSelf(true);
-        }
-        return new RemoteInstance(address);
+    /**
+     * Consul lists a node once per agent that has its registration. After this node was registered again at another
+     * agent, the first agent can come back with the old registration.
+     */
+    private List<RemoteInstance> buildRemoteInstances(final Collection<ServiceHealth> nodes) {
+        return nodes.stream()
+                    .map(ServiceHealth::getService)
+                    .filter(service -> StringUtil.isNotBlank(service.getAddress()))
+                    .map(service -> new Address(service.getAddress(), service.getPort(), false))
+                    .distinct()
+                    .map(address -> {
+                        address.setSelf(address.equals(selfAddress));
+                        return new RemoteInstance(address);
+                    })
+                    .collect(Collectors.toList());
     }
 
     private void checkHealth(List<RemoteInstance> remoteInstances) {
@@ -183,14 +212,7 @@ public class ConsulCoordinator extends ClusterCoordinator {
         public void notify(final Map<ServiceHealthKey, ServiceHealth> newValues) {
             try {
                 if (newValues.size() > 0) {
-                    List<RemoteInstance> remoteInstances = new ArrayList<>(newValues.size());
-                    newValues.values().forEach(serviceHealth -> {
-                        if (StringUtil.isNotBlank(serviceHealth.getService().getAddress())) {
-                            RemoteInstance remoteInstance = buildRemoteInstance(
-                                serviceHealth.getService().getAddress(), serviceHealth.getService().getPort());
-                            remoteInstances.add(remoteInstance);
-                        }
-                    });
+                    List<RemoteInstance> remoteInstances = buildRemoteInstances(newValues.values());
                     checkHealth(remoteInstances);
                     notifyWatchers(remoteInstances);
                 }

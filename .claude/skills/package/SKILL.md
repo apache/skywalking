@@ -53,7 +53,7 @@ Not optional — treat it as part of `package`.
 make docker
 ```
 
-or, faster and equivalent for backend-only changes (skips UI):
+or, faster and with the same result:
 
 ```bash
 ./mvnw -pl apm-dist -am -o clean flatten:flatten package -Pbackend,dist -DskipTests -Dcheckstyle.skip=true -Dmaven.javadoc.skip=true

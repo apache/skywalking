@@ -51,6 +51,8 @@ labels:       # define with traffic from which endpoint labels should be exclude
      k8s:security.istio.io/tlsMode: istio
 ```
 
+An endpoint matches an item of `labels` when it has all the labels of the item, with exactly the same keys and values. Quote a value that YAML does not read as text, such as `"1.10"`. You can leave out `namespaces` or `labels`.
+
 By default, all the traffic from `kube-system` and traffic management by istio mesh would be excluded.
 
 NOTE: Only the endpoint in both source and destination matches the exclude rules would be excluded. Otherwise, the traffic would be still included.
