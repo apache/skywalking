@@ -81,7 +81,9 @@ public class AlarmRecord extends Record {
     @Column(name = ID0, length = 512)
     @BanyanDB.Stream.SeriesID(index = 0)
     private String id0;
-    @Column(name = ID1)
+    // As long as id0: for an endpoint relation it is the ID of the destination endpoint.
+    @Column(name = ID1, length = 512)
+    @SQLDatabase.CompositeIndex(withColumns = {TIME_BUCKET})
     private String id1;
     @ElasticSearch.EnableDocValues
     @Column(name = START_TIME)
