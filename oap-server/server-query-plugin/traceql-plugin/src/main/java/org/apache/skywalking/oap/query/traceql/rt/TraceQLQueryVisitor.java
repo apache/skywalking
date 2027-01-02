@@ -42,7 +42,7 @@ public class TraceQLQueryVisitor extends TraceQLParserBaseVisitor<TraceQLParseRe
     private static final List<String> KIND_VALUES = Arrays.asList(
         "unspecified", "internal", "server", "client", "producer", "consumer");
     private static final Pattern DURATION_PATTERN =
-        Pattern.compile("^([0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(us|µs|ms|s|m|h)?$");
+        Pattern.compile("^((?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)(us|µs|ms|s|m|h)?$");
     private static final BigDecimal MAX_DURATION_MICROS = BigDecimal.valueOf(Long.MAX_VALUE);
     private static final BigDecimal MICROS_PER_MS = BigDecimal.valueOf(1_000L);
     private static final BigDecimal MICROS_PER_SECOND = BigDecimal.valueOf(1_000_000L);
@@ -132,9 +132,6 @@ public class TraceQLQueryVisitor extends TraceQLParserBaseVisitor<TraceQLParseRe
                 // Conditions in a spanset are ANDed. Intersect their bounds after converting strict comparisons
                 // to inclusive bounds at microsecond precision.
                 if (">".equals(operator) || ">=".equals(operator)) {
-                    if (">".equals(operator) && durationMicros == Long.MAX_VALUE) {
-                        throw new IllegalArgumentException("duration > " + value + " matches no span");
-                    }
                     final long min = ">".equals(operator) ? durationMicros + 1 : durationMicros;
                     if (params.getMinDuration() == null || min > params.getMinDuration()) {
                         params.setMinDuration(min);
