@@ -13,6 +13,9 @@ configuration:
     period: ${SW_DCS_PERIOD:20}
 ```
 
+The OAP asks the implementation every `period` seconds and waits up to 30 seconds for each response. Without a response
+in time, it logs an error, keeps the current configuration, and asks again.
+
 ## Config Server Response
 `uuid`: To identify whether the config data changed, if `uuid` is the same, it is not required to respond to the config data.
 ### Single Config

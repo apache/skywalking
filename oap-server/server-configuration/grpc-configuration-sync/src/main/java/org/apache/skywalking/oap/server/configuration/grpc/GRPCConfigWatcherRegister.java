@@ -22,6 +22,9 @@ import io.grpc.netty.NettyChannelBuilder;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import lombok.AccessLevel;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.configuration.api.ConfigTable;
 import org.apache.skywalking.oap.server.configuration.api.FetchingConfigWatcherRegister;
@@ -37,6 +40,12 @@ public class GRPCConfigWatcherRegister extends FetchingConfigWatcherRegister {
     private ConfigurationServiceGrpc.ConfigurationServiceBlockingStub stub;
     private String uuid = null;
     private String groupUuid = null;
+    /**
+     * All dynamic configurations are synced by one thread, so without a limit, one call that is never answered stops
+     * the sync for as long as the connection lives.
+     */
+    @Setter(AccessLevel.PACKAGE)
+    private long deadlineMillis = TimeUnit.SECONDS.toMillis(30);
 
     public GRPCConfigWatcherRegister(RemoteEndpointSettings settings) {
         super(settings.getPeriod());
@@ -57,7 +66,8 @@ public class GRPCConfigWatcherRegister extends FetchingConfigWatcherRegister {
             if (uuid != null) {
                 builder.setUuid(uuid);
             }
-            ConfigurationResponse response = stub.call(builder.build());
+            ConfigurationResponse response = stub.withDeadlineAfter(deadlineMillis, TimeUnit.MILLISECONDS)
+                                                 .call(builder.build());
             String responseUuid = response.getUuid();
             if (Objects.equals(uuid, responseUuid)) {
                 // If UUID matched, the config table is expected as empty.
@@ -85,7 +95,8 @@ public class GRPCConfigWatcherRegister extends FetchingConfigWatcherRegister {
             if (groupUuid != null) {
                 builder.setUuid(groupUuid);
             }
-            GroupConfigurationResponse response = stub.callGroup(builder.build());
+            GroupConfigurationResponse response = stub.withDeadlineAfter(deadlineMillis, TimeUnit.MILLISECONDS)
+                                                      .callGroup(builder.build());
             String responseUuid = response.getUuid();
             if (Objects.equals(groupUuid, responseUuid)) {
                 // If UUID matched, the config table is expected as empty.

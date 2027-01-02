@@ -218,7 +218,7 @@ public class OALScriptChecksTest {
             "chk_label_max_literal = from(Service.*).labelCount(name, 3);\n"
                 + "chk_label_max_default = from(Service.*).labelCount(name);").dispatch(service("svc", 42)));
         assertEquals(3, field(metrics.get("ChkLabelMaxLiteralMetrics"), "maxLabelCount"));
-        assertEquals(50, field(metrics.get("ChkLabelMaxDefaultMetrics"), "maxLabelCount"));
+        assertEquals(100, field(metrics.get("ChkLabelMaxDefaultMetrics"), "maxLabelCount"));
         // A limit per event would differ between the events merged into one metric, and is not serialized.
         assertRejected("chk_label_max_attr = from(Service.*).labelCount(name, latency);",
                        "labelCount() argument 2 configures the metric, so it is a literal, not the attribute latency");

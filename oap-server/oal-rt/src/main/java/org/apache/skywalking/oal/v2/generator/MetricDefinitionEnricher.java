@@ -234,6 +234,7 @@ public class MetricDefinitionEnricher {
         final List<FunctionArgument> arguments = metric.getAggregationFunction().getArguments();
         List<Object> argsExpressions = new ArrayList<>();
         List<Integer> argTypes = new ArrayList<>();
+        List<String> constructorStatements = new ArrayList<>();
         int funcArgIndex = 0;
         boolean readsSource = false;
 
@@ -292,6 +293,10 @@ public class MetricDefinitionEnricher {
                     argsExpressions.add(((DefaultValue) annotation).value());
                     argTypes.add(1); // LITERAL_TYPE
                 }
+                final String setter = ((DefaultValue) annotation).setter();
+                if (!setter.isEmpty()) {
+                    constructorStatements.add(setter + "(" + argsExpressions.get(argsExpressions.size() - 1) + ");");
+                }
             } else {
                 throw new IllegalArgumentException(
                     "Entrance method:" + entranceMethod + " doesn't have expected annotation.");
@@ -313,6 +318,7 @@ public class MetricDefinitionEnricher {
         return builder
             .argsExpressions(argsExpressions)
             .argTypes(argTypes)
+            .constructorStatements(constructorStatements)
             .build();
     }
 
