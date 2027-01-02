@@ -146,7 +146,7 @@ public class CommandService implements Service {
             return EBPFProfilingTaskExtensionConfig.NetworkSamplingRule.builder()
                     .uriRegex(s.getUriRegex())
                     .minDuration(s.getMinDuration())
-                    .when4xx(s.isWhen5xx())
+                    .when4xx(s.isWhen4xx())
                     .when5xx(s.isWhen5xx())
                     .settings(EBPFProfilingTaskExtensionConfig.CollectSettings.builder()
                             .requireCompleteRequest(s.getSettings().isRequireCompleteRequest())
