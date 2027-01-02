@@ -23,6 +23,7 @@ import io.grpc.Channel;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.apache.skywalking.banyandb.schema.v1.BanyandbSchema;
@@ -59,6 +60,12 @@ import org.apache.skywalking.library.banyandb.v1.client.grpc.exception.BanyanDBE
  */
 public final class SchemaWatcher {
 
+    /**
+     * How long the client waits for the answer after the server should have given it. The server ends the wait itself
+     * at the timeout of the request, so this only ends a call that the server doesn't answer.
+     */
+    private static final long ANSWER_GRACE_SECONDS = 10;
+
     private final SchemaBarrierServiceGrpc.SchemaBarrierServiceBlockingStub stub;
 
     public SchemaWatcher(final Channel channel) {
@@ -77,7 +84,7 @@ public final class SchemaWatcher {
             return Result.applied();
         }
         final BanyandbSchema.AwaitRevisionAppliedResponse resp = HandleExceptionsWith.callAndTranslateApiException(() ->
-            stub.awaitRevisionApplied(BanyandbSchema.AwaitRevisionAppliedRequest.newBuilder()
+            stubWithin(timeout).awaitRevisionApplied(BanyandbSchema.AwaitRevisionAppliedRequest.newBuilder()
                 .setMinRevision(minRevision)
                 .setTimeout(toProto(timeout))
                 .build()));
@@ -97,7 +104,7 @@ public final class SchemaWatcher {
             .addAllMinRevisions(minRevisions)
             .setTimeout(toProto(timeout));
         final BanyandbSchema.AwaitSchemaAppliedResponse resp = HandleExceptionsWith.callAndTranslateApiException(() ->
-            stub.awaitSchemaApplied(req.build()));
+            stubWithin(timeout).awaitSchemaApplied(req.build()));
         return new Result(resp.getApplied(), resp.getLaggardsList());
     }
 
@@ -109,7 +116,7 @@ public final class SchemaWatcher {
     public Result awaitSchemaDeleted(final List<BanyandbSchema.SchemaKey> keys,
                                      final java.time.Duration timeout) throws BanyanDBException {
         final BanyandbSchema.AwaitSchemaDeletedResponse resp = HandleExceptionsWith.callAndTranslateApiException(() ->
-            stub.awaitSchemaDeleted(BanyandbSchema.AwaitSchemaDeletedRequest.newBuilder()
+            stubWithin(timeout).awaitSchemaDeleted(BanyandbSchema.AwaitSchemaDeletedRequest.newBuilder()
                 .addAllKeys(keys)
                 .setTimeout(toProto(timeout))
                 .build()));
@@ -120,6 +127,11 @@ public final class SchemaWatcher {
     public Result awaitSchemaDeleted(final BanyandbSchema.SchemaKey key,
                                      final java.time.Duration timeout) throws BanyanDBException {
         return awaitSchemaDeleted(Arrays.asList(key), timeout);
+    }
+
+    private SchemaBarrierServiceGrpc.SchemaBarrierServiceBlockingStub stubWithin(final java.time.Duration timeout) {
+        return stub.withDeadlineAfter(
+            timeout.toMillis() + TimeUnit.SECONDS.toMillis(ANSWER_GRACE_SECONDS), TimeUnit.MILLISECONDS);
     }
 
     private static Duration toProto(final java.time.Duration d) {
