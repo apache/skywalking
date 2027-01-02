@@ -72,7 +72,8 @@ public class SlackhookCallback extends HttpAlarmCallback {
             if (StringUtil.isBlank(template)) {
                 continue;
             }
-            for (final var url : setting.getWebhooks()) {
+            final String body;
+            try {
                 final var jsonObject = new JsonObject();
                 final var jsonElements = new JsonArray();
                 for (AlarmMessage item : messages) {
@@ -80,7 +81,12 @@ public class SlackhookCallback extends HttpAlarmCallback {
                         String.format(template, escapeJsonString(item.getAlarmMessage())), JsonObject.class));
                 }
                 jsonObject.add("blocks", jsonElements);
-                final var body = GSON.toJson(jsonObject);
+                body = GSON.toJson(jsonObject);
+            } catch (Exception e) {
+                log.error("Failed to build alarm message for hook {} to Slack", hookName, e);
+                continue;
+            }
+            for (final var url : setting.getWebhooks()) {
                 try {
                     post(hookName, url, body, Map.of());
                 } catch (Exception e) {

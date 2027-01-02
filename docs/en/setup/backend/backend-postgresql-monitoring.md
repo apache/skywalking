@@ -10,6 +10,9 @@ SkyWalking leverages postgres-exporter for collecting metrics data from PostgreS
 
 ### Set up
 1. Set up [postgres-exporter](https://github.com/prometheus-community/postgres_exporter#quick-start).
+   PostgreSQL 17 moved some statistics to views that the exporter doesn't read by default. For PostgreSQL 17 and later, start it with:
+   - `--collector.stat_checkpointer` for the checkpoint metrics and `meter_pg_buffers_checkpoint`. It needs postgres-exporter 0.17.0 or later.
+   - `--collector.stat_io` for `meter_pg_buffers_backend` and `meter_pg_buffers_backend_fsync`. It needs a postgres-exporter later than 0.21.1.
 2. Set up [OpenTelemetry Collector ](https://opentelemetry.io/docs/collector/install/docker/). For details on Prometheus Receiver in OpenTelemetry Collector, refer to [here](../../../../test/e2e-v2/cases/postgresql/postgres-exporter/otel-collector-config.yaml).
 3. Config SkyWalking [OpenTelemetry receiver](opentelemetry-receiver.md).
 
