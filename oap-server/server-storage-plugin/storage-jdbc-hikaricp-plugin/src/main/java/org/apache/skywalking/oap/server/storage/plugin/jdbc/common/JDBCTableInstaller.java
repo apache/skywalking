@@ -30,6 +30,7 @@ import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.config.ConfigService;
 import org.apache.skywalking.oap.server.core.profiling.trace.ProfileLanguageType;
 import org.apache.skywalking.oap.server.core.storage.StorageData;
+import org.apache.skywalking.oap.server.core.storage.StorageException;
 import org.apache.skywalking.oap.server.core.storage.model.ColumnName;
 import org.apache.skywalking.oap.server.core.storage.model.Model;
 import org.apache.skywalking.oap.server.core.storage.model.ModelColumn;
@@ -64,9 +65,56 @@ import static java.util.stream.Collectors.toSet;
 public class JDBCTableInstaller extends ModelInstaller {
     public static final String ID_COLUMN = StorageData.ID;
     public static final String TABLE_COLUMN = "table_name";
+    /**
+     * Added to the period of the data keeper: the rest of the boot before its timer starts, and its first run until the
+     * last table is created.
+     */
+    private static final int DATA_KEEPER_MARGIN_MINUTES = 10;
 
     public JDBCTableInstaller(Client client, ModuleManager moduleManager) {
         super(client, moduleManager);
+    }
+
+    /**
+     * Also creates the tables of the next day if they are absent, when OAP boots shortly before that day. Otherwise the
+     * data keeper creates them a day ahead, see {@code JDBCHistoryDeleteDAO}. But its first run is one period after the
+     * boot. After midnight, it only creates the tables of the day that follows, and the new day would have none.
+     */
+    @Override
+    public void whenCreating(final Model model, final StorageManipulationOpt opt) throws StorageException {
+        final long now = System.currentTimeMillis();
+        super.whenCreating(model, opt);
+        if (opt.isBootInstall() && !deferDDLToInitNode(opt) && model.isTimeSeries() && isDataKeeperTooLate(now)) {
+            createNextDayTable(model, TimeBucket.getTimeBucket(now + TimeUnit.DAYS.toMillis(1), DownSampling.Day));
+        }
+    }
+
+    private void createNextDayTable(final Model model, final long nextDay) {
+        try {
+            // Many metrics share one table, so it is complete for most of them.
+            final String table = TableHelper.getTable(model, nextDay);
+            if (!((JDBCClient) client).tableExists(table) || lacksColumns(table, model.getColumns())) {
+                createTable(model, nextDay, null);
+                log.info("Model {}: installed table {} now, because OAP boots shortly before that day", model.getName(), table);
+            }
+        } catch (SQLException e) {
+            // Not a reason to stop the boot: today's tables are there. Another OAP node that boots at the same time may
+            // also have created this one.
+            log.warn("Failed to create the table of {} for model {}", nextDay, model.getName(), e);
+        }
+    }
+
+    private boolean isDataKeeperTooLate(final long now) {
+        final ConfigService configService =
+            moduleManager.find(CoreModule.NAME).provider().getService(ConfigService.class);
+        // With the data keeper off, the user manages the tables.
+        return configService.isEnableDataKeeperExecutor()
+            && isNextDayWithin(now, configService.getDataKeeperExecutePeriod() + DATA_KEEPER_MARGIN_MINUTES);
+    }
+
+    static boolean isNextDayWithin(final long now, final int minutes) {
+        return TimeBucket.getTimeBucket(now, DownSampling.Day)
+            != TimeBucket.getTimeBucket(now + TimeUnit.MINUTES.toMillis(minutes), DownSampling.Day);
     }
 
     @Override
