@@ -63,7 +63,7 @@ public class OALLabelLimitTest {
     @Test
     public void limitOfLabelAvg() throws Exception {
         final List<Metrics> metrics = dispatch("label_limit_avg = from(Service.*).labelAvg(name, latency);");
-        assertLabelsOnTheWholeWay(50, metrics);
+        assertLabelsOnTheWholeWay(100, metrics);
 
         final LabelAvgMetrics hour = (LabelAvgMetrics) merge(metrics, Metrics::toHour);
         assertEquals(hour.getCount().keys(), hour.getSummation().keys());

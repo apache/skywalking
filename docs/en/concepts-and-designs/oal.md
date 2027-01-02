@@ -133,7 +133,7 @@ The default functions are provided by the SkyWalking OAP core, and it is possibl
 | `percentile2`, `percentile` | an `int` latency | the precision, a number of at least 1 |
 | `histogram` | an `int` | the step, at least 1, and the number of steps, at least 0 |
 | `labelCount` | nothing (`*`) | the label field; optionally the maximum label count, a number (default 50) |
-| `labelAvg` | nothing (`*`) | the label field, the value field; at most 50 labels |
+| `labelAvg` | nothing (`*`) | the label field, the value field; at most 100 labels |
 
 This is the set this release supports; it grows as rules need more (propose an addition in an issue or PR). A positive maximum label count bounds the labels of a metric in each
 minute, hour and day: a metric that is full keeps the labels it has, and leaves a new one out. `0` keeps every label.
@@ -218,7 +218,7 @@ In this case, the count of the drop reason of each Cilium service, max support c
 - `labelAvg`. The avg of the label value.
 > browser_resource_duration_avg = from(BrowserAppResourcePerf.*).labelAvg(name, duration);
 
-In this case, the avg of the duration of each browser resource file, for at most 50 of them.
+In this case, the avg of the duration of each browser resource file, for at most 100 of them.
 
 ## Metrics name
 The metrics name for storage implementor, alarm and query modules. The type inference is supported by core.

@@ -70,7 +70,7 @@ public abstract class LabelAvgMetrics extends Metrics implements LabeledValueHol
 
     @Entrance
     public final void combine(@Arg String label, @Arg long count,
-                              @DefaultValue(value = "50", setter = "setMaxLabelCount") int maxLabelCount) {
+                              @DefaultValue(value = "100", setter = "setMaxLabelCount") int maxLabelCount) {
         this.isCalculated = false;
         this.maxLabelCount = maxLabelCount;
         this.summation.valueAccumulation(label, count, maxLabelCount);
