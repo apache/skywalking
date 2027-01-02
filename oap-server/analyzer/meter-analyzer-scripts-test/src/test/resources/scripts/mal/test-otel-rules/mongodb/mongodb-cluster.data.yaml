@@ -202,7 +202,7 @@ expected:
       - labels:
           cluster: 'mongodb::test-cluster'
           rs_nm: test-value
-        value: 100.0
+        value: 100000.0
   meter_mongodb_cluster_db_data_size:
     entities:
       - scope: SERVICE
