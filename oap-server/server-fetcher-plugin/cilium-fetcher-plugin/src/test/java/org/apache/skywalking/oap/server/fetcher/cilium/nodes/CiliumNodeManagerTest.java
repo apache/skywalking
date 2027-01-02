@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.server.fetcher.cilium.nodes;
 
 import io.cilium.api.observer.ObserverGrpc;
 import lombok.Getter;
+import org.apache.skywalking.oap.server.core.cluster.ClusterCoordinator;
 import org.apache.skywalking.oap.server.core.cluster.RemoteInstance;
 import org.apache.skywalking.oap.server.core.remote.client.Address;
 import org.apache.skywalking.oap.server.fetcher.cilium.CiliumFetcherConfig;
@@ -56,6 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 public class CiliumNodeManagerTest {
@@ -137,6 +139,19 @@ public class CiliumNodeManagerTest {
         final List<CiliumNode> nodes = nodeUpdateListener.getNodes();
         nodes.sort(Comparator.comparing(CiliumNode::getAddress));
         assertThat(nodes).isEqualTo(shouldMonitorNodeBySelf);
+    }
+
+    @Test
+    public void shouldNotEndTheStartWhenTheOAPNodesCannotBeRead() {
+        final List<RemoteInstance> nodes = Arrays.asList(oapInstance("a1", true));
+        final ClusterCoordinator coordinator = mock(ClusterCoordinator.class);
+        when(coordinator.queryRemoteNodes()).thenThrow(new IllegalStateException("no answer")).thenReturn(nodes);
+
+        assertDoesNotThrow(() -> ciliumNodeManager.readInitialRemoteNodes(coordinator));
+        assertNull(ReflectUtil.getInternalState(ciliumNodeManager, "remoteInstances"));
+
+        ciliumNodeManager.readInitialRemoteNodes(coordinator);
+        assertEquals(nodes, ReflectUtil.getInternalState(ciliumNodeManager, "remoteInstances"));
     }
 
     /**

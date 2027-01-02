@@ -36,6 +36,11 @@ import io.etcd.jetcd.options.PutOption;
 import io.etcd.jetcd.options.WatchOption;
 import io.etcd.jetcd.support.CloseableClient;
 import io.etcd.jetcd.watch.WatchResponse;
+import io.grpc.CallOptions;
+import io.grpc.Channel;
+import io.grpc.ClientCall;
+import io.grpc.ClientInterceptor;
+import io.grpc.MethodDescriptor;
 import io.grpc.stub.StreamObserver;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
@@ -111,7 +116,9 @@ public class EtcdCoordinator extends ClusterCoordinator {
         this.serviceNameBS = ByteSequence.from(serviceName, Charset.defaultCharset());
         ClientBuilder builder = Client.builder()
                                       .target(config.getEndpoints())
-                                      .authority(config.getAuthority());
+                                      .authority(config.getAuthority())
+                                      .interceptor(new CallDeadline())
+                                      .authInterceptors(new CallDeadline());
         if (StringUtil.isNotEmpty(config.getNamespace())) {
             builder.namespace(ByteSequence.from(config.getNamespace(), Charset.defaultCharset()));
         }
@@ -337,12 +344,24 @@ public class EtcdCoordinator extends ClusterCoordinator {
                             String key = event.getKeyValue().getKey().toString(Charset.defaultCharset());
                             log.debug("{}: key = {}}", event.getEventType().name(), key);
                         }
-                        notifyWatchers(queryRemoteNodes());
+                        updateWatchers();
                         break;
                     default:
                         break;
                 }
             });
+        }
+
+        /**
+         * The etcd client ends the watch for good when {@link #onNext} throws an exception.
+         */
+        private void updateWatchers() {
+            try {
+                notifyWatchers(queryRemoteNodes());
+            } catch (Throwable e) {
+                healthChecker.unHealth(e);
+                log.error("Failed to notify and update remote instances.", e);
+            }
         }
 
         @Override
@@ -353,6 +372,24 @@ public class EtcdCoordinator extends ClusterCoordinator {
 
         @Override
         public void onCompleted() {
+        }
+    }
+
+    /**
+     * Ends each call that etcd doesn't answer, except for the streams that watch the nodes and renew the lease. The
+     * etcd client holds a lock until its login is answered, so without this, one unanswered login blocks all later
+     * calls.
+     */
+    private static class CallDeadline implements ClientInterceptor {
+        @Override
+        public <REQ, RESP> ClientCall<REQ, RESP> interceptCall(final MethodDescriptor<REQ, RESP> method,
+                                                               final CallOptions options,
+                                                               final Channel next) {
+            return next.newCall(
+                method,
+                method.getType() == MethodDescriptor.MethodType.UNARY
+                    ? options.withDeadlineAfter(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS) : options
+            );
         }
     }
 }
