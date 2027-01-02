@@ -20,7 +20,9 @@ package org.apache.skywalking.oap.query.promql.handler;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.linecorp.armeria.common.AggregatedHttpResponse;
 import com.linecorp.armeria.common.HttpResponse;
+import com.linecorp.armeria.common.HttpStatus;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -53,6 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -219,6 +222,102 @@ class PromQLApiHandlerValidationTest {
     void queryRejectsInvalidTimestamp() throws Exception {
         assertBadData(handler.query("up", Optional.of("NaN"), Optional.empty()));
         assertBadData(handler.query_range("up", "bad", "200", Optional.empty(), Optional.empty()));
+    }
+
+    @Test
+    void queryRangeRejectsEndBeforeStart() throws Exception {
+        AggregatedHttpResponse aggregated = handler.query_range(
+            "up", "200", "100", Optional.empty(), Optional.empty()).aggregate().join();
+        assertEquals(HttpStatus.OK, aggregated.status());
+        JsonNode body = MAPPER.readTree(aggregated.contentUtf8());
+        assertEquals("error", body.path("status").asText());
+        assertEquals("bad_data", body.path("errorType").asText());
+        assertEquals("End time must not be before start", body.path("error").asText());
+    }
+
+    @Test
+    void queryRangeAllowsEndEqualStart() throws Exception {
+        when(metricsQueryService.readMetricsValues(any(MetricsCondition.class), any(Duration.class)))
+            .thenAnswer(invocation -> metricValues(invocation.getArgument(1), 1));
+
+        JsonNode response = body(handler.query_range(
+            "service_cpm{service='serviceA', layer='GENERAL'}",
+            "2023-02-20T12:00:00Z", "2023-02-20T12:00:00Z", Optional.empty(), Optional.empty()));
+
+        assertEquals("success", response.path("status").asText(), response.toString());
+        assertEquals(1, response.path("data").path("result").get(0).path("values").size(), response.toString());
+    }
+
+    @Test
+    void queryRejectsMismatchedSeriesCount() throws Exception {
+        final String singleSeriesMetric = "promql_query_series_count_single_metric";
+        ValueColumnMetadata.INSTANCE.putIfAbsent(
+            singleSeriesMetric, "value", Column.ValueDataType.LABELED_VALUE, 0, DefaultScopeDefine.SERVICE);
+        try {
+            when(metricsQueryService.readLabeledMetricsValues(
+                argThat(cond -> cond != null && "http_requests_total".equals(cond.getName())),
+                anyList(), any(Duration.class)))
+                .thenAnswer(invocation -> {
+                    MetricsValues first = metricValues(invocation.getArgument(2), 1);
+                    first.setLabel("{service_instance_id=instance-a}");
+                    MetricsValues second = metricValues(invocation.getArgument(2), 1);
+                    second.setLabel("{service_instance_id=instance-b}");
+                    return List.of(first, second);
+                });
+            when(metricsQueryService.readLabeledMetricsValues(
+                argThat(cond -> cond != null && singleSeriesMetric.equals(cond.getName())),
+                anyList(), any(Duration.class)))
+                .thenAnswer(invocation -> {
+                    MetricsValues first = metricValues(invocation.getArgument(2), 1);
+                    first.setLabel("{service_instance_id=instance-a}");
+                    return List.of(first);
+                });
+
+            JsonNode leftMore = body(handler.query(
+                "http_requests_total{service='serviceA', layer='GENERAL'} + "
+                    + singleSeriesMetric + "{service='serviceA', layer='GENERAL'}",
+                Optional.of("2023-02-20T12:00:00Z"), Optional.empty()));
+            assertEquals("error", leftMore.path("status").asText());
+            assertEquals("bad_data", leftMore.path("errorType").asText());
+            assertEquals("The metric series count left does not match right.", leftMore.path("error").asText());
+
+            JsonNode rightMore = body(handler.query(
+                singleSeriesMetric + "{service='serviceA', layer='GENERAL'} + "
+                    + "http_requests_total{service='serviceA', layer='GENERAL'}",
+                Optional.of("2023-02-20T12:00:00Z"), Optional.empty()));
+            assertEquals("error", rightMore.path("status").asText());
+            assertEquals("bad_data", rightMore.path("errorType").asText());
+            assertEquals("The metric series count left does not match right.", rightMore.path("error").asText());
+        } finally {
+            ValueColumnMetadata.INSTANCE.remove(singleSeriesMetric);
+        }
+    }
+
+    @Test
+    void operationWithoutDataOnOneSideIsEmpty() throws Exception {
+        when(metricsQueryService.readMetricsValues(any(MetricsCondition.class), any(Duration.class)))
+            .thenAnswer(invocation -> metricValues(invocation.getArgument(1), 1));
+        final String metric = "service_cpm{service='serviceA', layer='GENERAL'}";
+        // every value is 1, so the comparison leaves none
+        final String ratio = "(" + metric + " > 5) / " + metric;
+
+        for (String query : List.of(ratio, ratio + " * 100", "100 * (" + ratio + ")", "sum(" + ratio + ")",
+                                    metric + " - " + ratio)) {
+            assertEmptyData("vector", handler.query(query, Optional.of("2023-02-20T12:00:00Z"), Optional.empty()));
+            assertEmptyData("matrix", handler.query_range(
+                query, "2023-02-20T12:00:00Z", "2023-02-20T12:02:00Z", Optional.empty(), Optional.empty()));
+        }
+        assertEmptyData("matrix", handler.query(
+            "(" + metric + "[5m] > 5) / " + metric + "[5m]",
+            Optional.of("2023-02-20T12:00:00Z"), Optional.empty()));
+    }
+
+    private static void assertEmptyData(String resultType, HttpResponse httpResponse) throws Exception {
+        final JsonNode response = body(httpResponse);
+        assertEquals("success", response.path("status").asText(), response.toString());
+        assertEquals(resultType, response.path("data").path("resultType").asText(), response.toString());
+        assertTrue(response.path("data").path("result").isArray(), response.toString());
+        assertEquals(0, response.path("data").path("result").size(), response.toString());
     }
 
     @Test

@@ -562,17 +562,16 @@ public class PromQLApiHandler {
         @Param("step") Optional<String> step,
         @Param("timeout") Optional<String> timeout) throws IOException {
         ExprQueryRsp response = new ExprQueryRsp();
-        long startTS;
-        long endTS;
+        Duration duration;
         try {
-            startTS = formatTimestamp2Millis(start);
-            endTS = formatTimestamp2Millis(end);
+            long startTS = formatTimestamp2Millis(start);
+            long endTS = formatTimestamp2Millis(end);
+            //OAP downsample data by min/hour/day step, and generate step query condition automatically by the time range.
+            duration = DurationUtils.timestamp2Duration(startTS, endTS);
         } catch (IllegalArgumentException e) {
             setBadDataError(response, e);
             return jsonResponse(response);
         }
-        //OAP downsample data by min/hour/day step, and generate step query condition automatically by the time range.
-        Duration duration = DurationUtils.timestamp2Duration(startTS, endTS);
         PromQLLexer lexer = new PromQLLexer(
             CharStreams.fromString(query));
         lexer.addErrorListener(new ParseErrorListener());
