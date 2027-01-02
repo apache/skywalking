@@ -117,6 +117,7 @@ public class SegmentRecord extends Record implements BanyanDBTrace {
     @Setter
     @Getter
     @Column(name = TAGS, length = Tag.TAG_LENGTH)
+    @SQLDatabase.CompositeIndex(withColumns = {TIME_BUCKET})
     @ElasticSearch.IndexOnly
     @SQLDatabase.AdditionalEntity(additionalTables = {ADDITIONAL_TAG_TABLE})
     private List<String> tags;

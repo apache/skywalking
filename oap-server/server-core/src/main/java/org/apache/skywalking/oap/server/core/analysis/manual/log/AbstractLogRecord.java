@@ -115,6 +115,7 @@ public abstract class AbstractLogRecord extends Record {
     @Setter
     @Getter
     @Column(name = TAGS, length = Tag.TAG_LENGTH)
+    @SQLDatabase.CompositeIndex(withColumns = {TIME_BUCKET})
     @ElasticSearch.IndexOnly
     @SQLDatabase.AdditionalEntity(additionalTables = {ADDITIONAL_TAG_TABLE})
     private List<String> tagsInString;
