@@ -19,6 +19,7 @@
 package org.apache.skywalking.oap.server.configuration.nacos;
 
 import com.alibaba.nacos.api.config.ConfigService;
+import com.alibaba.nacos.api.config.listener.Listener;
 import com.alibaba.nacos.api.exception.NacosException;
 
 import com.google.common.collect.Sets;
@@ -32,9 +33,16 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 public class NacosConfigWatcherRegisterTest {
@@ -136,5 +144,60 @@ public class NacosConfigWatcherRegisterTest {
         register.readGroupConfig(Set.of(key)).orElseThrow().getGroupItems().get(0).getItems()
                 .forEach((name, item) -> values.put(name, item.getValue()));
         return values;
+    }
+
+    @Test
+    public void retriesListenerRegistrationAfterAddListenerFails() throws Exception {
+        final String group = "skywalking";
+        final String key = "agent-analyzer.default.slowDBAccessThreshold";
+        final NacosServerSettings settings = mock(NacosServerSettings.class);
+        when(settings.getGroup()).thenReturn(group);
+        when(settings.getNamespace()).thenReturn("");
+        final NacosConfigWatcherRegister register = new NacosConfigWatcherRegister(settings);
+        final ConfigService configService = mock(ConfigService.class);
+        final Field configServiceField = NacosConfigWatcherRegister.class.getDeclaredField("configService");
+        configServiceField.setAccessible(true);
+        configServiceField.set(register, configService);
+
+        doThrow(new NacosException(NacosException.SERVER_ERROR, "unavailable"))
+            .doNothing()
+            .when(configService).addListener(eq(key), eq(group), any(Listener.class));
+        when(configService.getConfig(key, group, 1000)).thenReturn("500");
+
+        assertTrue(register.readConfig(Set.of(key)).orElseThrow().getItems().isEmpty());
+
+        final ConfigTable secondRead = register.readConfig(Set.of(key)).orElseThrow();
+        assertEquals(1, secondRead.getItems().size());
+        assertEquals(key, secondRead.getItems().get(0).getName());
+        assertEquals("500", secondRead.getItems().get(0).getValue());
+        verify(configService, times(2)).addListener(eq(key), eq(group), any(Listener.class));
+    }
+
+    @Test
+    public void removesListenerAndRetriesAfterInitialReadFails() throws Exception {
+        final String group = "skywalking";
+        final String key = "agent-analyzer.default.slowDBAccessThreshold";
+        final NacosServerSettings settings = mock(NacosServerSettings.class);
+        when(settings.getGroup()).thenReturn(group);
+        when(settings.getNamespace()).thenReturn("");
+        final NacosConfigWatcherRegister register = new NacosConfigWatcherRegister(settings);
+        final ConfigService configService = mock(ConfigService.class);
+        final Field configServiceField = NacosConfigWatcherRegister.class.getDeclaredField("configService");
+        configServiceField.setAccessible(true);
+        configServiceField.set(register, configService);
+
+        doNothing().when(configService).addListener(eq(key), eq(group), any(Listener.class));
+        when(configService.getConfig(key, group, 1000))
+            .thenThrow(new NacosException(NacosException.HTTP_CLIENT_ERROR_CODE, "timeout"))
+            .thenReturn("500");
+
+        assertTrue(register.readConfig(Set.of(key)).orElseThrow().getItems().isEmpty());
+        verify(configService, times(1)).removeListener(eq(key), eq(group), any(Listener.class));
+
+        final ConfigTable secondRead = register.readConfig(Set.of(key)).orElseThrow();
+        assertEquals(1, secondRead.getItems().size());
+        assertEquals(key, secondRead.getItems().get(0).getName());
+        assertEquals("500", secondRead.getItems().get(0).getValue());
+        verify(configService, times(2)).addListener(eq(key), eq(group), any(Listener.class));
     }
 }

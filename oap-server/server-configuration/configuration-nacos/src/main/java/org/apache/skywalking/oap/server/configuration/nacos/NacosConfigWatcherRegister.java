@@ -135,25 +135,31 @@ public class NacosConfigWatcherRegister extends FetchingConfigWatcherRegister {
             if (listenersByKey.containsKey(dataId)) {
                 continue;
             }
+            final Listener listener = new Listener() {
+                @Override
+                public Executor getExecutor() {
+                    return null;
+                }
+
+                @Override
+                public void receiveConfigInfo(String configInfo) {
+                    onDataIdValueChanged(dataId, configInfo);
+                }
+            };
             try {
-                listenersByKey.putIfAbsent(dataId, new Listener() {
-                    @Override
-                    public Executor getExecutor() {
-                        return null;
-                    }
-
-                    @Override
-                    public void receiveConfigInfo(String configInfo) {
-                        onDataIdValueChanged(dataId, configInfo);
-                    }
-                });
-                configService.addListener(dataId, group, listenersByKey.get(dataId));
-
+                configService.addListener(dataId, group, listener);
+            } catch (NacosException e) {
+                log.warn("Failed to register Nacos listener for dataId: {}", dataId, e);
+                continue;
+            }
+            try {
                 // the key is newly added, read the config for the first time
                 final String config = configService.getConfig(dataId, group, 1000);
                 onDataIdValueChanged(dataId, config);
+                listenersByKey.put(dataId, listener);
             } catch (NacosException e) {
-                log.warn("Failed to register Nacos listener for dataId: {}", dataId);
+                configService.removeListener(dataId, group, listener);
+                log.warn("Failed to read initial Nacos config for dataId: {}", dataId, e);
             }
         }
     }
