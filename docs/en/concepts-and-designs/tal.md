@@ -331,7 +331,7 @@ metrics {
   [match <condition>]                // percent only, required: the span counts as a match when true
   [status <condition>]               // apdex only, required: the span counts as successful when true
   [labels k: v, ...]                 // required by the *Labeled functions, forbidden otherwise
-  [labelLimit n]                     // *Labeled functions only; the label sets one row keeps per minute, 50 by default
+  [labelLimit n]                     // *Labeled functions only; the label sets one row keeps, 100 by default
   [buckets [n, n, ...]]              // percentile only, required; whole numbers, ascending, in the unit of `value`
   [ranks [50, 75, 90, 95, 99]]       // percentile only; whole numbers in 1..100, ascending; this is the default
   [timestamp <expr> [as <Type>]]     // milliseconds; default the span's start, as the agent path buckets a call
@@ -342,14 +342,14 @@ Each clause other than `labels` is written once, and each label key once; a repe
 numeric cast on `value` or `timestamp` converts before the number is taken, so `value attr("amount") as Double` reads
 `"1.7"` as 1 rather than failing to parse it. Two blocks may feed one metric, from two branches of an `if`
 for instance, when they agree on its function, scope, buckets, ranks and `labelLimit`, an omitted `labelLimit`
-counting as its default of 50; any difference is a compile error. The same
+counting as its default of 100; any difference is a compile error. The same
 holds across rules and files, two files sharing a `metricPrefix` included: blocks of one stored name that disagree
 fail the rule that loads second, and so the boot. A label value is stored with `|` and `,` replaced by `_`, since those
 two characters separate the stored labels.
 
 Every label set of a labeled metric is an entry in one stored row per entity per minute, so its labels should take a
 few values, as a status code or a method does, and never a URL, an id or a statement. A row keeps at most
-`labelLimit` label sets, 50 by default as OAL's `labelCount` keeps; once it is full, a new label set is not counted,
+`labelLimit` label sets, 100 by default as OAL's `labelCount` keeps; once it is full, a new label set is not counted,
 while the label sets it already holds keep counting.
 
 The entity constructors, usable inline in `scope` or in a `def`. Every name passes through the core module's naming
