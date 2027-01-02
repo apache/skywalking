@@ -27,6 +27,8 @@ import com.linecorp.armeria.client.endpoint.healthcheck.HealthCheckedEndpointGro
 import com.linecorp.armeria.client.logging.LoggingClient;
 import com.linecorp.armeria.common.SessionProtocol;
 import com.linecorp.armeria.common.auth.AuthToken;
+import com.linecorp.armeria.common.util.EventLoopGroups;
+import io.netty.channel.EventLoopGroup;
 
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -171,11 +173,13 @@ public final class ElasticSearchBuilder {
         .filter(StringUtil::isNotBlank)
         .map(Endpoint::parse)
         .collect(Collectors.toList());
+    final EventLoopGroup workerGroup =
+        EventLoopGroups.newEventLoopGroup(numHttpClientThread > 0 ? numHttpClientThread : NUM_PROC);
     final ClientFactoryBuilder factoryBuilder = ClientFactory.builder()
         .connectTimeout(connectTimeout)
         .idleTimeout(socketTimeout)
         .useHttp2Preface(false)
-        .workerGroup(numHttpClientThread > 0 ? numHttpClientThread : NUM_PROC);
+        .workerGroup(workerGroup, true);
 
     // Configure SSL/TLS with optional mutual TLS (client certificate
     // authentication)
@@ -232,7 +236,14 @@ public final class ElasticSearchBuilder {
       });
     }
 
-    final ClientFactory clientFactory = factoryBuilder.build();
+    final ClientFactory clientFactory;
+    try {
+      clientFactory = factoryBuilder.build();
+    } catch (RuntimeException e) {
+      // A trust or key store can't be loaded, such as with a wrong password. The factory builder leaves the group open.
+      workerGroup.shutdownGracefully();
+      throw e;
+    }
 
     final HealthCheckedEndpointGroupBuilder endpointGroupBuilder = HealthCheckedEndpointGroup
         .builder(EndpointGroup.of(endpoints), "_cluster/health")
