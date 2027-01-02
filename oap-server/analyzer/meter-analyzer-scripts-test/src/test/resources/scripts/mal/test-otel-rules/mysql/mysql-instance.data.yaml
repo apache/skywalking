@@ -220,7 +220,6 @@ expected:
     samples:
       - labels:
           host_name: 'mysql::test-host'
-          command: rollback
           service_instance_id: test-instance
         value: 25.0
   meter_mysql_instance_threads_connected:

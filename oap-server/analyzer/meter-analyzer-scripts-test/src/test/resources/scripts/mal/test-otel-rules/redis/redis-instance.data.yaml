@@ -159,6 +159,7 @@ expected:
     samples:
       - labels:
           host_name: 'redis::test-host'
+          service_instance_id: ''
         value: 100.0
   meter_redis_instance_expired_keys_total:
     entities:

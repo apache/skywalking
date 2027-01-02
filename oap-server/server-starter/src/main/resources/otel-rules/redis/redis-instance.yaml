@@ -54,7 +54,7 @@ metricsRules:
     exp: redis_net_output_bytes_total.rate('PT5M')
 
   - name: instance_db_keys
-    exp: redis_db_keys
+    exp: redis_db_keys.sum(['host_name','service_instance_id'])
   - name: instance_expired_keys_total
     exp: redis_expired_keys_total
   - name: instance_evicted_keys_total
