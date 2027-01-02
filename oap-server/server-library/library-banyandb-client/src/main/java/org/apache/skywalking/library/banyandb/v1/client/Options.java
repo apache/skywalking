@@ -34,7 +34,7 @@ public class Options {
      */
     private int maxInboundMessageSize = 1024 * 1024 * 50;
     /**
-     * Threshold of gRPC blocking query, unit is second
+     * Limit of each unary gRPC call that has no limit of its own, such as a query or a schema change, unit is second
      */
     private int deadline = 30;
     /**

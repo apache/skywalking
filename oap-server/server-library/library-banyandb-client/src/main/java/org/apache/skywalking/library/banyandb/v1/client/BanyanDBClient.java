@@ -64,6 +64,7 @@ import org.apache.skywalking.banyandb.stream.v1.StreamServiceGrpc;
 import org.apache.skywalking.banyandb.trace.v1.BanyandbTrace;
 import org.apache.skywalking.banyandb.trace.v1.TraceServiceGrpc;
 import org.apache.skywalking.library.banyandb.v1.client.auth.AuthInterceptor;
+import org.apache.skywalking.library.banyandb.v1.client.grpc.DeadlineInterceptor;
 import org.apache.skywalking.library.banyandb.v1.client.grpc.HandleExceptionsWith;
 import org.apache.skywalking.library.banyandb.v1.client.metadata.Serializable;
 import org.apache.skywalking.library.banyandb.v1.client.grpc.channel.ChannelManager;
@@ -221,7 +222,8 @@ public class BanyanDBClient implements Closeable {
                 authInterceptor.updateCredentials(options.getUsername(), options.getPassword());
                 // The auth interceptor is always installed: it sends no credentials until both a
                 // username and a password are set, so they can be rotated in without a reconnect.
-                Channel interceptedChannel = ClientInterceptors.intercept(rawChannel, authInterceptor);
+                Channel interceptedChannel = ClientInterceptors.intercept(
+                    rawChannel, authInterceptor, new DeadlineInterceptor(options));
                 // Ensure this.channel is assigned only once.
                 this.channel = interceptedChannel;
                 streamServiceBlockingStub = StreamServiceGrpc.newBlockingStub(this.channel);
