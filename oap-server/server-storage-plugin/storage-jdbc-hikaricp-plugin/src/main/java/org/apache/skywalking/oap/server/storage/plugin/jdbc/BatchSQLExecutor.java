@@ -27,6 +27,7 @@ import org.apache.skywalking.oap.server.library.client.request.InsertRequest;
 import org.apache.skywalking.oap.server.library.client.request.PrepareRequest;
 import org.apache.skywalking.oap.server.library.client.request.UpdateRequest;
 
+import java.sql.BatchUpdateException;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -82,20 +83,54 @@ public class BatchSQLExecutor implements InsertRequest, UpdateRequest {
                               String sql,
                               List<PrepareRequest> bulkRequest) throws SQLException {
         final var start = System.currentTimeMillis();
-        final var executeBatchResults = preparedStatement.executeBatch();
-        // A SQLExecutor is both an InsertRequest and an UpdateRequest, so its type can't tell an insert from an
-        // update. The row count can: an INSERT adds its row or fails, so zero rows is an UPDATE that found no row.
-        for (int i = 0; i < executeBatchResults.length; i++) {
-            if (executeBatchResults[i] == 1 || executeBatchResults[i] == Statement.SUCCESS_NO_INFO) {
-                ((InsertRequest) bulkRequest.get(i)).onInsertCompleted();
-            } else if (executeBatchResults[i] == 0) {
-                ((UpdateRequest) bulkRequest.get(i)).onUpdateFailure();
-            }
+        final int[] executeBatchResults;
+        try {
+            executeBatchResults = preparedStatement.executeBatch();
+        } catch (BatchUpdateException e) {
+            // The database refused some rows of this batch. Acknowledge the rows the
+            // driver reports as stored and log how many were not stored before this
+            // batch's remaining rows are dropped; later batches of the same statement
+            // are still sent.
+            final int storedRows = acknowledgeRows(bulkRequest, e.getUpdateCounts());
+            acknowledgeRejectedRows(bulkRequest, e.getUpdateCounts());
+            log.warn("Batch of {} rows failed, {} rows were stored. Skipping the failed batch. sql: {}",
+                     pendingCount, storedRows, sql, e);
+            preparedStatement.clearBatch();
+            return;
         }
+        acknowledgeRows(bulkRequest, executeBatchResults);
         if (log.isDebugEnabled()) {
             long end = System.currentTimeMillis();
             long cost = end - start;
             log.debug("execute batch sql, batch size: {}, cost:{}ms, sql: {}", pendingCount, cost, sql);
+        }
+    }
+
+    private int acknowledgeRows(List<PrepareRequest> bulkRequest, int[] updateCounts) {
+        // A SQLExecutor is both an InsertRequest and an UpdateRequest, so its type can't tell an insert from an
+        // update. The row count can: an INSERT adds its row or fails, so zero rows is an UPDATE that found no row.
+        int storedRows = 0;
+        for (int i = 0; i < updateCounts.length && i < bulkRequest.size(); i++) {
+            if (updateCounts[i] == 1 || updateCounts[i] == Statement.SUCCESS_NO_INFO) {
+                ((InsertRequest) bulkRequest.get(i)).onInsertCompleted();
+                storedRows++;
+            } else if (updateCounts[i] == 0) {
+                ((UpdateRequest) bulkRequest.get(i)).onUpdateFailure();
+            }
+        }
+        return storedRows;
+    }
+
+    private void acknowledgeRejectedRows(List<PrepareRequest> bulkRequest, int[] updateCounts) {
+        for (int i = 0; i < bulkRequest.size(); i++) {
+            if (i >= updateCounts.length) {
+                ((UpdateRequest) bulkRequest.get(i)).onUpdateFailure();
+                continue;
+            }
+            final int updateCount = updateCounts[i];
+            if (updateCount != 1 && updateCount != Statement.SUCCESS_NO_INFO && updateCount != 0) {
+                ((UpdateRequest) bulkRequest.get(i)).onUpdateFailure();
+            }
         }
     }
 
