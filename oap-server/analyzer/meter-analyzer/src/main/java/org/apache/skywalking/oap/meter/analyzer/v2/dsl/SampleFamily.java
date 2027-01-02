@@ -824,14 +824,43 @@ public class SampleFamily {
         return SampleFamily.build(this.context, ss);
     }
 
+    private static final int COMBINE_INDEX_THRESHOLD = 8;
+
     private SampleFamily combine(SampleFamily another, Arithmetic arithmetic) {
-        Sample[] ss = Arrays.stream(samples)
-                            .flatMap(cs -> io.vavr.collection.Stream.of(another.samples)
-                                                                    .find(as -> cs.labels.equals(as.labels))
-                                                                    .map(as -> cs.combine(arithmetic, as))
-                                                                    .toJavaStream())
-                            .toArray(Sample[]::new);
-        return ss.length > 0 ? SampleFamily.build(this.context, ss) : EMPTY;
+        if (samples.length == 0 || another.samples.length == 0) {
+            return EMPTY;
+        }
+        final Sample[] combined = new Sample[samples.length];
+        int count = 0;
+        if (another.samples.length <= COMBINE_INDEX_THRESHOLD) {
+            for (final Sample cs : samples) {
+                for (final Sample as : another.samples) {
+                    if (cs.labels.equals(as.labels)) {
+                        combined[count++] = cs.combine(arithmetic, as);
+                        break;
+                    }
+                }
+            }
+        } else {
+            final Map<ImmutableMap<String, String>, Sample> anotherByLabels =
+                new HashMap<>(Math.max(16, (int) (another.samples.length / 0.75f) + 1));
+            for (final Sample as : another.samples) {
+                anotherByLabels.putIfAbsent(as.labels, as);
+            }
+            for (final Sample cs : samples) {
+                final Sample match = anotherByLabels.get(cs.labels);
+                if (match != null) {
+                    combined[count++] = cs.combine(arithmetic, match);
+                }
+            }
+        }
+        if (count == 0) {
+            return EMPTY;
+        }
+        return SampleFamily.build(
+            this.context,
+            count == combined.length ? combined : Arrays.copyOf(combined, count)
+        );
     }
 
     public SampleFamily downsampling(final DownsamplingType type) {
