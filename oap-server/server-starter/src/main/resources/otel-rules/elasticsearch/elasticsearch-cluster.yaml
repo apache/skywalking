@@ -51,8 +51,9 @@ metricsRules:
   - name: cpu_usage_avg
     exp: elasticsearch_process_cpu_percent.tagNotEqual('cluster','unknown_cluster').avg(['cluster'])
   # jvm used memory avg
+  # The exporter sends the used bytes of the heap and the non-heap memory, and the max bytes of the heap only.
   - name: jvm_memory_used_avg
-    exp: elasticsearch_jvm_memory_used_bytes.tagNotEqual('cluster','unknown_cluster').sum(['cluster']) / elasticsearch_jvm_memory_max_bytes.tagNotEqual('cluster','unknown_cluster').sum(['cluster'])  * 100
+    exp: elasticsearch_jvm_memory_used_bytes.tagNotEqual('cluster','unknown_cluster').tagEqual('area','heap').sum(['cluster']) / elasticsearch_jvm_memory_max_bytes.tagNotEqual('cluster','unknown_cluster').tagEqual('area','heap').sum(['cluster'])  * 100
   # open file count
   - name: open_file_count
     exp: elasticsearch_process_open_files_count.tagNotEqual('cluster','unknown_cluster').sum(['cluster'])
