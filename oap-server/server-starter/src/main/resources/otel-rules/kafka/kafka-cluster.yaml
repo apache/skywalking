@@ -48,8 +48,9 @@ metricsRules:
   - name: active_controller_count
     exp: kafka_controller_kafkacontroller_activecontrollercount.sum(['cluster', 'broker'])
 
+  # JMX Exporter 1.0 and later ends the name of every counter in _total.
   - name: leader_election_rate
-    exp: kafka_controller_controllerstats_leaderelectionrateandtimems_count.sum(['cluster', 'broker']).rate('PT1M')
+    exp: (kafka_controller_controllerstats_leaderelectionrateandtimems_count + kafka_controller_controllerstats_leaderelectionrateandtimems_count_total).sum(['cluster', 'broker']).rate('PT1M')
 
   - name: unclean_leader_elections_per_second
     exp: kafka_controller_controllerstats_uncleanleaderelections_total.sum(['cluster', 'broker']).rate('PT1M')
