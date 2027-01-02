@@ -76,6 +76,14 @@ public class PromOpUtils {
         return result;
     }
 
+    /**
+     * A labeled metric without data has no series, any other metric has one series without values. An operation with
+     * such a side has an empty result, as in Prometheus.
+     */
+    private static boolean hasNoData(final MetricsRangeResult matrix) {
+        return matrix.getMetricDataList().stream().allMatch(data -> data.getValues().isEmpty());
+    }
+
     static MetricsRangeResult matrixBinaryOp(MetricsRangeResult matrixLeft,
                                              MetricsRangeResult matrixRight,
                                              int opType) throws IllegalExpressionException {
@@ -83,6 +91,9 @@ public class PromOpUtils {
         result.setResultType(ParseResultType.METRICS_RANGE);
         result.setRangeExpression(matrixLeft.isRangeExpression());
         result.setCalculated(true);
+        if (hasNoData(matrixLeft) || hasNoData(matrixRight)) {
+            return result;
+        }
         if (matrixLeft.getMetricDataList().size() != matrixRight.getMetricDataList().size()) {
             throw new IllegalExpressionException(
                 "The metric series count left does not match right.");
@@ -294,6 +305,9 @@ public class PromOpUtils {
         result.setRangeExpression(matrixLeft.isRangeExpression());
         if (!boolModifier) {
             result.setCalculated(matrixLeft.isCalculated());
+        }
+        if (hasNoData(matrixLeft) || hasNoData(matrixRight)) {
+            return result;
         }
         if (matrixLeft.getMetricDataList().size() != matrixRight.getMetricDataList().size()) {
             throw new IllegalExpressionException(

@@ -563,22 +563,59 @@ public class PromQLExprQueryVisitorTest {
                        argThat(cond -> cond != null && singleSeriesMetric.equals(cond.getName())),
                        any(), any(Duration.class));
 
-            assertSeriesCountMismatch("http_requests_total", singleSeriesMetric);
-
-            Mockito.doReturn(Collections.emptyList())
-                   .when(metricsQueryService)
-                   .readLabeledMetricsValues(
-                       argThat(cond -> cond != null && singleSeriesMetric.equals(cond.getName())),
-                       any(), any(Duration.class));
-
-            assertSeriesCountMismatch("http_requests_total", singleSeriesMetric);
+            for (String expression : matrixExpressions("http_requests_total", singleSeriesMetric)) {
+                ParseResult parseResult = visit(expression);
+                Assertions.assertEquals(ErrorType.BAD_DATA, parseResult.getErrorType(), expression);
+                Assertions.assertEquals(
+                    "The metric series count left does not match right.",
+                    parseResult.getErrorInfo(),
+                    expression);
+            }
         } finally {
             ValueColumnMetadata.INSTANCE.remove(singleSeriesMetric);
         }
     }
 
-    private void assertSeriesCountMismatch(String leftMetric, String rightMetric) {
-        List<String> expressions = List.of(
+    @Test
+    public void testMatrixBinaryAndCompareOpWithoutSeriesOnOneSide() throws Exception {
+        final String noSeriesMetric = "promql_no_series_metric";
+        ValueColumnMetadata.INSTANCE.putIfAbsent(noSeriesMetric, "value", Column.ValueDataType.LABELED_VALUE,
+                                                 0, DefaultScopeDefine.SERVICE);
+        try {
+            Mockito.doReturn(Collections.emptyList())
+                   .when(metricsQueryService)
+                   .readLabeledMetricsValues(
+                       argThat(cond -> cond != null && noSeriesMetric.equals(cond.getName())),
+                       any(), any(Duration.class));
+
+            assertEmptyResult(matrixExpressions("http_requests_total", noSeriesMetric));
+        } finally {
+            ValueColumnMetadata.INSTANCE.remove(noSeriesMetric);
+        }
+    }
+
+    @Test
+    public void testMatrixBinaryAndCompareOpWithoutValuesOnOneSide() throws Exception {
+        final String noValueMetric = "promql_no_value_metric";
+        ValueColumnMetadata.INSTANCE.putIfAbsent(noValueMetric, "value", Column.ValueDataType.COMMON_VALUE,
+                                                 0, DefaultScopeDefine.SERVICE);
+        try {
+            MetricsValues noValues = mockMetricsValues();
+            noValues.getValues().getValues().forEach(value -> value.setEmptyValue(true));
+            Mockito.doReturn(noValues)
+                   .when(metricsQueryService)
+                   .readMetricsValues(
+                       argThat(cond -> cond != null && noValueMetric.equals(cond.getName())),
+                       any(Duration.class));
+
+            assertEmptyResult(matrixExpressions("service_cpm", noValueMetric));
+        } finally {
+            ValueColumnMetadata.INSTANCE.remove(noValueMetric);
+        }
+    }
+
+    private List<String> matrixExpressions(String leftMetric, String rightMetric) {
+        return List.of(
             leftMetric + "{service='serviceA', layer='GENERAL'} + "
                 + rightMetric + "{service='serviceA', layer='GENERAL'}",
             rightMetric + "{service='serviceA', layer='GENERAL'} + "
@@ -592,14 +629,6 @@ public class PromQLExprQueryVisitorTest {
             rightMetric + "{service='serviceA', layer='GENERAL'} > bool "
                 + leftMetric + "{service='serviceA', layer='GENERAL'}"
         );
-        for (String expression : expressions) {
-            ParseResult parseResult = visit(expression);
-            Assertions.assertEquals(ErrorType.BAD_DATA, parseResult.getErrorType(), expression);
-            Assertions.assertEquals(
-                "The metric series count left does not match right.",
-                parseResult.getErrorInfo(),
-                expression);
-        }
     }
 
     @Test
@@ -607,14 +636,10 @@ public class PromQLExprQueryVisitorTest {
         Mockito.doReturn(Collections.emptyList())
                .when(metricsQueryService)
                .readLabeledMetricsValues(any(MetricsCondition.class), any(), any(Duration.class));
-        List<String> expressions = List.of(
-            "http_requests_total{service='serviceA', layer='GENERAL'} + "
-                + "http_requests_total{service='serviceA', layer='GENERAL'}",
-            "http_requests_total{service='serviceA', layer='GENERAL'} > "
-                + "http_requests_total{service='serviceA', layer='GENERAL'}",
-            "http_requests_total{service='serviceA', layer='GENERAL'} > bool "
-                + "http_requests_total{service='serviceA', layer='GENERAL'}"
-        );
+        assertEmptyResult(matrixExpressions("http_requests_total", "http_requests_total"));
+    }
+
+    private void assertEmptyResult(List<String> expressions) {
         for (String expression : expressions) {
             ParseResult parseResult = visit(expression);
             Assertions.assertEquals(ParseResultType.METRICS_RANGE, parseResult.getResultType(), expression);
