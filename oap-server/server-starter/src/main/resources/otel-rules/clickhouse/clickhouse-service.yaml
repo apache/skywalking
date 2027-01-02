@@ -158,5 +158,6 @@ metricsRules:
   - name: keeper_connections_alive
     exp: ClickHouseMetrics_KeeperAliveConnections.sum(['host_name','service_instance_id'])
   # Number of outstanding requests for embedded ClickHouse Keeper.
+  # ClickHouse 24.7 corrected the name from KeeperOutstandingRequets to KeeperOutstandingRequests.
   - name: keeper_outstanding_requests
-    exp: ClickHouseMetrics_KeeperOutstandingRequets.sum(['host_name','service_instance_id'])
+    exp: (ClickHouseMetrics_KeeperOutstandingRequets + ClickHouseMetrics_KeeperOutstandingRequests).sum(['host_name','service_instance_id'])
