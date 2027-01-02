@@ -119,8 +119,8 @@ public class WeLinkHookCallback extends HttpAlarmCallback {
                     continue;
                 }
                 for (final var alarmMessage : messages) {
-                    final var content = String.format(template, alarmMessage.getAlarmMessage());
                     try {
+                        final var content = String.format(template, alarmMessage.getAlarmMessage());
                         sendAlarmMessage(hookName, webHookUrl, accessToken.get(), content);
                     } catch (Exception e) {
                         log.error(

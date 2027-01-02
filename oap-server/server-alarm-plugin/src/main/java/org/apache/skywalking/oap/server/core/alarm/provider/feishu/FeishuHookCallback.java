@@ -94,8 +94,8 @@ public class FeishuHookCallback extends HttpAlarmCallback {
             }
             for (final var webHookUrl : setting.getWebhooks()) {
                 for (final var alarmMessage : messages) {
-                    final var requestBody = getRequestBody(webHookUrl, alarmMessage, template);
                     try {
+                        final var requestBody = getRequestBody(webHookUrl, alarmMessage, template);
                         post(hookName, webHookUrl.getUrl(), requestBody, Map.of());
                     } catch (Exception e) {
                         log.error(
