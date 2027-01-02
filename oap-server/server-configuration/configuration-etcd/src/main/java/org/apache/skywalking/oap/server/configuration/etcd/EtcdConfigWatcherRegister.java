@@ -24,6 +24,11 @@ import io.etcd.jetcd.KV;
 import io.etcd.jetcd.KeyValue;
 import io.etcd.jetcd.kv.GetResponse;
 import io.etcd.jetcd.options.GetOption;
+import io.grpc.CallOptions;
+import io.grpc.Channel;
+import io.grpc.ClientCall;
+import io.grpc.ClientInterceptor;
+import io.grpc.MethodDescriptor;
 import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Optional;
@@ -52,7 +57,9 @@ public class EtcdConfigWatcherRegister extends FetchingConfigWatcherRegister {
         super(setting.getPeriod());
         ClientBuilder builder = Client.builder()
                                       .authority(setting.getAuthority())
-                                      .target(setting.getEndpoints());
+                                      .target(setting.getEndpoints())
+                                      .interceptor(new CallDeadline())
+                                      .authInterceptors(new CallDeadline());
 
         if (StringUtil.isNotEmpty(setting.getNamespace())) {
             builder.namespace(ByteSequence.from(setting.getNamespace(), Charset.defaultCharset()));
@@ -129,4 +136,16 @@ public class EtcdConfigWatcherRegister extends FetchingConfigWatcherRegister {
         return Optional.of(groupConfigTable);
     }
 
+    /**
+     * Ends the call itself after the timeout. The etcd client holds a lock until its login is answered, so without this,
+     * one unanswered login blocks all later reads, although {@link #readConfig(Set)} no longer waits for it.
+     */
+    private class CallDeadline implements ClientInterceptor {
+        @Override
+        public <REQ, RESP> ClientCall<REQ, RESP> interceptCall(final MethodDescriptor<REQ, RESP> method,
+                                                               final CallOptions options,
+                                                               final Channel next) {
+            return next.newCall(method, options.withDeadlineAfter(timeoutMillis, TimeUnit.MILLISECONDS));
+        }
+    }
 }

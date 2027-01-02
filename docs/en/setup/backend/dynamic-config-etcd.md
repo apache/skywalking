@@ -16,6 +16,9 @@ configuration:
 
 **NOTE**: Only the v3 protocol is supported.
 
+The OAP reads the configuration every `period` seconds and waits up to 30 seconds for each response of etcd. Without a
+response in time, it logs an error, keeps the current configuration, and asks again.
+
 ## Config Storage
 ### Single Config
 Single configs in etcd are key/value pairs:

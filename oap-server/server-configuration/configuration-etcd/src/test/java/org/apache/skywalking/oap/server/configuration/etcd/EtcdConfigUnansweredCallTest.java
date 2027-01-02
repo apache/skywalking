@@ -20,18 +20,31 @@ package org.apache.skywalking.oap.server.configuration.etcd;
 import com.google.protobuf.ByteString;
 import io.etcd.jetcd.ByteSequence;
 import io.etcd.jetcd.KV;
+import io.etcd.jetcd.api.AuthGrpc;
+import io.etcd.jetcd.api.AuthenticateRequest;
+import io.etcd.jetcd.api.AuthenticateResponse;
+import io.etcd.jetcd.api.KVGrpc;
 import io.etcd.jetcd.api.KeyValue;
+import io.etcd.jetcd.api.RangeRequest;
 import io.etcd.jetcd.api.RangeResponse;
 import io.etcd.jetcd.kv.GetResponse;
 import io.etcd.jetcd.options.GetOption;
+import io.grpc.Server;
+import io.grpc.netty.NettyServerBuilder;
+import io.grpc.stub.ServerCallStreamObserver;
+import io.grpc.stub.StreamObserver;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.skywalking.oap.server.configuration.api.ConfigTable;
 import org.apache.skywalking.oap.server.configuration.api.GroupConfigTable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -41,6 +54,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+@Timeout(60)
 public class EtcdConfigUnansweredCallTest {
 
     @Test
@@ -106,7 +120,69 @@ public class EtcdConfigUnansweredCallTest {
         assertTrue(result.isPresent());
         assertEquals(1, result.get().getGroupItems().size());
         assertEquals(1, result.get().getGroupItems().get(0).getItems().size());
-        assertEquals("item1", result.get().getGroupItems().get(0).getItems().get(0).getName());
-        assertEquals("v1", result.get().getGroupItems().get(0).getItems().get(0).getValue());
+        assertEquals("v1", result.get().getGroupItems().get(0).getItems().get("item1").getValue());
+    }
+
+    @Test
+    public void shouldEndUnansweredLoginAndReadOfRealClient() throws Exception {
+        final AtomicInteger logins = new AtomicInteger();
+        final AtomicInteger reads = new AtomicInteger();
+        final CountDownLatch firstReadEnded = new CountDownLatch(1);
+        final Server etcd = NettyServerBuilder
+            .forPort(0)
+            .addService(new AuthGrpc.AuthImplBase() {
+                @Override
+                public void authenticate(final AuthenticateRequest request,
+                                         final StreamObserver<AuthenticateResponse> observer) {
+                    if (logins.incrementAndGet() > 1) {
+                        observer.onNext(AuthenticateResponse.newBuilder().setToken("token").build());
+                        observer.onCompleted();
+                    }
+                }
+            })
+            .addService(new KVGrpc.KVImplBase() {
+                @Override
+                public void range(final RangeRequest request, final StreamObserver<RangeResponse> observer) {
+                    if (reads.incrementAndGet() == 1) {
+                        ((ServerCallStreamObserver<RangeResponse>) observer).setOnCancelHandler(
+                            firstReadEnded::countDown);
+                        return;
+                    }
+                    observer.onNext(
+                        RangeResponse.newBuilder()
+                                     .setCount(1)
+                                     .addKvs(KeyValue.newBuilder()
+                                                     .setKey(request.getKey())
+                                                     .setValue(ByteString.copyFromUtf8("v1")))
+                                     .build());
+                    observer.onCompleted();
+                }
+            })
+            .build()
+            .start();
+        try {
+            final EtcdServerSettings settings = new EtcdServerSettings();
+            settings.setEndpoints("http://127.0.0.1:" + etcd.getPort());
+            settings.setNamespace("/skywalking/");
+            settings.setAuthentication(true);
+            settings.setUser("user");
+            settings.setPassword("password");
+            final EtcdConfigWatcherRegister register = new EtcdConfigWatcherRegister(settings);
+            register.setTimeoutMillis(2000L);
+
+            assertThrows(EtcdConfigException.class, () -> register.readConfig(Set.of("k1")));
+            assertEquals(1, logins.get());
+            assertEquals(0, reads.get());
+
+            assertThrows(EtcdConfigException.class, () -> register.readConfig(Set.of("k1")));
+            assertEquals(2, logins.get());
+            assertTrue(firstReadEnded.await(10, TimeUnit.SECONDS));
+
+            final Optional<ConfigTable> result = register.readConfig(Set.of("k1"));
+            assertTrue(result.isPresent());
+            assertEquals("v1", result.get().getItems().get(0).getValue());
+        } finally {
+            etcd.shutdownNow();
+        }
     }
 }
