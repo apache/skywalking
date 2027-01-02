@@ -41,8 +41,9 @@ metricsRules:
   - name: max_consumer_message_size
     exp: rocketmq_consumer_message_size.max(['cluster','topic','group'])
 
+  # The exporter sends one latency for each broker of the topic.
   - name: consumer_latency
-    exp: rocketmq_group_get_latency_by_storetime.sum(['cluster','topic','group'])
+    exp: rocketmq_group_get_latency_by_storetime.max(['cluster','topic','group'])
 
   - name: producer_tps
     exp: rocketmq_producer_tps.sum(['cluster','topic'])
