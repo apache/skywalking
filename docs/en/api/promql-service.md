@@ -76,6 +76,9 @@ service_cpm{service='$service', layer='$layer'} + service_cpm{service='$service'
 
 **Note: The operations between vectors require the same metric and labels, and don't support [Vector matching](https://prometheus.io/docs/prometheus/latest/querying/operators/#vector-matching).**
 
+When one side has no data, the result is empty. When both sides have data but a different number of series, the query fails
+with `bad_data`. Both also apply to the [comparison](#comparison-binary-operators) between two instant vectors.
+
 #### Comparison binary operators
 
 [Prometheus Docs Reference](https://prometheus.io/docs/prometheus/latest/querying/operators/#comparison-binary-operators)

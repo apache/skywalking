@@ -20,11 +20,13 @@ package org.apache.skywalking.promql.rt.parser;
 
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import lombok.SneakyThrows;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.apache.skywalking.oap.query.promql.entity.ErrorType;
 import org.apache.skywalking.oap.query.promql.entity.LabelValuePair;
 import org.apache.skywalking.oap.query.promql.entity.TimeValuePair;
 import org.apache.skywalking.oap.query.promql.handler.PromQLApiHandler;
@@ -57,6 +59,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 
 public class PromQLExprQueryVisitorTest {
@@ -539,5 +542,120 @@ public class PromQLExprQueryVisitorTest {
             Assertions.assertEquals(wantResultValues.get(i), result.getMetricDataList().get(i).getValues());
             Assertions.assertEquals(wantResultLabels.get(i), result.getMetricDataList().get(i).getMetric().getLabels());
         }
+    }
+
+    @Test
+    public void testMatrixBinaryAndCompareOpRejectMismatchedSeriesCount() throws Exception {
+        final String singleSeriesMetric = "promql_series_count_single_metric";
+        ValueColumnMetadata.INSTANCE.putIfAbsent(singleSeriesMetric, "value", Column.ValueDataType.LABELED_VALUE,
+                                                 0, DefaultScopeDefine.SERVICE);
+        try {
+            List<MetricsValues> twoSeries = mockLabeledMetricsValues();
+            List<MetricsValues> oneSeries = List.of(twoSeries.get(0));
+            Mockito.doReturn(twoSeries)
+                   .when(metricsQueryService)
+                   .readLabeledMetricsValues(
+                       argThat(cond -> cond != null && "http_requests_total".equals(cond.getName())),
+                       any(), any(Duration.class));
+            Mockito.doReturn(oneSeries)
+                   .when(metricsQueryService)
+                   .readLabeledMetricsValues(
+                       argThat(cond -> cond != null && singleSeriesMetric.equals(cond.getName())),
+                       any(), any(Duration.class));
+
+            for (String expression : matrixExpressions("http_requests_total", singleSeriesMetric)) {
+                ParseResult parseResult = visit(expression);
+                Assertions.assertEquals(ErrorType.BAD_DATA, parseResult.getErrorType(), expression);
+                Assertions.assertEquals(
+                    "The metric series count left does not match right.",
+                    parseResult.getErrorInfo(),
+                    expression);
+            }
+        } finally {
+            ValueColumnMetadata.INSTANCE.remove(singleSeriesMetric);
+        }
+    }
+
+    @Test
+    public void testMatrixBinaryAndCompareOpWithoutSeriesOnOneSide() throws Exception {
+        final String noSeriesMetric = "promql_no_series_metric";
+        ValueColumnMetadata.INSTANCE.putIfAbsent(noSeriesMetric, "value", Column.ValueDataType.LABELED_VALUE,
+                                                 0, DefaultScopeDefine.SERVICE);
+        try {
+            Mockito.doReturn(Collections.emptyList())
+                   .when(metricsQueryService)
+                   .readLabeledMetricsValues(
+                       argThat(cond -> cond != null && noSeriesMetric.equals(cond.getName())),
+                       any(), any(Duration.class));
+
+            assertEmptyResult(matrixExpressions("http_requests_total", noSeriesMetric));
+        } finally {
+            ValueColumnMetadata.INSTANCE.remove(noSeriesMetric);
+        }
+    }
+
+    @Test
+    public void testMatrixBinaryAndCompareOpWithoutValuesOnOneSide() throws Exception {
+        final String noValueMetric = "promql_no_value_metric";
+        ValueColumnMetadata.INSTANCE.putIfAbsent(noValueMetric, "value", Column.ValueDataType.COMMON_VALUE,
+                                                 0, DefaultScopeDefine.SERVICE);
+        try {
+            MetricsValues noValues = mockMetricsValues();
+            noValues.getValues().getValues().forEach(value -> value.setEmptyValue(true));
+            Mockito.doReturn(noValues)
+                   .when(metricsQueryService)
+                   .readMetricsValues(
+                       argThat(cond -> cond != null && noValueMetric.equals(cond.getName())),
+                       any(Duration.class));
+
+            assertEmptyResult(matrixExpressions("service_cpm", noValueMetric));
+            // two series with values, and one without
+            assertEmptyResult(matrixExpressions("http_requests_total", noValueMetric));
+        } finally {
+            ValueColumnMetadata.INSTANCE.remove(noValueMetric);
+        }
+    }
+
+    private List<String> matrixExpressions(String leftMetric, String rightMetric) {
+        return List.of(
+            leftMetric + "{service='serviceA', layer='GENERAL'} + "
+                + rightMetric + "{service='serviceA', layer='GENERAL'}",
+            rightMetric + "{service='serviceA', layer='GENERAL'} + "
+                + leftMetric + "{service='serviceA', layer='GENERAL'}",
+            leftMetric + "{service='serviceA', layer='GENERAL'} > "
+                + rightMetric + "{service='serviceA', layer='GENERAL'}",
+            rightMetric + "{service='serviceA', layer='GENERAL'} > "
+                + leftMetric + "{service='serviceA', layer='GENERAL'}",
+            leftMetric + "{service='serviceA', layer='GENERAL'} > bool "
+                + rightMetric + "{service='serviceA', layer='GENERAL'}",
+            rightMetric + "{service='serviceA', layer='GENERAL'} > bool "
+                + leftMetric + "{service='serviceA', layer='GENERAL'}"
+        );
+    }
+
+    @Test
+    public void testMatrixBinaryAndCompareOpWithEmptySeries() throws Exception {
+        Mockito.doReturn(Collections.emptyList())
+               .when(metricsQueryService)
+               .readLabeledMetricsValues(any(MetricsCondition.class), any(), any(Duration.class));
+        assertEmptyResult(matrixExpressions("http_requests_total", "http_requests_total"));
+    }
+
+    private void assertEmptyResult(List<String> expressions) {
+        for (String expression : expressions) {
+            ParseResult parseResult = visit(expression);
+            Assertions.assertEquals(ParseResultType.METRICS_RANGE, parseResult.getResultType(), expression);
+            Assertions.assertNull(parseResult.getErrorInfo(), expression);
+            Assertions.assertTrue(((MetricsRangeResult) parseResult).getMetricDataList().isEmpty(), expression);
+        }
+    }
+
+    private ParseResult visit(String expression) {
+        PromQLLexer lexer = new PromQLLexer(CharStreams.fromString(expression));
+        PromQLParser parser = new PromQLParser(new CommonTokenStream(lexer));
+        PromQLExprQueryVisitor visitor = new PromQLExprQueryVisitor(
+            metricsQueryService, recordQueryService, aggregationQueryService, duration,
+            PromQLApiHandler.QueryType.RANGE);
+        return visitor.visit(parser.expression());
     }
 }
