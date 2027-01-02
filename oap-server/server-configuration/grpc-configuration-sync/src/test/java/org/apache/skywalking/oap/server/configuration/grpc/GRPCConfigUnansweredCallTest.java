@@ -21,10 +21,12 @@ package org.apache.skywalking.oap.server.configuration.grpc;
 import io.grpc.Server;
 import io.grpc.netty.NettyServerBuilder;
 import io.grpc.stub.StreamObserver;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.skywalking.oap.server.configuration.api.ConfigChangeWatcher;
 import org.apache.skywalking.oap.server.configuration.api.GroupConfigChangeWatcher;
 import org.apache.skywalking.oap.server.configuration.service.Config;
@@ -42,16 +44,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * The server leaves one call without an answer and answers all the others. The sync has to go on after it, and the
- * values read before have to stay until then.
+ * values read before have to stay until then. That call comes after the first value has arrived, so a slow first
+ * call, which can exceed the short deadline of this test, is only repeated.
  */
 public class GRPCConfigUnansweredCallTest {
-    private static final int UNANSWERED_CALL = 2;
-
-    private final AtomicInteger calls = new AtomicInteger();
-    private final AtomicInteger groupCalls = new AtomicInteger();
-    private final Map<String, String> changes = new ConcurrentHashMap<>();
-    private volatile boolean singleUnanswered;
-    private volatile boolean groupUnanswered;
+    private final AtomicBoolean leaveCallUnanswered = new AtomicBoolean();
+    private final AtomicBoolean leaveGroupCallUnanswered = new AtomicBoolean();
+    private final List<String> changes = new CopyOnWriteArrayList<>();
+    private volatile int version = 1;
     private Server server;
     private GRPCConfigWatcherRegister register;
 
@@ -75,41 +75,44 @@ public class GRPCConfigUnansweredCallTest {
     @Test
     @Timeout(20)
     public void shouldReadSingleConfigAfterAnUnansweredCall() throws Exception {
-        singleUnanswered = true;
         final SingleWatcher watcher = new SingleWatcher();
         register.registerConfigChangeWatcher(watcher);
         register.start();
 
-        awaitCalls(calls, UNANSWERED_CALL);
-        assertEquals("value-1", watcher.value());
+        awaitChange("value-1");
+        leaveNextUnanswered(leaveCallUnanswered);
 
-        awaitChange("single", "value-3");
-        assertEquals("value-3", watcher.value());
+        version = 2;
+        awaitChange("value-2");
+        assertEquals(List.of("value-1", "value-2"), changes);
+        assertEquals("value-2", watcher.value());
     }
 
     @Test
     @Timeout(20)
     public void shouldReadGroupConfigAfterAnUnansweredCall() throws Exception {
-        groupUnanswered = true;
         final GroupWatcher watcher = new GroupWatcher();
         register.registerConfigChangeWatcher(watcher);
         register.start();
 
-        awaitCalls(groupCalls, UNANSWERED_CALL);
-        assertEquals(Map.of("item", "value-1"), watcher.groupItems());
+        awaitChange("value-1");
+        leaveNextUnanswered(leaveGroupCallUnanswered);
 
-        awaitChange("group", "value-3");
-        assertEquals(Map.of("item", "value-3"), watcher.groupItems());
+        version = 2;
+        awaitChange("value-2");
+        assertEquals(List.of("value-1", "value-2"), changes);
+        assertEquals(Map.of("item", "value-2"), watcher.groupItems());
     }
 
-    private void awaitCalls(final AtomicInteger counter, final int expected) throws InterruptedException {
-        while (counter.get() < expected) {
+    private void leaveNextUnanswered(final AtomicBoolean unanswered) throws InterruptedException {
+        unanswered.set(true);
+        while (unanswered.get()) {
             TimeUnit.MILLISECONDS.sleep(20);
         }
     }
 
-    private void awaitChange(final String watcher, final String expected) throws InterruptedException {
-        while (!expected.equals(changes.get(watcher))) {
+    private void awaitChange(final String expected) throws InterruptedException {
+        while (!changes.contains(expected)) {
             TimeUnit.MILLISECONDS.sleep(20);
         }
     }
@@ -118,15 +121,12 @@ public class GRPCConfigUnansweredCallTest {
         @Override
         public void call(final ConfigurationRequest request,
                          final StreamObserver<ConfigurationResponse> responseObserver) {
-            final int call = calls.incrementAndGet();
-            if (singleUnanswered && call == UNANSWERED_CALL) {
+            if (leaveCallUnanswered.compareAndSet(true, false)) {
                 return;
             }
-            // Only the calls up to the one after the unanswered call bring a new value.
-            final int version = Math.min(call, UNANSWERED_CALL + 1);
             responseObserver.onNext(ConfigurationResponse.newBuilder()
                                                          .setUuid("uuid-" + version)
-                                                         .addConfigTable(config("test-module.grpc.single", version))
+                                                         .addConfigTable(config("test-module.grpc.single"))
                                                          .build());
             responseObserver.onCompleted();
         }
@@ -134,22 +134,20 @@ public class GRPCConfigUnansweredCallTest {
         @Override
         public void callGroup(final ConfigurationRequest request,
                               final StreamObserver<GroupConfigurationResponse> responseObserver) {
-            final int call = groupCalls.incrementAndGet();
-            if (groupUnanswered && call == UNANSWERED_CALL) {
+            if (leaveGroupCallUnanswered.compareAndSet(true, false)) {
                 return;
             }
-            final int version = Math.min(call, UNANSWERED_CALL + 1);
             responseObserver.onNext(
                 GroupConfigurationResponse.newBuilder()
                                           .setUuid("uuid-" + version)
                                           .addGroupConfigTable(GroupConfigItems.newBuilder()
                                                                                .setGroupName("test-module.grpc.group")
-                                                                               .addItems(config("item", version)))
+                                                                               .addItems(config("item")))
                                           .build());
             responseObserver.onCompleted();
         }
 
-        private Config config(final String name, final int version) {
+        private Config config(final String name) {
             return Config.newBuilder().setName(name).setValue("value-" + version).build();
         }
     }
@@ -164,7 +162,7 @@ public class GRPCConfigUnansweredCallTest {
         @Override
         public void notify(final ConfigChangeEvent event) {
             value = event.getNewValue();
-            changes.put("single", String.valueOf(value));
+            changes.add(String.valueOf(value));
         }
 
         @Override
@@ -188,7 +186,7 @@ public class GRPCConfigUnansweredCallTest {
                 } else {
                     items.put(name, event.getNewValue());
                 }
-                changes.put("group", String.valueOf(event.getNewValue()));
+                changes.add(String.valueOf(event.getNewValue()));
             });
         }
 
