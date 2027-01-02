@@ -67,14 +67,16 @@ metricsRules:
     exp: pg_stat_database_temp_files.sum(['service_instance_id','host_name']).rate('PT1M')
 
   ## checkpoint
+  # PostgreSQL 17 moved these counters from pg_stat_bgwriter to pg_stat_checkpointer, and counts the restartpoints of a
+  # standby on their own. A server sends one of the two, and '+' takes an EMPTY family as identity.
   - name: checkpoint_write_time_rate
-    exp: pg_stat_bgwriter_checkpoint_write_time_total.rate('PT1M').sum(['service_instance_id','host_name'])
+    exp: (pg_stat_bgwriter_checkpoint_write_time_total + pg_stat_checkpointer_write_time_total).rate('PT1M').sum(['service_instance_id','host_name'])
   - name: checkpoint_sync_time_rate
-    exp: pg_stat_bgwriter_checkpoint_sync_time_total.rate('PT1M').sum(['service_instance_id','host_name'])
+    exp: (pg_stat_bgwriter_checkpoint_sync_time_total + pg_stat_checkpointer_sync_time_total).rate('PT1M').sum(['service_instance_id','host_name'])
   - name: checkpoint_req_rate
-    exp: pg_stat_bgwriter_checkpoints_req_total.rate('PT1M').sum(['service_instance_id','host_name'])
+    exp: (pg_stat_bgwriter_checkpoints_req_total + pg_stat_checkpointer_num_requested_total + pg_stat_checkpointer_restartpoints_req_total).rate('PT1M').sum(['service_instance_id','host_name'])
   - name: checkpoints_timed_rate
-    exp: pg_stat_bgwriter_checkpoints_timed_total.rate('PT1M').sum(['service_instance_id','host_name'])
+    exp: (pg_stat_bgwriter_checkpoints_timed_total + pg_stat_checkpointer_num_timed_total + pg_stat_checkpointer_restartpoints_timed_total).rate('PT1M').sum(['service_instance_id','host_name'])
 
   ## conflicts and deadlocks
   - name: conflicts_rate
@@ -83,13 +85,26 @@ metricsRules:
     exp: pg_stat_database_deadlocks.sum(['service_instance_id','host_name']).rate('PT1M')
 
   ## buffers
+  # PostgreSQL 17 moved the two counters of the backends from pg_stat_bgwriter to pg_stat_io, which has rows for each
+  # kind of process. 16 sends both, so its pg_stat_io is left out. Since 18, one operation can cover several blocks, so
+  # the buffers come from the bytes, which 17 doesn't send. A product with an EMPTY family is EMPTY.
   - name: buffers_checkpoint
-    exp: pg_stat_bgwriter_buffers_checkpoint_total.rate('PT1M').sum(['service_instance_id','host_name'])
+    exp: (pg_stat_bgwriter_buffers_checkpoint_total + pg_stat_checkpointer_buffers_written_total).rate('PT1M').sum(['service_instance_id','host_name'])
   - name: buffers_clean
     exp: pg_stat_bgwriter_buffers_clean_total.rate('PT1M').sum(['service_instance_id','host_name'])
   - name: buffers_backend_fsync
-    exp: pg_stat_bgwriter_buffers_backend_fsync_total.rate('PT1M').sum(['service_instance_id','host_name'])
+    exp: >
+      pg_stat_bgwriter_buffers_backend_fsync_total.rate('PT1M').sum(['service_instance_id','host_name'])
+      + pg_stat_io_fsyncs_total.tagEqual('object','relation').tagNotMatch('backend_type','checkpointer|background writer').sum(['service_instance_id','host_name']).rate('PT1M')
+      * pg_static.tagNotMatch('short_version','16[.].*').max(['service_instance_id','host_name'])
   - name: buffers_alloc
     exp: pg_stat_bgwriter_buffers_alloc_total.rate('PT1M').sum(['service_instance_id','host_name'])
   - name: buffers_backend
-    exp: pg_stat_bgwriter_buffers_backend_total.rate('PT1M').sum(['service_instance_id','host_name'])
+    exp: >
+      pg_stat_bgwriter_buffers_backend_total.rate('PT1M').sum(['service_instance_id','host_name'])
+      + (pg_stat_io_writes_total.tagEqual('object','relation').tagNotMatch('backend_type','checkpointer|background writer').sum(['service_instance_id','host_name'])
+      + pg_stat_io_extends_total.tagEqual('object','relation').tagNotMatch('backend_type','checkpointer|background writer').sum(['service_instance_id','host_name'])).rate('PT1M')
+      * pg_static.tagMatch('short_version','17[.].*').max(['service_instance_id','host_name'])
+      + (pg_stat_io_write_bytes_total.tagEqual('object','relation').tagNotMatch('backend_type','checkpointer|background writer').sum(['service_instance_id','host_name'])
+      + pg_stat_io_extend_bytes_total.tagEqual('object','relation').tagNotMatch('backend_type','checkpointer|background writer').sum(['service_instance_id','host_name'])).rate('PT1M')
+      .safeDiv(pg_settings_block_size.max(['service_instance_id','host_name']))
