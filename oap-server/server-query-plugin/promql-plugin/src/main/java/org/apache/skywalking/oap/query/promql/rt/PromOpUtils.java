@@ -77,8 +77,8 @@ public class PromOpUtils {
     }
 
     /**
-     * A labeled metric without data has no series, any other metric has one series without values. An operation with
-     * such a side has an empty result, as in Prometheus.
+     * A metric without data has no series, or only series without values. An operation with such a side has an empty
+     * result, as in Prometheus.
      */
     private static boolean hasNoData(final MetricsRangeResult matrix) {
         return matrix.getMetricDataList().stream().allMatch(data -> data.getValues().isEmpty());

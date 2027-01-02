@@ -609,6 +609,8 @@ public class PromQLExprQueryVisitorTest {
                        any(Duration.class));
 
             assertEmptyResult(matrixExpressions("service_cpm", noValueMetric));
+            // two series with values, and one without
+            assertEmptyResult(matrixExpressions("http_requests_total", noValueMetric));
         } finally {
             ValueColumnMetadata.INSTANCE.remove(noValueMetric);
         }

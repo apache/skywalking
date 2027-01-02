@@ -294,6 +294,33 @@ class PromQLApiHandlerValidationTest {
     }
 
     @Test
+    void operationWithoutDataOnOneSideIsEmpty() throws Exception {
+        when(metricsQueryService.readMetricsValues(any(MetricsCondition.class), any(Duration.class)))
+            .thenAnswer(invocation -> metricValues(invocation.getArgument(1), 1));
+        final String metric = "service_cpm{service='serviceA', layer='GENERAL'}";
+        // every value is 1, so the comparison leaves none
+        final String ratio = "(" + metric + " > 5) / " + metric;
+
+        for (String query : List.of(ratio, ratio + " * 100", "100 * (" + ratio + ")", "sum(" + ratio + ")",
+                                    metric + " - " + ratio)) {
+            assertEmptyData("vector", handler.query(query, Optional.of("2023-02-20T12:00:00Z"), Optional.empty()));
+            assertEmptyData("matrix", handler.query_range(
+                query, "2023-02-20T12:00:00Z", "2023-02-20T12:02:00Z", Optional.empty(), Optional.empty()));
+        }
+        assertEmptyData("matrix", handler.query(
+            "(" + metric + "[5m] > 5) / " + metric + "[5m]",
+            Optional.of("2023-02-20T12:00:00Z"), Optional.empty()));
+    }
+
+    private static void assertEmptyData(String resultType, HttpResponse httpResponse) throws Exception {
+        final JsonNode response = body(httpResponse);
+        assertEquals("success", response.path("status").asText(), response.toString());
+        assertEquals(resultType, response.path("data").path("resultType").asText(), response.toString());
+        assertTrue(response.path("data").path("result").isArray(), response.toString());
+        assertEquals(0, response.path("data").path("result").size(), response.toString());
+    }
+
+    @Test
     void comparisonAfterArithmeticKeepsFinalResponseFormatting() throws Exception {
         when(metricsQueryService.readMetricsValues(any(MetricsCondition.class), any(Duration.class)))
             .thenAnswer(invocation -> metricValues(invocation.getArgument(1), 1));
