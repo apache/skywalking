@@ -28,6 +28,9 @@ import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import lombok.AccessLevel;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.configuration.api.ConfigTable;
 import org.apache.skywalking.oap.server.configuration.api.FetchingConfigWatcherRegister;
@@ -38,6 +41,12 @@ import org.apache.skywalking.oap.server.library.util.StringUtil;
 public class EtcdConfigWatcherRegister extends FetchingConfigWatcherRegister {
 
     private final KV client;
+    /**
+     * All dynamic configurations are synced by one thread, so without a limit, one call that is never answered stops
+     * the sync for as long as the connection lives.
+     */
+    @Setter(AccessLevel.PACKAGE)
+    private long timeoutMillis = TimeUnit.SECONDS.toMillis(30);
 
     public EtcdConfigWatcherRegister(EtcdServerSettings setting) {
         super(setting.getPeriod());
@@ -55,12 +64,18 @@ public class EtcdConfigWatcherRegister extends FetchingConfigWatcherRegister {
         client = builder.build().getKVClient();
     }
 
+    EtcdConfigWatcherRegister(final int period, final KV client) {
+        super(period);
+        this.client = client;
+    }
+
     @Override
     public Optional<ConfigTable> readConfig(final Set<String> keys) {
         ConfigTable table = new ConfigTable();
         keys.forEach(e -> {
             try {
-                GetResponse response = client.get(ByteSequence.from(e, Charset.defaultCharset())).get();
+                GetResponse response = client.get(ByteSequence.from(e, Charset.defaultCharset()))
+                                             .get(timeoutMillis, TimeUnit.MILLISECONDS);
 
                 if (0 == response.getCount()) {
                     table.add(new ConfigTable.ConfigItem(e, null));
@@ -90,7 +105,8 @@ public class EtcdConfigWatcherRegister extends FetchingConfigWatcherRegister {
                                         .withPrefix(ByteSequence.from(groupKey, Charset.defaultCharset()))
                                         .build();
             try {
-                GetResponse response = client.get(ByteSequence.from(groupKey, Charset.defaultCharset()), option).get();
+                GetResponse response = client.get(ByteSequence.from(groupKey, Charset.defaultCharset()), option)
+                                             .get(timeoutMillis, TimeUnit.MILLISECONDS);
                 if (0 != response.getCount()) {
                     List<KeyValue> groupItemKeys = response.getKvs();
                     if (groupItemKeys != null) {
