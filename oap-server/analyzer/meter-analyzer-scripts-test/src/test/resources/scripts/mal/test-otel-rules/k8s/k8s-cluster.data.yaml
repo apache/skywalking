@@ -87,11 +87,24 @@ input:
         cluster: test-cluster
         remove: test-value
       value: 1.0
+  kube_namespace_created:
+    - labels:
+        cluster: test-cluster
+        namespace: test-namespace
+        remove: test-value
+      value: 1700000000.0
   kube_deployment_labels:
     - labels:
         cluster: test-cluster
         remove: test-value
       value: 1.0
+  kube_deployment_created:
+    - labels:
+        cluster: test-cluster
+        namespace: test-namespace
+        deployment: test-value
+        remove: test-value
+      value: 1700000000.0
   kube_deployment_status_condition:
     - labels:
         cluster: test-cluster
@@ -113,11 +126,25 @@ input:
         cluster: test-cluster
         remove: test-value
       value: 1.0
+  kube_statefulset_created:
+    - labels:
+        cluster: test-cluster
+        namespace: test-namespace
+        statefulset: test-value
+        remove: test-value
+      value: 1700000000.0
   kube_daemonset_labels:
     - labels:
         cluster: test-cluster
         remove: test-value
       value: 1.0
+  kube_daemonset_created:
+    - labels:
+        cluster: test-cluster
+        namespace: test-namespace
+        daemonset: test-value
+        remove: test-value
+      value: 1700000000.0
   kube_service_info:
     - labels:
         cluster: test-cluster

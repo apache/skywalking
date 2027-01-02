@@ -60,21 +60,24 @@ metricsRules:
   - name: node_status
     exp: kube_node_status_condition.valueEqual(1).tagMatch('status' , 'true|unknown').sum(['cluster' , 'node' ,'condition'])
 
+  # The namespaces, Deployments, StatefulSets and DaemonSets are counted by their kube_*_created series, one for each
+  # object. Since 2.10.0, kube-state-metrics sends the kube_*_labels series only for the resources that its
+  # --metric-labels-allowlist names.
   - name: namespace_total
-    exp: kube_namespace_labels.sum(['cluster'])
+    exp: kube_namespace_created.count(['cluster' , 'namespace'])
 
   - name: deployment_total
-    exp: kube_deployment_labels.sum(['cluster'])
+    exp: kube_deployment_created.count(['cluster' , 'namespace' , 'deployment']).sum(['cluster'])
   - name: deployment_status
     exp: kube_deployment_status_condition.valueEqual(1).tagMatch('condition' , 'Available').sum(['cluster' , 'deployment' , 'namespace' ,'condition' , 'status']).tag({tags -> tags.remove('condition')})
   - name: deployment_spec_replicas
     exp: kube_deployment_spec_replicas.sum(['cluster' , 'deployment' , 'namespace'])
 
   - name: statefulset_total
-    exp: kube_statefulset_labels.sum(['cluster'])
+    exp: kube_statefulset_created.count(['cluster' , 'namespace' , 'statefulset']).sum(['cluster'])
 
   - name: daemonset_total
-    exp: kube_daemonset_labels.sum(['cluster'])
+    exp: kube_daemonset_created.count(['cluster' , 'namespace' , 'daemonset']).sum(['cluster'])
 
   - name: service_total
     exp: kube_service_info.sum(['cluster'])
