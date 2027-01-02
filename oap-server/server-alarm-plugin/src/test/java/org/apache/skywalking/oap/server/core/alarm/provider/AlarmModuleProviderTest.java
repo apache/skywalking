@@ -25,8 +25,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.apache.skywalking.oap.server.configuration.api.ConfigurationModule;
+import org.apache.skywalking.oap.server.configuration.api.DynamicConfigurationService;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.alarm.AlarmHttpDeliveryMetrics;
 import org.apache.skywalking.oap.server.core.alarm.AlarmModule;
@@ -50,9 +52,12 @@ import org.mockito.ArgumentCaptor;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -110,6 +115,35 @@ public class AlarmModuleProviderTest {
         assertInstanceOf(AlarmHttpDeliveryMetrics.class, metricsCaptor.getValue());
         assertSame(noop, ReflectUtil.getInternalState(metricsCaptor.getValue(), "metricsCreator"));
         verify(handler).init(any());
+    }
+
+    @Test
+    public void ignoredMetricsCountersAreBoundBeforeTheRulesCanBeLoaded() throws Exception {
+        final ModuleManager manager = mock(ModuleManager.class);
+        final ModuleProviderHolder holder = mock(ModuleProviderHolder.class);
+        final ModuleServiceHolder services = mock(ModuleServiceHolder.class);
+        final DynamicConfigurationService configurationService = mock(DynamicConfigurationService.class);
+        when(manager.find(TelemetryModule.NAME)).thenReturn(holder);
+        when(manager.find(ConfigurationModule.NAME)).thenReturn(holder);
+        when(holder.provider()).thenReturn(services);
+        when(services.getService(MetricsCreator.class)).thenReturn(new MetricsCreatorNoop());
+        when(services.getService(DynamicConfigurationService.class)).thenReturn(configurationService);
+        moduleProvider.setManager(manager);
+
+        final AlarmRulesWatcher rulesWatcher = moduleProvider.getAlarmRulesWatcher();
+        final IgnoredMetricsCounters unbound = ReflectUtil.getInternalState(rulesWatcher, "ignoredMetricsCounters");
+        final AtomicReference<IgnoredMetricsCounters> atRegistration = new AtomicReference<>();
+        doAnswer(invocation -> {
+            atRegistration.set(ReflectUtil.getInternalState(rulesWatcher, "ignoredMetricsCounters"));
+            return null;
+        }).when(configurationService).registerConfigChangeWatcher(rulesWatcher);
+
+        moduleProvider.start();
+
+        assertNotNull(atRegistration.get());
+        assertNotSame(unbound, atRegistration.get());
+        final NotifyHandler handler = ReflectUtil.getInternalState(moduleProvider, "notifyHandler");
+        assertSame(atRegistration.get(), ReflectUtil.getInternalState(handler, "ignoredMetricsCounters"));
     }
 
     @Test

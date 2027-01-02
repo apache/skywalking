@@ -12,7 +12,9 @@ There are two approaches in which SkyWalking supports endpoint grouping:
 1. Endpoint name grouping by OpenAPI definitions.
 2. Endpoint name grouping by custom configurations.
 
-Both grouping approaches can work together in sequence.
+Both grouping approaches can work together in sequence. The OpenAPI definitions are tried first.
+The custom configurations are only tried for the endpoints that no definition matches.
+If [HTTP Restful URI recognition](../ai-pipeline/http-restful-uri-pattern.md) is set up, its patterns are only tried after both.
 
 ## Endpoint name grouping by OpenAPI definitions
 The OpenAPI definitions are documents based on the [OpenAPI Specification (OAS)](https://www.openapis.org/), which is used to define a standard, language-agnostic interface for HTTP APIs.
@@ -67,7 +69,24 @@ We recommend designing the API path as clearly as possible. If the API path is f
 2. The path with fewer variables.
    E.g. In the case of `/products/{var1}/{var2} and /products/{var1}/abc`, endpoint name `/products/123/abc` will match the second one.
 3. If the paths have the same number of variables, the longest path is matched, and the vars are considered to be `1`.
-   E.g. In the case of `/products/abc/{var1} and products/{var12345}/ef`, endpoint name `/products/abc/ef` will match the first one, because `length("abc") = 3` is larger than `length("ef") = 2`.
+   E.g. In the case of `/products/abc/{var1} and /products/{var12345}/ef`, endpoint name `/products/abc/ef` will match the first one, because `length("abc") = 3` is larger than `length("ef") = 2`.
+
+### Variable in the first level of the path
+A variable can be in any level of the path, including the first one. E.g. `/{tenant}/orders/{id}` groups `GET:/acme/orders/123` as `GET:/{tenant}/orders/{id}`.
+
+Such a path matches every endpoint of the service that has the same form, including those that are not in the definitions.
+E.g. `/{id}` groups `GET:/123` as `GET:/{id}`, but also `GET:/login`. To keep `GET:/login` separate, add the path `/login` with its method to the definitions.
+It is matched first, because it is the exact path.
+
+### Impact of changed endpoint names
+The rules apply when OAP receives the data. If you add or change a definition and an endpoint gets another name, only the new data is stored under the new name.
+The same happens when you upgrade OAP from a version before 11.2.0 and a definition has a variable in the first level of a path, because these versions ignored such paths.
+
+- The data stored before is not renamed. The metrics of the endpoint can still be queried under the old name until their [TTL](ttl.md) is over.
+- An [alarm rule](backend-alarm.md) that selects the endpoint by its old name, e.g. in `include-names`, doesn't match it anymore. Change the rule to the new name.
+- Dashboards and queries that use the old name don't show the new data. Change them to the new name, too.
+- All endpoints with the same new name share their metrics. E.g. the metrics of `GET:/{id}` include the requests to `GET:/login`, unless `/login` is in the definitions.
+
 ### Examples
 If we have an OpenAPI definition doc `productAPI-v2.yaml` in directory `serviceB`, it will look like this:
 ```yaml
@@ -276,11 +295,11 @@ Here are some use cases:
    |-----|-----|-----|-----|-----|-----|-----|
    | `GET:/products` | serviceB | default | default | default | true | `GET:/products` |
    | `GET:/products/asia/cn` | serviceB | default | default | default | true | `GET:/products/{region}/{country}` |
-   | `GET:/products/123` | serviceB | default | default | default |  true | `GET:/products{id}` |
+   | `GET:/products/123` | serviceB | default | default | default |  true | `GET:/products/{id}` |
    | `GET:/products/123/abc/efg` | serviceB | default | default | default |  false | `GET:/products/123/abc/efg` | 
    | `<GET>:/products/123` | serviceB | default | default | default | false | `<GET>:/products/123`|
    | `GET:/products/123` | serviceC | default | default | default | false | `GET:/products/123` |
-   | `GET:/products/123` | serviceC | serviceC | default | default | true | `GET:/products/123` |
+   | `GET:/products/123` | serviceC | serviceC | default | default | true | `GET:/products/{id}` |
    | `<GET>:/products/123` | serviceB | default | `<${METHOD}>:${PATH}` | `<${METHOD}>:${PATH}` | true | `<GET>:/products/{id}` |
    | `GET:/products/123` | serviceB | default | default | `${PATH}:<${METHOD}>` | true | `/products/{id}:<GET>` |
    | `/products/123:<GET>` | serviceB | default | `${PATH}:<${METHOD}>` | default | true | `GET:/products/{id}` |

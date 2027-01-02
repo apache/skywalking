@@ -87,7 +87,7 @@ public class WechatHookCallback extends HttpAlarmCallback {
             }
             for (final var url : setting.getWebhooks()) {
                 for (final var alarmMessage : messages) {
-                    final var requestBody = String.format(template, alarmMessage.getAlarmMessage());
+                    final var requestBody = String.format(template, escapeJsonString(alarmMessage.getAlarmMessage()));
                     try {
                         post(hookName, url, requestBody, Map.of());
                     } catch (Exception e) {

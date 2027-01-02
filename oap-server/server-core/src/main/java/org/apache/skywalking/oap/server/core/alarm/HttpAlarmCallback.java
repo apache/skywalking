@@ -18,6 +18,8 @@
 
 package org.apache.skywalking.oap.server.core.alarm;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -38,6 +40,8 @@ import java.util.Objects;
 import java.util.Optional;
 
 public abstract class HttpAlarmCallback implements AlarmCallback {
+    private static final Gson JSON_STRING_WRITER = new GsonBuilder().disableHtmlEscaping().create();
+
     private final HttpClient httpClient;
 
     private final Duration timeout;
@@ -69,6 +73,19 @@ public abstract class HttpAlarmCallback implements AlarmCallback {
             .followRedirects(HttpClient.Redirect.NORMAL)
             .connectTimeout(connectTimeout)
             .build();
+    }
+
+    /**
+     * Escape {@code text} for the inside of a JSON string, without the quotes around it. A hook whose text template
+     * is a JSON document puts the alarm text into its {@code %s} with this, so a quote, a backslash or a line break
+     * of a rule's message or an entity name stays text instead of changing or breaking the document.
+     */
+    protected static String escapeJsonString(final String text) {
+        if (text == null) {
+            return null;
+        }
+        final String quoted = JSON_STRING_WRITER.toJson(text);
+        return quoted.substring(1, quoted.length() - 1);
     }
 
     /**

@@ -34,6 +34,7 @@
         <module>library-client</module>
         <module>library-elasticsearch-client</module>
         <module>library-kubernetes-support</module>
+        <module>library-consul-support</module>
         <module>library-async-profiler-jfr-parser</module>
         <module>library-pprof-parser</module>
         <module>library-integration-test</module>

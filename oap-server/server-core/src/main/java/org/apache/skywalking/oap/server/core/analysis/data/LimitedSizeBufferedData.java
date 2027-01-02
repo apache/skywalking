@@ -20,8 +20,8 @@ package org.apache.skywalking.oap.server.core.analysis.data;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedList;
 import java.util.List;
+import java.util.PriorityQueue;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.topn.TopN;
 
@@ -30,7 +30,7 @@ import org.apache.skywalking.oap.server.core.analysis.topn.TopN;
  * each {@link TopN} which grouped by entityId and timeBucket.
  */
 public class LimitedSizeBufferedData<STORAGE_DATA extends TopN> implements BufferedData<STORAGE_DATA> {
-    private final HashMap<String, LinkedList<STORAGE_DATA>> data;
+    private final HashMap<String, PriorityQueue<STORAGE_DATA>> data;
     private final int limitedSize;
 
     public LimitedSizeBufferedData(int limitedSize) {
@@ -40,36 +40,17 @@ public class LimitedSizeBufferedData<STORAGE_DATA extends TopN> implements Buffe
 
     @Override
     public void accept(final STORAGE_DATA data) {
-        final String topGroupKey = data.getEntityId() + TimeBucket.getMinuteTimeBucket(data.getTimestamp());
-        LinkedList<STORAGE_DATA> storageDataList = this.data.get(topGroupKey);
-        if (storageDataList == null) {
-            storageDataList = new LinkedList<>();
-            this.data.put(topGroupKey, storageDataList);
-        }
-
-        if (storageDataList.size() < limitedSize) {
-            storageDataList.add(data);
+        if (limitedSize <= 0) {
             return;
         }
-
-        for (int i = 0; i < storageDataList.size(); i++) {
-            STORAGE_DATA storageData = storageDataList.get(i);
-            if (data.compareTo(storageData) <= 0) {
-                if (i == 0) {
-                    // input data is less than the smallest in top N list, ignore
-                } else {
-                    // Remove the smallest in top N list
-                    // add the current data into the right position
-                    storageDataList.add(i, data);
-                    storageDataList.removeFirst();
-                }
-                return;
-            }
+        final String topGroupKey = data.getEntityId() + TimeBucket.getMinuteTimeBucket(data.getTimestamp());
+        final PriorityQueue<STORAGE_DATA> records = this.data.computeIfAbsent(topGroupKey, key -> new PriorityQueue<>());
+        if (records.size() < limitedSize) {
+            records.offer(data);
+        } else if (data.compareTo(records.peek()) > 0) {
+            records.poll();
+            records.offer(data);
         }
-
-        // Add the data as biggest in top N list
-        storageDataList.addLast(data);
-        storageDataList.removeFirst();
     }
 
     @Override

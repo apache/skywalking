@@ -129,8 +129,10 @@ The following steps show how to add a log panel.
 1. Choose `Logs` chart.
 2. Set the `Line limit` value (The max number of logs to return in a query) and `Order` value (Determines the sort order of logs).
 3. Add LogQL expressions, use the variables configured above for the labels and searching keyword.
-`service_instance` & `endpoint` variable ref should use raw [variable-format-options](https://grafana.com/docs/grafana/latest/dashboards/variables/variable-syntax/#advanced-variable-format-options)
-to prevent it value be escaped.
+Put the `service_instance` and `endpoint` variables in backticks and use the raw [format](https://grafana.com/docs/grafana/latest/dashboards/variables/variable-syntax/#advanced-variable-format-options),
+such as ``{service="$service", endpoint=`${endpoint:raw}`}``. Without the raw format, Grafana escapes characters such as `.` and `{`
+in the value, and no log is found. In double quotes, a double quote in the raw value ends it too early, and
+a `\t` or `\n` in it is read as an escape.
 4. Test query and save the panel.
 <img src="https://skywalking.apache.org/screenshots/9.6.0/logql/grafana-logs-panel.jpg"/>
 

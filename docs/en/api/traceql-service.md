@@ -278,8 +278,10 @@ GET /api/search
 | spss        | Spans listed per span set. Default: 3           | yes            |
 
 Every datasource lists only the spans that matched the query in each `spanSets` entry, re-evaluated in memory against
-the same conditions the storage applied, and caps the list at `spss`; `matched` counts every matching span. Each trace
-also carries `serviceStats`, the span and error counts per service over the whole trace.
+the same conditions the storage applied, and caps the list at `spss`; `matched` counts every matching span. The `name`
+of a listed span is its own, the same as in the trace opened by its ID. `rootTraceName` is the name of the root span, or
+of another span of the trace when OAP has no root span for it. Each trace also carries `serviceStats`, the span and error
+counts per service over the whole trace.
 
 **Example**:
 ```text
@@ -301,6 +303,7 @@ GET /zipkin/api/search?q={resource.service.name="frontend"}&start=1640000000&end
           "spans": [
             {
               "spanID": "6fa14d18315e51e5",
+              "name": "get /api",
               "startTimeUnixNano": "1772160307932668000",
               "durationNanos": "875000",
               "attributes": [
@@ -332,6 +335,7 @@ GET /zipkin/api/search?q={resource.service.name="frontend"}&start=1640000000&end
             },
             {
               "spanID": "a52810585ca5a24e",
+              "name": "get",
               "startTimeUnixNano": "1772160307930948000",
               "durationNanos": "2907000",
               "attributes": [
@@ -363,6 +367,7 @@ GET /zipkin/api/search?q={resource.service.name="frontend"}&start=1640000000&end
             },
             {
               "spanID": "72f277edac0b77f5",
+              "name": "post /",
               "startTimeUnixNano": "1772160307930523000",
               "durationNanos": "3531000",
               "attributes": [

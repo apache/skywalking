@@ -40,6 +40,8 @@ When creating an On CPU Profiling task, you need to specify which eligible proce
 3. **Start Time**: Whether the current task needs to be executed immediately or at a future point in time.
 4. **Duration**: The execution time of the current profiling task.
 
+A task is refused when its time range overlaps with another task of the same service and profiling type, even if the two tasks have different labels.
+
 The eBPF agent would periodically request from the OAP whether there are any eligible tasks among all the processes collected by the current eBPF agent. 
 When the eBPF agent receives a task, it would start the profiling task with the process.
 

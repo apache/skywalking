@@ -24,6 +24,7 @@ import org.kiwiproject.consul.ConsulException;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.skywalking.library.consul.RetryingConsulFailoverStrategy;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.cluster.ClusterCoordinator;
 import org.apache.skywalking.oap.server.core.cluster.ClusterModule;
@@ -40,6 +41,7 @@ import org.apache.skywalking.oap.server.library.util.ConnectUtils;
  * Use consul to manage all service instances in SkyWalking cluster.
  */
 public class ClusterModuleConsulProvider extends ModuleProvider {
+    private static final long FAILED_SERVER_TIMEOUT_MILLIS = 5000;
 
     private ClusterModuleConsulConfig config;
     private Consul client;
@@ -88,10 +90,14 @@ public class ClusterModuleConsulProvider extends ModuleProvider {
             }
 
             if (hostAndPorts.size() > 1) {
-                client = consulBuilder.withMultipleHostAndPort(hostAndPorts, 5000).build();
+                consulBuilder.withMultipleHostAndPort(hostAndPorts, FAILED_SERVER_TIMEOUT_MILLIS);
+                // Has to come second, because the call before sets the strategy of the client.
+                consulBuilder.withFailoverInterceptor(
+                    new RetryingConsulFailoverStrategy(hostAndPorts, FAILED_SERVER_TIMEOUT_MILLIS));
             } else {
-                client = consulBuilder.withHostAndPort(hostAndPorts.get(0)).build();
+                consulBuilder.withHostAndPort(hostAndPorts.get(0));
             }
+            client = consulBuilder.build();
         } catch (ConnectStringParseException | ConsulException e) {
             throw new ModuleStartException(e.getMessage(), e);
         }

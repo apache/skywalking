@@ -18,8 +18,8 @@
 
 package org.apache.skywalking.oap.server.core.profiling.trace.analyze;
 
-import com.google.common.primitives.Ints;
 import com.google.protobuf.InvalidProtocolBufferException;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
@@ -32,7 +32,14 @@ import org.apache.skywalking.oap.server.core.profiling.trace.ProfileThreadSnapsh
  */
 @Data
 public class ProfileStack implements Comparable<ProfileStack> {
+    private static final Comparator<ProfileStack> COMPARATOR =
+        Comparator.comparing(ProfileStack::getSegmentId, Comparator.nullsFirst(Comparator.naturalOrder()))
+                  .thenComparingInt(ProfileStack::getSequence);
 
+    private String segmentId;
+    /**
+     * Starts from zero in every segment, so it identifies a snapshot only together with {@link #segmentId}.
+     */
     private int sequence;
     private long dumpTime;
     private List<String> stack;
@@ -47,6 +54,7 @@ public class ProfileStack implements Comparable<ProfileStack> {
 
         // build data
         ProfileStack stack = new ProfileStack();
+        stack.segmentId = record.getSegmentId();
         stack.sequence = record.getSequence();
         stack.dumpTime = record.getDumpTime();
         stack.stack = threadStack.getCodeSignaturesList();
@@ -56,7 +64,15 @@ public class ProfileStack implements Comparable<ProfileStack> {
 
     @Override
     public int compareTo(ProfileStack o) {
-        return Ints.compare(sequence, o.sequence);
+        return COMPARATOR.compare(this, o);
+    }
+
+    /**
+     * @param next the stack to compare with
+     * @return true if next is the snapshot taken right after this one, in the same segment
+     */
+    boolean isFollowedBy(final ProfileStack next) {
+        return Objects.equals(segmentId, next.segmentId) && sequence + 1 == next.sequence;
     }
 
     @Override
@@ -64,11 +80,11 @@ public class ProfileStack implements Comparable<ProfileStack> {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
         ProfileStack that = (ProfileStack) o;
-        return sequence == that.sequence;
+        return sequence == that.sequence && Objects.equals(segmentId, that.segmentId);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(sequence);
+        return Objects.hash(segmentId, sequence);
     }
 }

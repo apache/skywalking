@@ -68,6 +68,11 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
     @Getter(AccessLevel.PROTECTED)
     private CounterMetrics aggregationCounter;
     /**
+     * The counter of the metrics this worker ignores, because they are older than the TTL.
+     */
+    @Getter(AccessLevel.PROTECTED)
+    private final CounterMetrics expiredMetricsCounter;
+    /**
      * The counter of metrics reading from Database.
      */
     private CounterMetrics readMetricsCounter;
@@ -136,6 +141,13 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
             new MetricsTag.Keys("metricName", "level", "dimensionality"),
             new MetricsTag.Values(model.getName(), "2", model.getDownsampling().getName())
         );
+        expiredMetricsCounter = metricsCreator.createCounter(
+            "metrics_persistent_expired_total",
+            "The number of metrics ignored by the persistence worker, because they are older than the TTL.",
+            new MetricsTag.Keys("dimensionality"), new MetricsTag.Values(model.getDownsampling().getName())
+        );
+        // Export the series from the start, or increase() misses the first count.
+        expiredMetricsCounter.inc(0);
         readMetricsCounter = metricsCreator.createCounter(
             "metrics_persistent_cache", "The counter of metrics status, new or cached.",
             new MetricsTag.Keys("status"), new MetricsTag.Values("new")
@@ -178,6 +190,7 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
     public void in(Metrics metrics) {
         final var isExpired = metricsDAO.isExpiredCache(model, metrics, System.currentTimeMillis(), metricsDataTTL);
         if (isExpired && !isTestingTTL) {
+            expiredMetricsCounter.inc();
             log.debug("Receiving expired metrics: {}, time: {}, ignored", metrics.id(), metrics.getTimeBucket());
             return;
         }

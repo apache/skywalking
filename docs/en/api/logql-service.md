@@ -59,9 +59,24 @@ So metric queries LogQL won't be supported in SkyWalking.
 
 ## Details Of Supported Http Query API
 ### [List Labels](https://grafana.com/docs/loki/latest/reference/loki-http-api/#query-labels)
-Query log tags within a range of time.
-It is different from Loki. In loki, this api query all labels used in stream selector, 
-but in SkyWalking, this api only for log tags query. Others metadata (service, service_instance, endpoint) query is provided by [PromQL Service](https://skywalking.apache.org/docs/main/next/en/api/promql-service/).
+SkyWalking lists log tags observed in the requested time range. The labels `service`, `service_instance`,
+`endpoint` and `trace_id` are reserved for built-in selectors. Tags that would produce one of these labels,
+such as `trace.id`, are omitted. Use the [PromQL Service](https://skywalking.apache.org/docs/main/next/en/api/promql-service/)
+to query service, instance and endpoint metadata.
+
+LogQL replaces each character outside `[a-zA-Z0-9_]` with `_` and prefixes a leading digit with `_`.
+For example, `http.status_code` becomes `http_status_code`, `x-request-id` becomes `x_request_id`,
+and `2xx_status` becomes `_2xx_status`. The stored keys stay unchanged. Use the label returned by
+`/labels` both to look up values and to filter logs, for example:
+
+```logql
+{service="$service", http_status_code="500"}
+```
+
+When multiple keys produce the same label, `/labels` lists it once. Both value lookups and stream selectors
+prefer an exact match among the configured searchable log tag keys. Otherwise they use the first matching key
+in alphabetical order. For example, `http_status_code` takes precedence over both `http-status-code` and
+`http.status_code`. If only the latter two keys are configured, `http-status-code` wins.
 
 ```text
 GET /loki/api/v1/labels

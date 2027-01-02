@@ -209,11 +209,6 @@ public abstract class LatestLabeledFunction extends Meter implements AcceptableV
     }
 
     @Override
-    public int remoteHashCode() {
-        return entityId.hashCode();
-    }
-
-    @Override
     public Class<? extends LatestLabeledStorageBuilder> builder() {
         return LatestLabeledStorageBuilder.class;
     }

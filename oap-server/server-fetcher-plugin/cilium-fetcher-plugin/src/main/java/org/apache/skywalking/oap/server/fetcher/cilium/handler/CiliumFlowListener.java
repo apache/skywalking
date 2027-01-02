@@ -142,11 +142,11 @@ public class CiliumFlowListener implements CiliumNodeUpdateListener {
             return;
         }
 
+        DetectPoint detectPoint = parseDetectPoint(flow);
         flow = convertTraffic(node, flow);
 
         final ServiceMetadata sourceMetadata = new ServiceMetadata(flow.getSource());
         final ServiceMetadata destMetadata = new ServiceMetadata(flow.getDestination());
-        DetectPoint detectPoint = parseDetectPoint(flow);
         if (convertClientAsServerTraffic) {
             // if the client traffic is converted as server traffic, then the detect point should be only be server side
             detectPoint = DetectPoint.SERVER;

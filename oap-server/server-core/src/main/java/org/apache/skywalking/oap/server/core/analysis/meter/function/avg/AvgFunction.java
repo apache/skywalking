@@ -136,11 +136,6 @@ public abstract class AvgFunction extends Meter implements AcceptableValue<Long>
     }
 
     @Override
-    public int remoteHashCode() {
-        return entityId.hashCode();
-    }
-
-    @Override
     public void deserialize(final RemoteData remoteData) {
         this.count = remoteData.getDataLongs(0);
         this.summation = remoteData.getDataLongs(1);
