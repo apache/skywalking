@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import com.google.common.collect.ImmutableMap;
 import org.apache.skywalking.oap.meter.analyzer.v2.compiler.MALClassGenerator;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.MalExpression;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.Sample;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.SampleFamily;
 import org.apache.skywalking.oap.meter.analyzer.v2.dsl.SampleFamilyBuilder;
@@ -83,6 +84,26 @@ class K8sObjectTotalsTest {
         assertTotalOfWorkloads("daemonset_total", "kube_daemonset_created", "daemonset");
     }
 
+    /**
+     * A scrape job that sets its own {@code namespace} label, and doesn't honor the scraped ones, renames the label of
+     * the object to {@code exported_namespace}.
+     */
+    @Test
+    void objectsAreCountedWhenTheScrapeJobSetsTheNamespace() throws Exception {
+        assertTotal(2, "namespace_total", SampleFamilyBuilder.newBuilder(
+            created("kube_namespace_created", ImmutableMap.of(
+                "namespace", "kube-system", "exported_namespace", "shop")),
+            created("kube_namespace_created", ImmutableMap.of(
+                "namespace", "kube-system", "exported_namespace", "billing"))
+        ).build());
+        assertTotal(2, "deployment_total", SampleFamilyBuilder.newBuilder(
+            created("kube_deployment_created", ImmutableMap.of(
+                "namespace", "kube-system", "exported_namespace", "shop", "deployment", "web")),
+            created("kube_deployment_created", ImmutableMap.of(
+                "namespace", "kube-system", "exported_namespace", "billing", "deployment", "web"))
+        ).build());
+    }
+
     private static void assertTotalOfWorkloads(final String rule, final String metric,
                                                final String kind) throws Exception {
         assertTotal(3, rule, SampleFamilyBuilder.newBuilder(
@@ -100,9 +121,11 @@ class K8sObjectTotalsTest {
             .filter(r -> r.getName().equals(rule))
             .findFirst()
             .orElseThrow(() -> new IllegalStateException(rule + " not found"));
-        final SampleFamily result = new MALClassGenerator()
-            .compile(shipped.getName(), shipped.getFullExpression())
-            .run(ImmutableMap.of(received.samples[0].getName(), received));
+        final MalExpression expression = new MALClassGenerator()
+            .compile(shipped.getName(), shipped.getFullExpression());
+        // Any label here makes it a labeled metric, which the storage of an existing deployment refuses.
+        assertEquals(List.of(), expression.metadata().getLabels());
+        final SampleFamily result = expression.run(ImmutableMap.of(received.samples[0].getName(), received));
         assertEquals(1, result.samples.length, () -> rule + ": " + Arrays.toString(result.samples));
         assertEquals(expected, result.samples[0].getValue(), 0);
     }
