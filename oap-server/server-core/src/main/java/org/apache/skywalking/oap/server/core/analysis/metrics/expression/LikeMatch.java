@@ -27,14 +27,30 @@ public class LikeMatch {
             return false;
         }
         if (right.startsWith("\"") && right.endsWith("\"")) {
+            if (right.length() <= 1) {
+                return false;
+            }
             right = right.substring(1, right.length() - 1);
         }
 
         if (right.startsWith("%") && right.endsWith("%")) { // %keyword%
+            if (right.length() <= 1) {
+                return false;
+            }
             return left.contains(right.substring(1, right.length() - 1));
         }
-        return (right.startsWith("%") && left.endsWith(right.substring(1)))  // %suffix
-            || (right.endsWith("%") && left.startsWith(right.substring(0, right.length() - 1))) // prefix%
-            ;
+        if (right.startsWith("%")) { // %suffix
+            if (right.length() <= 1) {
+                return false;
+            }
+            return left.endsWith(right.substring(1));
+        }
+        if (right.endsWith("%")) { // prefix%
+            if (right.length() <= 1) {
+                return false;
+            }
+            return left.startsWith(right.substring(0, right.length() - 1));
+        }
+        return false;
     }
 }

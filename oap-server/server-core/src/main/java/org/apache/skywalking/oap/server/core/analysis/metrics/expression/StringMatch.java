@@ -26,11 +26,19 @@ public class StringMatch {
 
     public boolean match(String left, String right) {
         if (left != null && left.startsWith("\"") && left.endsWith("\"")) {
-            left = left.substring(1, left.length() - 1);
+            if (left.length() > 1) {
+                left = left.substring(1, left.length() - 1);
+            } else {
+                left = "";
+            }
         }
 
         if (right != null && right.startsWith("\"") && right.endsWith("\"")) {
-            right = right.substring(1, right.length() - 1);
+            if (right.length() > 1) {
+                right = right.substring(1, right.length() - 1);
+            } else {
+                right = "";
+            }
         }
 
         return Objects.equals(left, right);

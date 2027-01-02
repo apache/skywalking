@@ -36,4 +36,13 @@ public class ContainMatchTest {
         assertTrue(containMatch.match(Arrays.asList(1, 2, 3), 2));
         assertFalse(containMatch.match(Arrays.asList(1, 2, 3), 4));
     }
+
+    @Test
+    public void testEdgeCases() {
+        ContainMatch containMatch = new ContainMatch();
+        // Single quote should return false
+        assertFalse(containMatch.match(Arrays.asList("a", "b"), "\""));
+        // Empty string after quote removal should work
+        assertFalse(containMatch.match(Arrays.asList("a", "b"), "\"\""));
+    }
 }

@@ -46,6 +46,9 @@ public class InMatch {
             if (right instanceof String) {
                 String r = (String) right;
                 if (r.startsWith("\"") && r.endsWith("\"")) {
+                    if (r.length() <= 1) {
+                        continue;
+                    }
                     right = r.substring(1, r.length() - 1);
                 }
             }

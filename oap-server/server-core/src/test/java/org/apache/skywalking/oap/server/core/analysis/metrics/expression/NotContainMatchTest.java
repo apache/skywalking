@@ -35,4 +35,13 @@ public class NotContainMatchTest {
             notContainMatch.match(Arrays.asList("http.method:GET", "http.method:POST"), "http.method:GET"));
         assertTrue(notContainMatch.match(Arrays.asList("http.method:GET", "http.method:POST"), "http.method:PUT"));
     }
+
+    @Test
+    public void testEdgeCases() {
+        NotContainMatch notContainMatch = new NotContainMatch();
+        // Single quote should return false (degenerate pattern)
+        assertFalse(notContainMatch.match(Arrays.asList("a", "b"), "\""));
+        // Empty string after quote removal
+        assertFalse(notContainMatch.match(Arrays.asList("a", "b"), "\"\""));
+    }
 }

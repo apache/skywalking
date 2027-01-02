@@ -63,4 +63,13 @@ public class StringMatchTest {
         assertTrue(new StringMatch().match("a", "a"));
         assertFalse(new StringMatch().match("\"a\"", "ab"));
     }
+
+    @Test
+    public void testEdgeCases() {
+        // Single quote should be treated as empty string
+        assertTrue(new StringMatch().match("\"", "\""));
+        assertTrue(new StringMatch().match("\"", "\"\""));
+        // Empty string comparison
+        assertTrue(new StringMatch().match("\"\"", ""));
+    }
 }

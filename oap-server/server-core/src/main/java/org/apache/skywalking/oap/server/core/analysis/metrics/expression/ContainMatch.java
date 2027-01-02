@@ -29,6 +29,9 @@ public class ContainMatch {
             return false;
         }
         if (right.startsWith("\"") && right.endsWith("\"")) {
+            if (right.length() <= 1) {
+                return false;
+            }
             right = right.substring(1, right.length() - 1);
         }
         return left.contains(right);

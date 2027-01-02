@@ -70,4 +70,18 @@ public class InMatchTest {
             3
         }));
     }
+
+    @Test
+    public void testEdgeCases() {
+        // Single quote should be skipped (continue loop)
+        Assertions.assertFalse(new InMatch().match("a", new Object[] {
+            "\"",
+            "\"b\""
+        }));
+        // Should match the valid one after skipping single quote
+        Assertions.assertTrue(new InMatch().match("b", new Object[] {
+            "\"",
+            "\"b\""
+        }));
+    }
 }

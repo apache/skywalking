@@ -36,4 +36,20 @@ public class LikeMatchTest {
         assertTrue(new LikeMatch().match("MaxBlack", "\"%Black\""));
         assertFalse(new LikeMatch().match("CarolineChanning", "\"Max%\""));
     }
+
+    @Test
+    public void testEdgeCases() {
+        // Single % should return false (matches everything, meaningless)
+        assertFalse(new LikeMatch().match("anything", "%"));
+        
+        // Single quote should return false
+        assertFalse(new LikeMatch().match("anything", "\""));
+        
+        // Double %% should return false (empty string pattern)
+        assertFalse(new LikeMatch().match("", "%%"));
+        assertFalse(new LikeMatch().match("text", "%%"));
+        
+        // Empty string after quote removal
+        assertFalse(new LikeMatch().match("text", "\"\""));
+    }
 }
