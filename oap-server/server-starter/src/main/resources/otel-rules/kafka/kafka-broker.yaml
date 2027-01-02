@@ -36,8 +36,10 @@ metricsRules:
   - name: cpu_time_total
     exp: (process_cpu_seconds_total * 100).sum(['cluster', 'broker']).rate('PT1M')
 
+  # JMX Exporter 1.0 renamed jvm_memory_bytes_* to jvm_memory_*_bytes. A broker sends one of the two, and '+' takes an
+  # EMPTY family as identity.
   - name: memory_usage_percentage
-    exp: (jvm_memory_bytes_used * 100).tagMatch("area", "heap").sum(['cluster', 'broker', 'area']) / (jvm_memory_bytes_max).tagMatch("area", "heap").sum(['cluster', 'broker', 'area'])
+    exp: ((jvm_memory_bytes_used + jvm_memory_used_bytes) * 100).tagMatch("area", "heap").sum(['cluster', 'broker', 'area']) / (jvm_memory_bytes_max + jvm_memory_max_bytes).tagMatch("area", "heap").sum(['cluster', 'broker', 'area'])
 
   # The BrokerTopicMetrics message, byte and request meters are exported per topic and again as the all-topics
   # total without a `topic` label; Kafka marks both on every event. Broker rules read only the total, topic rules
