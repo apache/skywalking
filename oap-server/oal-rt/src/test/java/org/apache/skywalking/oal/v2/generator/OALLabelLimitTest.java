@@ -45,7 +45,7 @@ public class OALLabelLimitTest {
     @Test
     public void defaultLimitOfLabelCount() throws Exception {
         final List<Metrics> metrics = dispatch("label_limit_count_default = from(Service.*).labelCount(name);");
-        assertLabelsOnTheWholeWay(50, metrics);
+        assertLabelsOnTheWholeWay(100, metrics);
     }
 
     @Test

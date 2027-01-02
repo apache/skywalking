@@ -64,7 +64,7 @@ public abstract class LabelCountMetrics extends Metrics implements LabeledValueH
 
     @Entrance
     public final void combine(@Arg String label, @ConstOne long count,
-                              @DefaultValue(value = "50", setter = "setMaxLabelCount") int maxLabelCount) {
+                              @DefaultValue(value = "100", setter = "setMaxLabelCount") int maxLabelCount) {
         this.isCalculated = false;
         this.maxLabelCount = maxLabelCount;
         this.dataset.valueAccumulation(label, count, maxLabelCount);

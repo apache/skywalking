@@ -309,7 +309,7 @@ public class CodeGenModel {
         @Builder.Default
         private List<Integer> argTypes = new ArrayList<>();
         /**
-         * The calls in the constructor of the metrics class, such as {@code setMaxLabelCount(50);}, see
+         * The calls in the constructor of the metrics class, such as {@code setMaxLabelCount(100);}, see
          * {@link DefaultValue#setter()}.
          */
         @Builder.Default

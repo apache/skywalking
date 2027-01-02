@@ -132,7 +132,7 @@ The default functions are provided by the SkyWalking OAP core, and it is possibl
 | `apdex` | an `int` latency | the service name field, the status field |
 | `percentile2`, `percentile` | an `int` latency | the precision, a number of at least 1 |
 | `histogram` | an `int` | the step, at least 1, and the number of steps, at least 0 |
-| `labelCount` | nothing (`*`) | the label field; optionally the maximum label count, a number (default 50) |
+| `labelCount` | nothing (`*`) | the label field; optionally the maximum label count, a number (default 100) |
 | `labelAvg` | nothing (`*`) | the label field, the value field; at most 100 labels |
 
 This is the set this release supports; it grows as rules need more (propose an addition in an issue or PR). A positive maximum label count bounds the labels of a metric in each
