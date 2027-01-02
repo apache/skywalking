@@ -69,21 +69,22 @@ metricsRules:
     exp: flink_taskmanager_Status_Shuffle_Netty_UsedMemory.sum(['cluster','taskManager_node'])
   - name: netty_availableMemory
     exp: flink_taskmanager_Status_Shuffle_Netty_AvailableMemory.sum(['cluster','taskManager_node'])
+  # A usage and a time per second belong to one parallel subtask, and a taskManager can run several subtasks of a task.
   - name: inPoolUsage
-    exp: flink_taskmanager_job_task_Shuffle_Netty_Input_Buffers_inPoolUsage.sum(['cluster','taskManager_node','flink_job_name','task_name'])*100
+    exp: flink_taskmanager_job_task_Shuffle_Netty_Input_Buffers_inPoolUsage.avg(['cluster','taskManager_node','flink_job_name','task_name'])*100
   - name: outPoolUsage
-    exp: flink_taskmanager_job_task_Shuffle_Netty_Output_Buffers_outPoolUsage.sum(['cluster','taskManager_node','flink_job_name','task_name'])*100
+    exp: flink_taskmanager_job_task_Shuffle_Netty_Output_Buffers_outPoolUsage.avg(['cluster','taskManager_node','flink_job_name','task_name'])*100
 
   # backPressured
   - name: isBackPressured
     exp: flink_taskmanager_job_task_isBackPressured.sum(['cluster','taskManager_node','flink_job_name','task_name'])
   - name: idleTimeMsPerSecond
-    exp: flink_taskmanager_job_task_idleTimeMsPerSecond.sum(['cluster','taskManager_node','flink_job_name','task_name'])
+    exp: flink_taskmanager_job_task_idleTimeMsPerSecond.avg(['cluster','taskManager_node','flink_job_name','task_name'])
   - name: busyTimeMsPerSecond
-    exp: flink_taskmanager_job_task_busyTimeMsPerSecond.sum(['cluster','taskManager_node','flink_job_name','task_name'])
+    exp: flink_taskmanager_job_task_busyTimeMsPerSecond.avg(['cluster','taskManager_node','flink_job_name','task_name'])
   - name: softBackPressuredTimeMsPerSecond
-    exp: flink_taskmanager_job_task_softBackPressuredTimeMsPerSecond.sum(['cluster','taskManager_node','flink_job_name','task_name'])
+    exp: flink_taskmanager_job_task_softBackPressuredTimeMsPerSecond.avg(['cluster','taskManager_node','flink_job_name','task_name'])
   - name: hardBackPressuredTimeMsPerSecond
-    exp: flink_taskmanager_job_task_hardBackPressuredTimeMsPerSecond.sum(['cluster','taskManager_node','flink_job_name','task_name'])
+    exp: flink_taskmanager_job_task_hardBackPressuredTimeMsPerSecond.avg(['cluster','taskManager_node','flink_job_name','task_name'])
 
 
