@@ -44,9 +44,21 @@ input:
     - labels:
         cluster: test-cluster
       value: 1.0
+    - labels:
+        cluster: test-cluster
+        area: heap
+      value: 1.0
+    - labels:
+        cluster: test-cluster
+        area: non-heap
+      value: 1.0
   elasticsearch_jvm_memory_max_bytes:
     - labels:
         cluster: test-cluster
+      value: 1.0
+    - labels:
+        cluster: test-cluster
+        area: heap
       value: 1.0
   elasticsearch_process_open_files_count:
     - labels:
