@@ -114,7 +114,9 @@ public class MultipleFilesChangeMonitor {
 
         boolean isChanged = false;
         for (final WatchedFile watchedFile : watchedFiles) {
-            isChanged = isChanged || watchedFile.detectContentChanged();
+            if (watchedFile.detectContentChanged()) {
+                isChanged = true;
+            }
         }
         if (isChanged) {
             List<byte[]> contents = new ArrayList<>(watchedFiles.size());
@@ -231,8 +233,9 @@ public class MultipleFilesChangeMonitor {
                     //File doesn't exist before, no change detected.
                     return false;
                 } else {
-                    // File has been deleted. Reset the modified timestamp.
+                    // File has been deleted. Reset the modified timestamp and cached content.
                     lastModifiedTimestamp = 0;
+                    fileContent = null;
                     return true;
                 }
             } else {
