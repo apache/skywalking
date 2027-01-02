@@ -329,10 +329,15 @@ public class PromQLExprQueryVisitor extends PromQLParserBaseVisitor<ParseResult>
         String timeRange = ctx.DURATION().getText().toUpperCase();
         long endTS = this.duration.getEndTimestamp();
         long startTS = endTS - formatDuration(timeRange).getMillis();
-        duration = DurationUtils.timestamp2Duration(startTS, endTS);
-        ParseResult result = visit(ctx.metricInstant());
-        result.setRangeExpression(true);
-        return result;
+        final Duration originalDuration = this.duration;
+        try {
+            this.duration = DurationUtils.timestamp2Duration(startTS, endTS);
+            ParseResult result = visit(ctx.metricInstant());
+            result.setRangeExpression(true);
+            return result;
+        } finally {
+            this.duration = originalDuration;
+        }
     }
 
     private void checkLabels(Map<LabelName, String> labelMap,
