@@ -18,9 +18,12 @@
 
 package org.apache.skywalking.oap.query.traceql.rt;
 
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.apache.skywalking.oap.query.tempo.grammar.TraceQLParser;
@@ -38,6 +41,13 @@ public class TraceQLQueryVisitor extends TraceQLParserBaseVisitor<TraceQLParseRe
     private static final List<String> STATUS_VALUES = Arrays.asList("error", "ok", "unset");
     private static final List<String> KIND_VALUES = Arrays.asList(
         "unspecified", "internal", "server", "client", "producer", "consumer");
+    private static final Pattern DURATION_PATTERN =
+        Pattern.compile("^((?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)(us|µs|ms|s|m|h)?$");
+    private static final BigDecimal MAX_DURATION_MICROS = BigDecimal.valueOf(Long.MAX_VALUE);
+    private static final BigDecimal MICROS_PER_MS = BigDecimal.valueOf(1_000L);
+    private static final BigDecimal MICROS_PER_SECOND = BigDecimal.valueOf(1_000_000L);
+    private static final BigDecimal MICROS_PER_MINUTE = BigDecimal.valueOf(60_000_000L);
+    private static final BigDecimal MICROS_PER_HOUR = BigDecimal.valueOf(3_600_000_000L);
 
     private final TraceQLQueryParams params = new TraceQLQueryParams();
 
@@ -300,31 +310,49 @@ public class TraceQLQueryVisitor extends TraceQLParserBaseVisitor<TraceQLParseRe
             throw new IllegalExpressionException("Duration string cannot be null or empty");
         }
 
-        // Extract numeric value and unit
-        String numPart = duration.replaceAll("[^0-9.]", "");
-        String unitPart = duration.replaceAll("[0-9.]", "");
+        final Matcher matcher = DURATION_PATTERN.matcher(duration);
+        if (!matcher.matches()) {
+            throw new IllegalExpressionException("Invalid duration: " + duration);
+        }
+
+        final String numPart = matcher.group(1);
+        final String unitPart = matcher.group(2) == null ? "" : matcher.group(2);
 
         try {
-            double value = Double.parseDouble(numPart);
+            final BigDecimal value = new BigDecimal(numPart);
+            final BigDecimal micros;
 
             switch (unitPart) {
                 case "us":
                 case "µs":
-                    return (long) value;
+                    micros = value;
+                    break;
                 case "ms":
-                    return (long) (value * 1000);
+                    micros = value.multiply(MICROS_PER_MS);
+                    break;
                 case "s":
-                    return (long) (value * 1_000_000);
+                    micros = value.multiply(MICROS_PER_SECOND);
+                    break;
                 case "m":
-                    return (long) (value * 60_000_000);
+                    micros = value.multiply(MICROS_PER_MINUTE);
+                    break;
                 case "h":
-                    return (long) (value * 3600_000_000L);
+                    micros = value.multiply(MICROS_PER_HOUR);
+                    break;
                 default:
                     // Assume microseconds if no unit
-                    return (long) value;
+                    micros = value;
+                    break;
             }
+            if (micros.compareTo(MAX_DURATION_MICROS) > 0) {
+                throw new IllegalExpressionException("Invalid duration: " + duration);
+            }
+            if (micros.compareTo(BigDecimal.ONE) < 0) {
+                return 0L;
+            }
+            return micros.longValue();
         } catch (NumberFormatException e) {
-            throw new IllegalExpressionException("Duration string cannot be null or empty.");
+            throw new IllegalExpressionException("Invalid duration: " + duration);
         }
     }
 

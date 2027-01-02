@@ -30,5 +30,17 @@ import java.lang.annotation.Target;
 @Target(ElementType.PARAMETER)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface DefaultValue {
+    /**
+     * @return the argument when the OAL script leaves it out
+     */
     String value();
+
+    /**
+     * Only the instances made for a source pass the entrance method. The ones made to roll a metric up to hour and day,
+     * to read it from the storage, or to receive it from another OAP node get the argument through this setter.
+     *
+     * @return the name of the setter which the constructor of the generated metrics class calls with the argument, empty
+     * if only the entrance method needs it
+     */
+    String setter() default "";
 }

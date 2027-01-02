@@ -31,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -61,6 +62,53 @@ public class MultipleFilesChangeMonitorTest {
         assertEquals(timestamp.toMillis(), watched.toFile().lastModified());
         monitor.checkAndNotify();
         assertArrayEquals(content, received.get());
+    }
+
+    @Test
+    public void shouldNotifyAgainUntilTheNotifierAcceptsTheChange(@TempDir Path directory) throws IOException {
+        final Path watched = directory.resolve("secrets.properties");
+        final byte[] content = "password=new".getBytes(StandardCharsets.UTF_8);
+        Files.write(watched, content);
+        final AtomicInteger notifications = new AtomicInteger();
+        final AtomicReference<byte[]> accepted = new AtomicReference<>();
+        final MultipleFilesChangeMonitor monitor = new MultipleFilesChangeMonitor(
+            0, contents -> {
+            if (notifications.incrementAndGet() < 3) {
+                throw new IllegalStateException("The server doesn't accept the new password yet");
+            }
+            accepted.set(contents.get(0));
+        }, watched.toString());
+
+        monitor.checkAndNotify();
+        monitor.checkAndNotify();
+        assertEquals(2, notifications.get());
+        assertNull(accepted.get());
+
+        monitor.checkAndNotify();
+        assertEquals(3, notifications.get());
+        assertArrayEquals(content, accepted.get());
+
+        // Nothing is left to send.
+        monitor.checkAndNotify();
+        assertEquals(3, notifications.get());
+    }
+
+    @Test
+    public void shouldWaitAPeriodAfterANotificationThatFailedSlowly(@TempDir Path directory) throws IOException {
+        final Path watched = directory.resolve("secrets.properties");
+        Files.write(watched, "password=new".getBytes(StandardCharsets.UTF_8));
+        final AtomicInteger notifications = new AtomicInteger();
+        final MultipleFilesChangeMonitor monitor = new MultipleFilesChangeMonitor(
+            1, contents -> {
+            notifications.incrementAndGet();
+            TimeUnit.MILLISECONDS.sleep(1100);
+            throw new IllegalStateException("The server didn't answer in time");
+        }, watched.toString());
+
+        monitor.checkAndNotify();
+        monitor.checkAndNotify();
+
+        assertEquals(1, notifications.get());
     }
 
     @Test

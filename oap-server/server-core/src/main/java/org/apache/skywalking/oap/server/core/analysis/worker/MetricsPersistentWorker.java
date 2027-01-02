@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.data.MergableBufferedData;
 import org.apache.skywalking.oap.server.core.analysis.data.ReadWriteSafeCache;
@@ -117,7 +118,12 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
         super(moduleDefineHolder, new ReadWriteSafeCache<>(new MergableBufferedData(), new MergableBufferedData()));
         this.model = model;
         this.storageSessionTimeout = storageSessionTimeout;
-        this.sessionCache = new MetricsSessionCache(storageSessionTimeout, supportUpdate);
+        // requireInitialization() doesn't load a new minute of a time relative ID from the database, so the inserted
+        // metric has to be cached, or every flush of that minute inserts it again. The hour and the day are always
+        // loaded from the database, so they stay out of the cache and keep its fail-safe.
+        this.sessionCache = new MetricsSessionCache(
+            storageSessionTimeout,
+            supportUpdate || model.isTimeRelativeID() && model.getDownsampling() == DownSampling.Minute);
         this.metricsDAO = metricsDAO;
         this.nextAlarmWorker = Optional.ofNullable(nextAlarmWorker);
         this.nextExportWorker = Optional.ofNullable(nextExportWorker);

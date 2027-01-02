@@ -55,6 +55,11 @@ public abstract class LabelAvgMetrics extends Metrics implements LabeledValueHol
     private DataTable value;
 
     private boolean isCalculated;
+    /**
+     * The most labels to keep, 0 for no limit. Neither stored nor sent to other nodes: each generated class sets it in
+     * its constructor, see {@link DefaultValue#setter()}.
+     */
+    @Setter
     private int maxLabelCount;
 
     public LabelAvgMetrics() {
@@ -64,7 +69,8 @@ public abstract class LabelAvgMetrics extends Metrics implements LabeledValueHol
     }
 
     @Entrance
-    public final void combine(@Arg String label, @Arg long count, @DefaultValue("50") int maxLabelCount) {
+    public final void combine(@Arg String label, @Arg long count,
+                              @DefaultValue(value = "100", setter = "setMaxLabelCount") int maxLabelCount) {
         this.isCalculated = false;
         this.maxLabelCount = maxLabelCount;
         this.summation.valueAccumulation(label, count, maxLabelCount);
