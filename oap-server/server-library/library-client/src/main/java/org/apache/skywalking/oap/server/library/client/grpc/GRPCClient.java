@@ -39,6 +39,8 @@ import org.apache.skywalking.oap.server.library.util.HealthChecker;
 
 @Slf4j
 public class GRPCClient implements Client, HealthCheckable {
+    private static final long HEALTH_CHECK_DEADLINE_SECONDS = 10;
+
     @Getter
     private final String host;
 
@@ -65,7 +67,9 @@ public class GRPCClient implements Client, HealthCheckable {
             HealthGrpc.HealthBlockingStub healthStub = HealthGrpc.newBlockingStub(getChannel());
             HealthCheckRequest request = HealthCheckRequest.newBuilder().setService("").build();
             try {
-                HealthCheckResponse response = healthStub.check(request);
+                // One thread runs all checks, so without a limit, one check that is never answered would be the last one.
+                HealthCheckResponse response = healthStub.withDeadlineAfter(HEALTH_CHECK_DEADLINE_SECONDS, TimeUnit.SECONDS)
+                                                         .check(request);
                 handleStateChange(response);
             } catch (StatusRuntimeException s) {
                 if (s.getStatus().getCode() == Status.Code.UNIMPLEMENTED) {

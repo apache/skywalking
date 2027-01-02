@@ -92,14 +92,22 @@ public class CiliumNodeManager implements ClusterWatcher {
             .getService(ClusterCoordinator.class);
         // Publish the first snapshot under nodeLock before registering, so a watcher
         // callback cannot race an unlocked assignment in start().
-        final List<RemoteInstance> initialRemoteInstances =
-            ImmutableList.copyOf(coordinator.queryRemoteNodes());
-        synchronized (nodeLock) {
-            this.remoteInstances = initialRemoteInstances;
-        }
+        readInitialRemoteNodes(coordinator);
         coordinator.registerWatcher(this);
         startWatchNodeUpdates();
         startRefreshRemoteNodes();
+    }
+
+    void readInitialRemoteNodes(final ClusterCoordinator coordinator) {
+        try {
+            final List<RemoteInstance> initialRemoteInstances =
+                ImmutableList.copyOf(coordinator.queryRemoteNodes());
+            synchronized (nodeLock) {
+                this.remoteInstances = initialRemoteInstances;
+            }
+        } catch (Throwable e) {
+            log.error("Failed to read the OAP nodes at the start, the scheduled refresh reads them again.", e);
+        }
     }
 
     public void addListener(CiliumNodeUpdateListener listener) {

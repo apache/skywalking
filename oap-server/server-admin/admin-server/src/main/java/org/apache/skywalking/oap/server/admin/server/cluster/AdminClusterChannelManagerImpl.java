@@ -127,9 +127,10 @@ public class AdminClusterChannelManagerImpl implements AdminClusterChannelManage
      * Run the first reconcile and schedule subsequent passes on the
      * background thread. Called by {@code AdminServerModuleProvider}'s
      * {@code notifyAfterCompleted} — never directly from feature modules.
+     * A failed first pass doesn't end the boot, because the next one repairs it.
      */
     public void start() {
-        reconcile();
+        reconcileQuiet();
         reconciler.scheduleWithFixedDelay(this::reconcileQuiet,
             REFRESH_INTERVAL_MS, REFRESH_INTERVAL_MS, TimeUnit.MILLISECONDS);
     }
