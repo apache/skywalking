@@ -61,7 +61,7 @@ final class TALBlockCodegen {
     /**
      * The label sets a labeled metric keeps per row by default, OAL's {@code labelCount} default.
      */
-    private static final int DEFAULT_LABEL_LIMIT = 50;
+    private static final int DEFAULT_LABEL_LIMIT = 100;
 
     private TALBlockCodegen() {
     }
