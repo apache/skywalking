@@ -43,11 +43,9 @@ import static org.apache.skywalking.oap.server.core.query.type.debugging.Debuggi
 
 public class MetricsExpressionQuery implements GraphQLQueryResolver {
     private final ModuleManager moduleManager;
-    private final DecimalFormat valueFormat = new DecimalFormat();
 
     public MetricsExpressionQuery(ModuleManager moduleManager) {
         this.moduleManager = moduleManager;
-        this.valueFormat.setGroupingUsed(false);
     }
 
     public CompletableFuture<ExpressionResult> execExpression(String expression,
@@ -83,6 +81,8 @@ public class MetricsExpressionQuery implements GraphQLQueryResolver {
                     traceContext.stopSpan(syntaxSpan);
                 }
                 ExpressionResult parseResult = visitor.visit(tree);
+                final DecimalFormat valueFormat = new DecimalFormat();
+                valueFormat.setGroupingUsed(false);
                 parseResult.getResults().forEach(mqeValues -> {
                     mqeValues.getValues().forEach(mqeValue -> {
                         if (!mqeValue.isEmptyValue()) {

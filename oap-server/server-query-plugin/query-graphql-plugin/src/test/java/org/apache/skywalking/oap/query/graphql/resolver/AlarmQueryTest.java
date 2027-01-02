@@ -20,13 +20,21 @@ package org.apache.skywalking.oap.query.graphql.resolver;
 
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingFieldSelectionSet;
+import java.text.DecimalFormat;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.analysis.IDManager;
 import org.apache.skywalking.oap.server.core.query.AlarmQueryService;
 import org.apache.skywalking.oap.server.core.query.EventQueryService;
 import org.apache.skywalking.oap.server.core.query.input.AlarmQueryCondition;
+import org.apache.skywalking.oap.server.core.query.mqe.MQEMetric;
+import org.apache.skywalking.oap.server.core.query.mqe.MQEValue;
+import org.apache.skywalking.oap.server.core.query.mqe.MQEValues;
 import org.apache.skywalking.oap.server.core.query.type.AlarmMessage;
 import org.apache.skywalking.oap.server.core.query.type.Alarms;
 import org.apache.skywalking.oap.server.core.query.type.event.Event;
@@ -124,6 +132,68 @@ public class AlarmQueryTest {
     @Test
     public void endpointRelationAlarmInOneServiceHasEachEventOnce() throws Exception {
         assertEvents(DefaultScopeDefine.ENDPOINT_RELATION, CHECKOUT_ORDERS, CHECKOUT_CART, "checkout-upgrade");
+    }
+
+    @Test
+    public void concurrentAlarmFormattingProducesExactValues() throws Exception {
+        final int threads = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors()));
+        final int valuesPerQuery = 100;
+        final CyclicBarrier barrier = new CyclicBarrier(threads);
+        final DataFetchingFieldSelectionSet noEvents = mock(DataFetchingFieldSelectionSet.class);
+        when(noEvents.contains("**/events/**")).thenReturn(false);
+        final DataFetchingEnvironment noEventEnv = mock(DataFetchingEnvironment.class);
+        when(noEventEnv.getSelectionSet()).thenReturn(noEvents);
+
+        final List<double[]> expectedInputs = new ArrayList<>(threads);
+        final List<String[]> expectedFormatted = new ArrayList<>(threads);
+        for (int t = 0; t < threads; t++) {
+            final double[] inputs = new double[valuesPerQuery];
+            final String[] formatted = new String[valuesPerQuery];
+            final DecimalFormat fmt = new DecimalFormat();
+            fmt.setGroupingUsed(false);
+            for (int i = 0; i < valuesPerQuery; i++) {
+                inputs[i] = (t + 1) * 1000.0 + i + (i * 0.125);
+                formatted[i] = fmt.format(inputs[i]);
+            }
+            expectedInputs.add(inputs);
+            expectedFormatted.add(formatted);
+        }
+
+        final List<CompletableFuture<Void>> futures = new ArrayList<>(threads);
+        when(alarmQueryService.getAlarm(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            final String keyword = invocation.getArgument(1);
+            final int idx = Integer.parseInt(keyword);
+            final double[] inputs = expectedInputs.get(idx);
+            final MQEValues mqeValues = new MQEValues();
+            for (final double v : inputs) {
+                final MQEValue mqeValue = new MQEValue();
+                mqeValue.setDoubleValue(v);
+                mqeValue.setEmptyValue(false);
+                mqeValues.getValues().add(mqeValue);
+            }
+            final MQEMetric expr = new MQEMetric();
+            expr.setResults(List.of(mqeValues));
+            final AlarmMessage msg = new AlarmMessage();
+            msg.getSnapshot().setMetrics(List.of(expr));
+            barrier.await(5, TimeUnit.SECONDS);
+            return new Alarms(List.of(msg));
+        });
+
+        for (int t = 0; t < threads; t++) {
+            final int idx = t;
+            final String[] expected = expectedFormatted.get(idx);
+            futures.add(alarmQuery.getAlarm(null, null, String.valueOf(idx), null, null, noEventEnv)
+                                  .thenAccept(alarms -> {
+                                      final List<MQEValue> values = alarms.getMsgs().get(0)
+                                                                          .getSnapshot().getMetrics().get(0)
+                                                                          .getResults().get(0).getValues();
+                                      assertEquals(expected.length, values.size());
+                                      for (int i = 0; i < expected.length; i++) {
+                                          assertEquals(expected[i], values.get(i).getValue());
+                                      }
+                                  }));
+        }
+        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).get();
     }
 
     @Test

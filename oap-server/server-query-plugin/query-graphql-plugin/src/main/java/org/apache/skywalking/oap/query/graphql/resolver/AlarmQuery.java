@@ -66,11 +66,8 @@ public class AlarmQuery implements GraphQLQueryResolver {
 
     private TagAutoCompleteQueryService tagQueryService;
 
-    private final DecimalFormat valueFormat = new DecimalFormat();
-
     public AlarmQuery(ModuleManager moduleManager) {
         this.moduleManager = moduleManager;
-        this.valueFormat.setGroupingUsed(false);
     }
 
     private AlarmQueryService getQueryService() {
@@ -111,6 +108,8 @@ public class AlarmQuery implements GraphQLQueryResolver {
             Alarms alarms = getQueryService().getAlarm(
                 scopeId, keyword, paging, duration, tags);
 
+            final DecimalFormat valueFormat = new DecimalFormat();
+            valueFormat.setGroupingUsed(false);
             alarms.getMsgs().forEach(msg -> {
                 msg.getSnapshot().getMetrics().forEach(metric -> {
                     metric.getResults().forEach(mqeValues -> {
@@ -152,6 +151,8 @@ public class AlarmQuery implements GraphQLQueryResolver {
             }
             Alarms alarms = getQueryService().queryAlarms(condition);
 
+            final DecimalFormat valueFormat = new DecimalFormat();
+            valueFormat.setGroupingUsed(false);
             alarms.getMsgs().forEach(msg -> {
                 msg.getSnapshot().getMetrics().forEach(metric -> {
                     metric.getResults().forEach(mqeValues -> {
