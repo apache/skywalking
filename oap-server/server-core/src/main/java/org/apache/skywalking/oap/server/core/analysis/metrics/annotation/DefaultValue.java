@@ -27,9 +27,6 @@ import java.lang.annotation.Target;
  * An optional argument, such as the most labels a metric keeps. It configures the metric, so a script gives it as a
  * literal: a value read from each event would differ between the events merged into one metric.
  */
-/**
- * An optional argument of a metrics function, which configures the metric and is a literal in the OAL script.
- */
 @Target(ElementType.PARAMETER)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface DefaultValue {

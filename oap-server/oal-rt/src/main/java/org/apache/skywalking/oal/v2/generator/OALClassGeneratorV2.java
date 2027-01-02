@@ -228,14 +228,14 @@ public class OALClassGeneratorV2 {
         ConstPool constPool = metricsClassClassFile.getConstPool();
 
         // Create no-arg constructor
+        final String constructor = "public " + className + "() {"
+            + String.join("", model.getEntranceMethod().getConstructorStatements()) + "}";
         try {
-            CtConstructor defaultConstructor = CtNewConstructor.make(
-                "public " + className + "() {" + String.join("", model.getEntranceMethod().getConstructorStatements())
-                    + "}", metricsClass);
+            CtConstructor defaultConstructor = CtNewConstructor.make(constructor, metricsClass);
             metricsClass.addConstructor(defaultConstructor);
         } catch (CannotCompileException e) {
             log.error("Can't add no-arg constructor in " + className + ".", e);
-            throw new OALCompileException(e.getMessage(), e);
+            throw new OALCompileException(where(model) + ": " + e.getMessage(), e);
         }
 
         // Add fields with annotations
@@ -285,6 +285,7 @@ public class OALClassGeneratorV2 {
 
         // Generate methods using V2 templates
         final StringBuilder sourceMethods = new StringBuilder();
+        sourceMethods.append("    ").append(constructor).append("\n\n");
         final List<CtMethod> generatedMethods = new ArrayList<>();
         for (String method : METRICS_CLASS_METHODS) {
             StringWriter methodEntity = new StringWriter();

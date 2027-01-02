@@ -136,7 +136,7 @@ The default functions are provided by the SkyWalking OAP core, and it is possibl
 | `labelAvg` | nothing (`*`) | the label field, the value field; at most 50 labels |
 
 This is the set this release supports; it grows as rules need more (propose an addition in an issue or PR). A positive maximum label count bounds the labels of a metric in each
-minute, hour and day: the first labels are kept, and a new one is left out when the metric is full. `0` keeps every label.
+minute, hour and day: a metric that is full keeps the labels it has, and leaves a new one out. `0` keeps every label.
 
 An argument is a field, a number or `true`/`false`, or a condition where the function takes one. A number argument is an
 `int`, or a `long` with an `L`. A string argument fails the compile.

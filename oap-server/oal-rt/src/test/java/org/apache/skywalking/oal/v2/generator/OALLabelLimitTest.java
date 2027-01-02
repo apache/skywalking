@@ -27,10 +27,13 @@ import org.apache.skywalking.oap.server.core.analysis.metrics.DataTable;
 import org.apache.skywalking.oap.server.core.analysis.metrics.LabelAvgMetrics;
 import org.apache.skywalking.oap.server.core.analysis.metrics.LabelCountMetrics;
 import org.apache.skywalking.oap.server.core.analysis.metrics.Metrics;
+import org.apache.skywalking.oap.server.core.oal.rt.OALCompileException;
 import org.apache.skywalking.oap.server.core.source.Service;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The maximum label count of a metric holds on the whole way of its rows: the minute, hour and day merges of one OAP,
@@ -75,6 +78,15 @@ public class OALLabelLimitTest {
         }
         hour.calculate();
         assertEquals("{n=service-000},2|{n=service-001},2", hour.getValue().toStorageData());
+    }
+
+    @Test
+    public void aLimitOfTheWrongTypeNamesTheRule() {
+        final OALCompileException e = assertThrows(
+            OALCompileException.class,
+            () -> OALScriptRunner.compile("label_limit_long = from(Service.*).labelCount(name, 50L);"));
+        assertTrue(e.getMessage().startsWith("checks.oal:1:"), "message was: " + e.getMessage());
+        assertTrue(e.getMessage().contains("label_limit_long"), "message was: " + e.getMessage());
     }
 
     private static void assertLabelsOnTheWholeWay(int expected, List<Metrics> metrics) throws Exception {
