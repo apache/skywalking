@@ -35,27 +35,30 @@ skywalking/
 ├── oap-server/                    # OAP (Observability Analysis Platform) backend server
 │   ├── server-core/               # Core module with fundamental services
 │   ├── server-library/            # Shared libraries (module system, util, etc.)
-│   ├── server-receiver-plugin/    # Data receivers (gRPC, HTTP, Kafka, etc.)
+│   ├── server-starter/            # Application entry point, application.yml and the bundled rule files
+│   ├── server-receiver-plugin/    # Data receivers (gRPC, HTTP, OTLP, Envoy, etc.)
 │   ├── server-storage-plugin/     # Storage implementations (BanyanDB, Elasticsearch, etc.)
 │   ├── server-cluster-plugin/     # Cluster coordination (Zookeeper, K8s, etc.)
-│   ├── server-query-plugin/       # Query interfaces (GraphQL)
+│   ├── server-query-plugin/       # Query interfaces (GraphQL, PromQL, LogQL, TraceQL, Zipkin, streaming)
+│   ├── server-admin/              # Admin APIs (runtime rules, DSL debugging, status, inspect, UI templates)
 │   ├── server-alarm-plugin/       # Alerting system
-│   ├── server-fetcher-plugin/     # Data fetchers
+│   ├── server-fetcher-plugin/     # Data fetchers (Kafka, Cilium)
 │   ├── server-configuration/      # Dynamic configuration providers
 │   ├── oal-grammar/               # OAL (Observability Analysis Language) grammar
 │   ├── oal-rt/                    # OAL runtime
 │   ├── mqe-grammar/               # MQE (Metrics Query Engine) grammar
 │   ├── mqe-rt/                    # MQE runtime
-│   ├── server-testing/             # Shared test utilities (DSL test framework)
-│   ├── analyzer/                  # Log and trace analyzers
+│   ├── server-testing/            # Shared test utilities (DSL test framework)
+│   ├── analyzer/                  # Trace (TAL), meter (MAL), log (LAL), event, GenAI and hierarchy analyzers
 │   ├── ai-pipeline/               # AI/ML pipeline components
 │   ├── exporter/                  # Data export functionality
+│   ├── server-telemetry/          # Self-observability of OAP
+│   ├── server-health-checker/     # Health checker
 │   └── server-tools/              # Standalone tools (profile exporter) with mock providers
 ├── apm-protocol/                  # Protocol definitions (submodule)
 │   └── apm-network/               # gRPC/Protobuf network protocols
-├── skywalking-ui/                 # Web UI (submodule - skywalking-booster-ui)
-├── apm-webapp/                    # Web application packaging
 ├── apm-dist/                      # Distribution packaging
+├── dist-material/                 # Files and licenses of the distribution
 ├── docs/                          # Documentation
 ├── docker/                        # Docker build files
 ├── test/                          # E2E and integration tests
@@ -90,6 +93,7 @@ public class XxxModuleProvider extends ModuleProvider {
 - **MQE (Metrics Query Engine)**: DSL for querying metrics
 - **LAL (Log Analysis Language)**: DSL for log processing
 - **MAL (Meter Analysis Language)**: DSL for meter data processing
+- **TAL (Trace Analysis Language)**: DSL for trace analysis, of OTLP spans and SkyWalking native segments
 - **Source/Scope**: Data model definitions for telemetry data
 - **Stream Processing**: Metrics, Records, and TopN processing pipelines
 
@@ -210,7 +214,7 @@ JSON and Markdown files are excluded (JSON doesn't support comments, see `.licen
 
 ### JDK 11 Compatibility
 
-All code must be compatible with JDK 11 (LTS). The project supports JDK 11, 17, and 21.
+All code must be compatible with JDK 11 (LTS). The project supports JDK 11, 17, 21, and 25.
 
 **Prohibited Java features (post-JDK 11):**
 
@@ -244,13 +248,17 @@ grep -r '"""' src/ --include="*.java"
 
 ## Git Submodules
 
-The project uses submodules for protocol definitions and UI:
+The project uses submodules for protocol definitions:
 - `apm-protocol/apm-network/src/main/proto` - skywalking-data-collect-protocol
 - `oap-server/server-query-plugin/.../query-protocol` - skywalking-query-protocol
-- `skywalking-ui` - skywalking-booster-ui
+- `test/e2e-v2/java-test-service/e2e-protocol/src/main/proto` - skywalking-data-collect-protocol
 - `oap-server/server-library/library-banyandb-client/src/main/proto` - banyandb-client-proto
 
 Always use `--recurse-submodules` when cloning or update submodules manually.
+
+**The web UI isn't in this repo.** It is [apache/skywalking-horizon-ui](https://github.com/apache/skywalking-horizon-ui), with releases
+of its own. Its dashboards and menu are there too: OAP ships none, see `docs/en/ui/README.md`. So a new layer, or a metric that
+users should see, also needs a pull request there.
 
 ## Key Files for Understanding the Codebase
 
@@ -281,6 +289,9 @@ Always use `--recurse-submodules` when cloning or update submodules manually.
 ### MAL Scripts (in `oap-server/server-starter/src/main/resources/`)
 - `otel-rules/` - OpenTelemetry metrics (Prometheus, etc.)
 - `meter-analyzer-config/` - SkyWalking native meter protocol
+
+### TAL Scripts (in `oap-server/server-starter/src/main/resources/`)
+- `tal/` - Trace analysis rules, see the `tal` skill
 
 ### LAL Scripts (in `oap-server/server-starter/src/main/resources/`)
 - `lal/` - Log processing rules

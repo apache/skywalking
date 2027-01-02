@@ -20,6 +20,7 @@ package org.apache.skywalking.oap.server.admin.dsl.debugging.rest;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.linecorp.armeria.common.HttpData;
@@ -506,16 +507,52 @@ public class DSLDebuggingRestHandler {
                     + "with optional `recordCap`, `retentionMillis`, `granularity` "
                     + "fields.");
         }
-        final int recordCap = root.has("recordCap")
-            ? root.get("recordCap").getAsInt() : SessionLimits.DEFAULT.getRecordCap();
-        final long retention = root.has("retentionMillis")
-            ? root.get("retentionMillis").getAsLong()
-            : SessionLimits.DEFAULT.getRetentionMillis();
-        final Granularity granularity = root.has("granularity")
-            ? Granularity.ofWireName(root.get("granularity").getAsString())
-            : SessionLimits.DEFAULT.getGranularity();
+        final int recordCap = parseRecordCap(root);
+        final long retention = parseRetentionMillis(root);
+        final Granularity granularity = parseGranularity(root);
         // Let SessionLimits validate the bounds — caller surfaces 400 invalid_limits.
         return new SessionLimits(recordCap, retention, granularity);
+    }
+
+    private static int parseRecordCap(final JsonObject root) {
+        if (!root.has("recordCap")) {
+            return SessionLimits.DEFAULT.getRecordCap();
+        }
+        final JsonElement element = root.get("recordCap");
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("recordCap must be an integer");
+        }
+        try {
+            return Integer.parseInt(element.getAsString());
+        } catch (final NumberFormatException e) {
+            throw new IllegalArgumentException("recordCap must be an integer", e);
+        }
+    }
+
+    private static long parseRetentionMillis(final JsonObject root) {
+        if (!root.has("retentionMillis")) {
+            return SessionLimits.DEFAULT.getRetentionMillis();
+        }
+        final JsonElement element = root.get("retentionMillis");
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("retentionMillis must be an integer");
+        }
+        try {
+            return Long.parseLong(element.getAsString());
+        } catch (final NumberFormatException e) {
+            throw new IllegalArgumentException("retentionMillis must be an integer", e);
+        }
+    }
+
+    private static Granularity parseGranularity(final JsonObject root) {
+        if (!root.has("granularity")) {
+            return SessionLimits.DEFAULT.getGranularity();
+        }
+        final JsonElement element = root.get("granularity");
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException("granularity must be a string");
+        }
+        return Granularity.ofWireName(element.getAsString());
     }
 
     private static JsonObject ruleKeyToJson(final RuleKey key) {

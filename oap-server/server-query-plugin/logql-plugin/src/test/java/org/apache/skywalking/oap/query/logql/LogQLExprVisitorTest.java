@@ -18,6 +18,8 @@
 
 package org.apache.skywalking.oap.query.logql;
 
+import java.util.List;
+import java.util.Map;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.misc.ParseCancellationException;
@@ -77,6 +79,30 @@ public class LogQLExprVisitorTest {
 
         String expression3 = "{service=\"test-service\"} bad-op `test`";
         Assertions.assertThrowsExactly(ParseCancellationException.class, () -> parseLogQL(expression3));
+    }
+
+    @Test
+    public void testEscapesInValues() {
+        assertValue("user \"bob\"", "\"user \\\"bob\\\"\"");
+        assertValue("it's", "'it\\'s'");
+        assertValue("C:\\new", "\"C:\\\\new\"");
+        assertValue("C:\\", "\"C:\\\\\"");
+        assertValue("a\nb\tc", "\"a\\nb\\tc\"");
+        // Not an escape, so the backslash stays.
+        assertValue("\\d+", "\"\\d+\"");
+        // No escapes in backticks.
+        assertValue("C:\\new \\\"", "`C:\\new \\\"`");
+        // The quote is escaped, so the value has no end.
+        Assertions.assertThrowsExactly(ParseCancellationException.class, () -> parseLogQL("{level=\"C:\\\"}"));
+    }
+
+    private void assertValue(String expected, String literal) {
+        LogQLParseResult parseResult = parseLogQL(
+            "{level=" + literal + ", service=\"a\"} |= " + literal + " != " + literal + " |= \"b\"");
+
+        Assertions.assertEquals(Map.of("level", expected, "service", "a"), parseResult.getLabelMap(), literal);
+        Assertions.assertEquals(List.of(expected, "b"), parseResult.getKeywordsOfContent(), literal);
+        Assertions.assertEquals(List.of(expected), parseResult.getExcludingKeywordsOfContent(), literal);
     }
 
     private LogQLParseResult parseLogQL(String expression) {

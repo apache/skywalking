@@ -47,6 +47,7 @@ import org.apache.skywalking.oap.server.core.query.type.debugging.DebuggingTrace
 import org.apache.skywalking.oap.server.library.module.ModuleManager;
 import org.apache.skywalking.oap.server.library.util.CollectionUtils;
 import org.apache.skywalking.oap.server.library.util.StringUtil;
+import org.apache.skywalking.oap.server.telemetry.none.MetricsCreatorNoop;
 import org.joda.time.LocalDateTime;
 import org.joda.time.Minutes;
 import org.joda.time.format.DateTimeFormat;
@@ -55,6 +56,7 @@ import org.joda.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -95,8 +97,13 @@ public class RunningRule {
     // The additional period is used to calculate the trend.
     private final int additionalPeriod;
     private final ModuleManager moduleManager;
+    private final IgnoredMetricsCounters ignoredMetricsCounters;
 
     public RunningRule(AlarmRule alarmRule, ModuleManager moduleManager) {
+        this(alarmRule, moduleManager, new IgnoredMetricsCounters(new MetricsCreatorNoop()));
+    }
+
+    RunningRule(AlarmRule alarmRule, ModuleManager moduleManager, IgnoredMetricsCounters ignoredMetricsCounters) {
         expression = alarmRule.getExpression();
         this.ruleName = alarmRule.getAlarmRuleName();
         this.includeMetrics = alarmRule.getIncludeMetrics();
@@ -124,11 +131,15 @@ public class RunningRule {
         this.exprTree = parser.root().expression();
         this.additionalPeriod = alarmRule.getMaxTrendRange();
         this.moduleManager = moduleManager;
+        this.ignoredMetricsCounters = ignoredMetricsCounters;
     }
 
     /**
      * Receive metrics result from persistence, after it is saved into storage. In alarm, only minute dimensionality
      * metrics are expected to process.
+     *
+     * <p>A metric moves the window forward to its time. {@link NotifyHandler} has ignored the metrics too far ahead of
+     * the OAP clock before.
      *
      * @param meta    of input metrics
      * @param metrics includes the values.
@@ -282,6 +293,8 @@ public class RunningRule {
         @Getter
         private final AlarmStateMachine stateMachine;
         private LinkedList<Map<String, Metrics>> values;
+        // The latest minute of the period with a value, when the expression was true the last time.
+        private LocalDateTime latestMatchedValueTime;
         private ReentrantLock lock = new ReentrantLock();
         @Getter
         private AlarmMessage lastAlarmMessage;
@@ -364,6 +377,7 @@ public class RunningRule {
                 if (minutes >= values.size()) {
                     // too old data
                     // also should happen, but maybe if agent/probe mechanism time is not right.
+                    ignoredMetricsCounters.getTooOld().inc();
                     if (log.isTraceEnabled()) {
                         log.trace(
                                 "Timebucket is {}, endTime is {} and value size is {}", timeBucket, this.endTime,
@@ -390,13 +404,28 @@ public class RunningRule {
         }
 
         public Optional<AlarmMessage> checkAlarm() {
-            boolean match = isMatch();
+            final boolean match;
+            final boolean hasNewerValue;
+            lock.lock();
+            try {
+                match = isMatch();
+                final LocalDateTime latestValueTime = findLatestValueTime();
+                hasNewerValue = latestValueTime != null && !latestValueTime.equals(latestMatchedValueTime);
+                if (match) {
+                    latestMatchedValueTime = latestValueTime;
+                }
+            } finally {
+                lock.unlock();
+            }
             if (log.isTraceEnabled()) {
                 log.trace("RuleName {} AlarmEntity {} {} {} isMatch:{}", ruleName, entity.getName(), entity.getId0(),
                         entity.getId1(), match);
             }
             if (match) {
                 stateMachine.onMatch();
+            } else if (stateMachine.isFiring() && !hasNewerValue) {
+                // The expression is false only because old values left the window. That is no sign of a recovery.
+                stateMachine.onNoNewerValue();
             } else {
                 stateMachine.onMismatch();
             }
@@ -411,6 +440,19 @@ public class RunningRule {
                 return Optional.of(alarmRecoveryMessage);
             }
             return Optional.empty();
+        }
+
+        /**
+         * @return the latest minute of the period with a value, null if the period is empty
+         */
+        private LocalDateTime findLatestValueTime() {
+            final Iterator<Map<String, Metrics>> latestFirst = values.descendingIterator();
+            for (int minutes = 0; minutes < period; minutes++) {
+                if (latestFirst.next() != null) {
+                    return endTime.minusMinutes(minutes);
+                }
+            }
+            return null;
         }
 
         private AlarmMessage buildAlarmMessage() {
@@ -530,6 +572,7 @@ public class RunningRule {
             try {
                 init();
                 endTime = null;
+                latestMatchedValueTime = null;
                 lastAlarmMessage = null;
                 mqeMetricsSnapshot = null;
                 stateMachine.reset();
@@ -619,6 +662,24 @@ public class RunningRule {
                     case NORMAL:
                     default:
                         break;
+                }
+            }
+
+            private boolean isFiring() {
+                return currentState == State.FIRING || currentState == State.SILENCED_FIRING;
+            }
+
+            /**
+             * The entity has reported nothing newer since the last match, so the alarm stays open.
+             */
+            public void onNoNewerValue() {
+                if (log.isTraceEnabled()) {
+                    log.trace("RuleName:{} AlarmEntity {} {} {} onNoNewerValue silenceCountdown:{} currentState:{}",
+                            ruleName, entity.getName(), entity.getId0(), entity.getId1(), silenceCountdown, currentState);
+                }
+                silenceCountdown--;
+                if (currentState == State.FIRING) {
+                    transitionTo(State.SILENCED_FIRING);
                 }
             }
 

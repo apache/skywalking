@@ -13,7 +13,7 @@ SkyWalking's backend distribution package consists of the following parts:
 
 ## Requirements and default settings
 
-Requirement: **Java 11, 17, 21, or 25**. The OAP is compiled for Java 11 (the minimum runtime), so the binary distribution runs on any of these. Official Docker images publish `-java11` / `-java17` / `-java21` tag variants; the default (unsuffixed) image tag is built on Java 25 (`eclipse-temurin:25-jre`).
+Requirement: **Java 11, 17, 21, or 25**. The OAP is compiled for Java 11 (the minimum runtime), so the binary distribution runs on any of these. Official Docker images publish `-java11` / `-java17` / `-java21` / `-java25` tag variants; the default (unsuffixed) image tag runs on Java 25 (`eclipse-temurin:25-jre`).
 
 You should set up the database ready before starting the backend. We recommend to use BanyanDB.
 If you want to use other databases, please read the [storage document](backend-storage.md).
@@ -172,7 +172,16 @@ related to timezone when time formatting.
 For example, metrics time will be formatted like yyyyMMddHHmm in minute dimension metrics, which is timezone-related.
 
 By default, SkyWalking's OAP backend chooses the **OS default timezone**.
-Please follow the Java and OS documents if you want to override the timezone.
+
+**We recommend running the OAP in UTC.** The released Docker images already do. In a timezone with daylight saving time,
+the clock goes back when daylight saving time ends, so the same local time comes twice, mostly for one hour. The metrics of
+two different minutes are then stored as one, and alarms may be missing during that time. The OAP doesn't handle this, and
+in UTC it doesn't happen.
+
+If the OS uses another timezone, set the environment variable `TZ=UTC` for the OAP. This works for the shell scripts and in
+a container. On Windows, add `-Duser.timezone=UTC` to `OAP_OPTS` in the `.bat` script instead. Use the same timezone for all
+OAP nodes of a cluster, and set it before the first start, because the OAP doesn't convert the data that is already stored.
+The UI shows the time in the timezone of the browser.
 
 #### Does the language of the host affect the OAP?
 No. The OAP always uses English as its default locale, whatever the language of the host or the JVM is, so there is

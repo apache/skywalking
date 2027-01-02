@@ -150,11 +150,6 @@ public abstract class AvgLabeledFunction extends Meter implements AcceptableValu
     }
 
     @Override
-    public int remoteHashCode() {
-        return entityId.hashCode();
-    }
-
-    @Override
     public void deserialize(final RemoteData remoteData) {
         this.setCount(new DataTable(remoteData.getDataObjectStrings(0)));
         this.setSummation(new DataTable(remoteData.getDataObjectStrings(1)));

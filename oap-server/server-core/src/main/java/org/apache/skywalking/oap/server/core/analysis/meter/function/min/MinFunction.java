@@ -130,11 +130,6 @@ public abstract class MinFunction extends Meter implements AcceptableValue<Long>
     }
 
     @Override
-    public int remoteHashCode() {
-        return getEntityId().hashCode();
-    }
-
-    @Override
     public void deserialize(RemoteData remoteData) {
         setEntityId(remoteData.getDataStrings(0));
         setServiceId(remoteData.getDataStrings(1));

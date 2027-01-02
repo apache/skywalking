@@ -146,11 +146,6 @@ public abstract class AvgHistogramFunction extends Meter implements AcceptableVa
     }
 
     @Override
-    public int remoteHashCode() {
-        return entityId.hashCode();
-    }
-
-    @Override
     public void deserialize(final RemoteData remoteData) {
         this.setTimeBucket(remoteData.getDataLongs(0));
 

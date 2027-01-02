@@ -35,6 +35,8 @@ import org.apache.skywalking.apm.network.language.asyncprofiler.v10.AsyncProfile
 import org.apache.skywalking.apm.network.language.asyncprofiler.v10.AsyncProfilerMetaData;
 import org.apache.skywalking.apm.network.language.asyncprofiler.v10.AsyncProfilingStatus;
 import org.apache.skywalking.oap.server.core.analysis.worker.RecordStreamProcessor;
+import org.apache.skywalking.oap.server.core.config.NamingControl;
+import org.apache.skywalking.oap.server.core.config.group.EndpointNameGrouping;
 import org.apache.skywalking.oap.server.core.profiling.asyncprofiler.storage.AsyncProfilerTaskLogRecord;
 import org.apache.skywalking.oap.server.core.query.type.AsyncProfilerTask;
 import org.apache.skywalking.oap.server.core.query.type.AsyncProfilerTaskLogOperationType;
@@ -53,6 +55,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 class AsyncProfilerByteBufCollectionObserverTest {
+    private final NamingControl namingControl = new NamingControl(70, 70, 150, new EndpointNameGrouping());
     private IAsyncProfilerTaskQueryDAO taskDAO;
     private RecordingObserver responseObserver;
     private SourceReceiver sourceReceiver;
@@ -65,7 +68,8 @@ class AsyncProfilerByteBufCollectionObserverTest {
         sourceReceiver = Mockito.mock(SourceReceiver.class);
         Mockito.when(taskDAO.getById("task-1")).thenReturn(
             AsyncProfilerTask.builder().id("task-1").build());
-        observer = new AsyncProfilerByteBufCollectionObserver(taskDAO, responseObserver, sourceReceiver, 1024);
+        observer = new AsyncProfilerByteBufCollectionObserver(
+            taskDAO, responseObserver, sourceReceiver, namingControl, 1024);
     }
 
     @Test
@@ -243,7 +247,7 @@ class AsyncProfilerByteBufCollectionObserverTest {
             Mockito.mock(StreamObserver.class);
         Mockito.doThrow(new IllegalStateException("send failed")).when(failingResponseObserver).onNext(Mockito.any());
         AsyncProfilerByteBufCollectionObserver failingObserver = new AsyncProfilerByteBufCollectionObserver(
-            taskDAO, failingResponseObserver, sourceReceiver, 1024);
+            taskDAO, failingResponseObserver, sourceReceiver, namingControl, 1024);
 
         failingObserver.onNext(metadata("task-1", 4));
 

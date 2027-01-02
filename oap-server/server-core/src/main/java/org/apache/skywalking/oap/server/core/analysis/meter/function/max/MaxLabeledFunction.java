@@ -184,11 +184,6 @@ public abstract class MaxLabeledFunction extends Meter implements AcceptableValu
     }
 
     @Override
-    public int remoteHashCode() {
-        return entityId.hashCode();
-    }
-
-    @Override
     public Class<? extends MaxLabeledStorageBuilder> builder() {
         return MaxLabeledStorageBuilder.class;
     }

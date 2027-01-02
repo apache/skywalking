@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.skywalking.oap.server.core.analysis.DownSampling;
 import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.data.MergableBufferedData;
 import org.apache.skywalking.oap.server.core.analysis.data.ReadWriteSafeCache;
@@ -66,6 +67,11 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
      */
     @Getter(AccessLevel.PROTECTED)
     private CounterMetrics aggregationCounter;
+    /**
+     * The counter of the metrics this worker ignores, because they are older than the TTL.
+     */
+    @Getter(AccessLevel.PROTECTED)
+    private final CounterMetrics expiredMetricsCounter;
     /**
      * The counter of metrics reading from Database.
      */
@@ -112,7 +118,12 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
         super(moduleDefineHolder, new ReadWriteSafeCache<>(new MergableBufferedData(), new MergableBufferedData()));
         this.model = model;
         this.storageSessionTimeout = storageSessionTimeout;
-        this.sessionCache = new MetricsSessionCache(storageSessionTimeout, supportUpdate);
+        // requireInitialization() doesn't load a new minute of a time relative ID from the database, so the inserted
+        // metric has to be cached, or every flush of that minute inserts it again. The hour and the day are always
+        // loaded from the database, so they stay out of the cache and keep its fail-safe.
+        this.sessionCache = new MetricsSessionCache(
+            storageSessionTimeout,
+            supportUpdate || model.isTimeRelativeID() && model.getDownsampling() == DownSampling.Minute);
         this.metricsDAO = metricsDAO;
         this.nextAlarmWorker = Optional.ofNullable(nextAlarmWorker);
         this.nextExportWorker = Optional.ofNullable(nextExportWorker);
@@ -130,6 +141,13 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
             new MetricsTag.Keys("metricName", "level", "dimensionality"),
             new MetricsTag.Values(model.getName(), "2", model.getDownsampling().getName())
         );
+        expiredMetricsCounter = metricsCreator.createCounter(
+            "metrics_persistent_expired_total",
+            "The number of metrics ignored by the persistence worker, because they are older than the TTL.",
+            new MetricsTag.Keys("dimensionality"), new MetricsTag.Values(model.getDownsampling().getName())
+        );
+        // Export the series from the start, or increase() misses the first count.
+        expiredMetricsCounter.inc(0);
         readMetricsCounter = metricsCreator.createCounter(
             "metrics_persistent_cache", "The counter of metrics status, new or cached.",
             new MetricsTag.Keys("status"), new MetricsTag.Values("new")
@@ -172,6 +190,7 @@ public class MetricsPersistentWorker extends PersistenceWorker<Metrics> implemen
     public void in(Metrics metrics) {
         final var isExpired = metricsDAO.isExpiredCache(model, metrics, System.currentTimeMillis(), metricsDataTTL);
         if (isExpired && !isTestingTTL) {
+            expiredMetricsCounter.inc();
             log.debug("Receiving expired metrics: {}, time: {}, ignored", metrics.id(), metrics.getTimeBucket());
             return;
         }

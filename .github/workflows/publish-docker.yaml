@@ -24,6 +24,11 @@ on:
     types:
       - released
 
+# The runs for master go one after the other, and each builds the newest commit of master at its start. So the tag `latest` can't move
+# back, although GitHub doesn't guarantee their order. While a run waits here, a newer merge replaces it: not every commit gets an image.
+concurrency:
+  group: publish-docker-${{ github.event_name == 'release' && github.ref || 'master' }}
+
 env:
   SKIP_TEST: true
 
@@ -38,8 +43,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event_name == 'release' && github.ref || 'master' }}
           submodules: true
           persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: "temurin"
+          java-version: "25"
       - name: Cache local Maven repository
         uses: actions/cache@v6
         with:
@@ -62,7 +72,7 @@ jobs:
             echo "DOCKER_REGISTRY=ghcr.io/apache/skywalking" >> $GITHUB_ENV
             echo "DOCKER_USERNAME=${{ github.actor }}" >> $GITHUB_ENV
             echo "DOCKER_PASSWORD=${{ secrets.GITHUB_TOKEN }}" >> $GITHUB_ENV
-            echo "TAG=${{ github.sha }}" >> $GITHUB_ENV
+            echo "TAG=$(git rev-parse HEAD)" >> $GITHUB_ENV
           fi
       - name: Log in to the Container registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -74,23 +84,31 @@ jobs:
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the distribution for all images
+        run: make build.all
       - name: Build and push docker images based on Java 11
         env:
           SW_OAP_BASE_IMAGE: eclipse-temurin:11-jre
           TAG: ${{ env.TAG }}-java11
-        run: make build.all docker.push
+        run: make docker.push
       - name: Build and push docker images based on Java 17
         env:
           SW_OAP_BASE_IMAGE: eclipse-temurin:17-jre
           TAG: ${{ env.TAG }}-java17
-        run: make build.all docker.push
+        run: make docker.push
       - name: Build and push docker images based on Java 21
         env:
           SW_OAP_BASE_IMAGE: eclipse-temurin:21-jre
           TAG: ${{ env.TAG }}-java21
-        run: make build.all docker.push
+        run: make docker.push
+      - name: Build and push docker images based on Java 25
+        env:
+          SW_OAP_BASE_IMAGE: eclipse-temurin:25-jre
+          TAG: ${{ env.TAG }}-java25
+        run: make docker.push
+      # The last one, because each push also moves the tag `latest`.
       - name: Build and push docker images
-        run: make build.all docker.push
+        run: make docker.push
       - name: Build and push data-generator image
         if: github.event_name != 'release'
         run: make push.docker.data-generator

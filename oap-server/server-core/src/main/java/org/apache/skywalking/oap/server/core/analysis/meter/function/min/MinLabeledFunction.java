@@ -185,11 +185,6 @@ public abstract class MinLabeledFunction extends Meter implements AcceptableValu
     }
 
     @Override
-    public int remoteHashCode() {
-        return entityId.hashCode();
-    }
-
-    @Override
     public Class<? extends MinLabeledStorageBuilder> builder() {
         return MinLabeledStorageBuilder.class;
     }

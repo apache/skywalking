@@ -1,0 +1,379 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+script: oap-server/server-starter/src/main/resources/otel-rules/envoy-gateway/proxy-endpoint.yaml
+input:
+  envoy_cluster_upstream_rq_total:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 40.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-2'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 20.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'default/eg'
+      value: 500.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'xds_cluster'
+      value: 300.0
+  envoy_cluster_upstream_rq_xx:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        envoy_response_code_class: '2'
+      value: 40.0
+  envoy_cluster_upstream_rq_time_sum:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 600.0
+  envoy_cluster_upstream_rq_time_count:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 40.0
+  envoy_cluster_upstream_rq_time:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        le: '5'
+      value: 20.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        le: '10'
+      value: 60.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        le: '50'
+      value: 80.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        le: '100'
+      value: 100.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+        le: '+Inf'
+      value: 100.0
+  envoy_cluster_upstream_cx_active:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 6.0
+  envoy_cluster_upstream_cx_rx_bytes_total:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 4000.0
+  envoy_cluster_upstream_cx_tx_bytes_total:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 8000.0
+  envoy_cluster_membership_total:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 3.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'default/eg'
+      value: 1.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'xds_cluster'
+      value: 1.0
+  envoy_cluster_membership_healthy:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 0.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-2'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 1.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'default/eg'
+      value: 1.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'xds_cluster'
+      value: 1.0
+  envoy_cluster_membership_degraded:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 2.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-2'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 0.0
+  envoy_cluster_outlier_detection_ejections_active:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 2.0
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-2'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 0.0
+  envoy_cluster_upstream_cx_overflow:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 4.0
+  envoy_cluster_upstream_rq_pending_overflow:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 4.0
+  envoy_cluster_upstream_rq_timeout:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 4.0
+  envoy_cluster_upstream_rq_retry:
+    - labels:
+        service_name: 'eg.default'
+        service_instance_id: 'envoy-eg-pod-1'
+        envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+      value: 4.0
+expected:
+  meter_envoy_gw_ep_upstream_rq_rps:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 10.0
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_instance_id: 'envoy-eg-pod-2'
+          service_name: 'envoy-gateway::eg.default'
+        value: 5.0
+  meter_envoy_gw_ep_upstream_rq_status_rps:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          envoy_response_code_class: '2'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 10.0
+  meter_envoy_gw_ep_upstream_latency_avg:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_name: 'envoy-gateway::eg.default'
+        value: 15.0
+  meter_envoy_gw_ep_upstream_latency_percentile:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          le: '10'
+          service_name: 'envoy-gateway::eg.default'
+        value: 30.0
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          le: '100'
+          service_name: 'envoy-gateway::eg.default'
+        value: 50.0
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          le: '5'
+          service_name: 'envoy-gateway::eg.default'
+        value: 10.0
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          le: '50'
+          service_name: 'envoy-gateway::eg.default'
+        value: 40.0
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          le: '9223372036854775807'
+          service_name: 'envoy-gateway::eg.default'
+        value: 50.0
+  meter_envoy_gw_ep_upstream_cx_active:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 6.0
+  meter_envoy_gw_ep_upstream_rx_bytes_rate:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 1000.0
+  meter_envoy_gw_ep_upstream_tx_bytes_rate:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 2000.0
+  meter_envoy_gw_ep_membership_total:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_name: 'envoy-gateway::eg.default'
+        value: 3.0
+  meter_envoy_gw_ep_membership_healthy:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_name: 'envoy-gateway::eg.default'
+        value: 0.0
+  meter_envoy_gw_ep_membership_degraded:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_name: 'envoy-gateway::eg.default'
+        value: 2.0
+  meter_envoy_gw_ep_outlier_ejections_active:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_name: 'envoy-gateway::eg.default'
+        value: 2.0
+  meter_envoy_gw_ep_circuit_breaker_overflow_rate:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 120.0
+  meter_envoy_gw_ep_upstream_rq_timeout_rate:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 60.0
+  meter_envoy_gw_ep_upstream_rq_retry_rate:
+    entities:
+      - scope: ENDPOINT
+        service: 'envoy-gateway::eg.default'
+        endpoint: 'httproute/default/eg-route/rule/0'
+        layer: ENVOY_GATEWAY
+    samples:
+      - labels:
+          envoy_cluster_name: 'httproute/default/eg-route/rule/0'
+          service_instance_id: 'envoy-eg-pod-1'
+          service_name: 'envoy-gateway::eg.default'
+        value: 60.0

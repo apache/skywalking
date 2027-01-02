@@ -704,6 +704,31 @@ input:
         gc: PS Scavenge
         level: ERROR
       value: 50.0
+  alarm_metrics_too_new_total:
+    - labels:
+        service: test-service
+        host_name: test-host
+        sw_backend_instance: test-oap
+      value: 100.0
+  metrics_persistent_too_new_total:
+    - labels:
+        service: test-service
+        host_name: test-host
+        sw_backend_instance: test-oap
+      value: 100.0
+  alarm_metrics_too_old_total:
+    - labels:
+        service: test-service
+        host_name: test-host
+        sw_backend_instance: test-oap
+      value: 100.0
+  metrics_persistent_expired_total:
+    - labels:
+        service: test-service
+        host_name: test-host
+        sw_backend_instance: test-oap
+        dimensionality: minute
+      value: 100.0
   alarm_http_delivery_total:
     - labels:
         service: test-service
@@ -1731,6 +1756,51 @@ expected:
           operation: test-op
           le: '50000'
         value: 5.0
+  meter_oap_instance_alarm_metrics_too_new_count:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: test-service
+        instance: test-host
+        layer: SO11Y_OAP
+    samples:
+      - labels:
+          service: test-service
+          host_name: test-host
+        value: 50.0
+  meter_oap_instance_metrics_persistent_too_new_count:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: test-service
+        instance: test-host
+        layer: SO11Y_OAP
+    samples:
+      - labels:
+          service: test-service
+          host_name: test-host
+        value: 50.0
+  meter_oap_instance_alarm_metrics_too_old_count:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: test-service
+        instance: test-host
+        layer: SO11Y_OAP
+    samples:
+      - labels:
+          service: test-service
+          host_name: test-host
+        value: 50.0
+  meter_oap_instance_metrics_persistent_expired_count:
+    entities:
+      - scope: SERVICE_INSTANCE
+        service: test-service
+        instance: test-host
+        layer: SO11Y_OAP
+    samples:
+      - labels:
+          service: test-service
+          host_name: test-host
+          dimensionality: minute
+        value: 50.0
   meter_oap_instance_alarm_http_delivery_count:
     entities:
       - scope: SERVICE_INSTANCE

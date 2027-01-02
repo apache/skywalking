@@ -32,6 +32,7 @@ import org.apache.skywalking.oap.server.core.analysis.TimeBucket;
 import org.apache.skywalking.oap.server.core.analysis.worker.RecordStreamProcessor;
 import org.apache.skywalking.oap.server.core.cache.AsyncProfilerTaskCache;
 import org.apache.skywalking.oap.server.core.command.CommandService;
+import org.apache.skywalking.oap.server.core.config.NamingControl;
 import org.apache.skywalking.oap.server.core.profiling.asyncprofiler.storage.AsyncProfilerTaskLogRecord;
 import org.apache.skywalking.oap.server.core.query.type.AsyncProfilerTask;
 import org.apache.skywalking.oap.server.core.query.type.AsyncProfilerTaskLogOperationType;
@@ -57,6 +58,7 @@ public class AsyncProfilerServiceHandler extends AsyncProfilerTaskGrpc.AsyncProf
     private final IAsyncProfilerTaskQueryDAO taskDAO;
     private final SourceReceiver sourceReceiver;
     private final CommandService commandService;
+    private final NamingControl namingControl;
     private final AsyncProfilerTaskCache taskCache;
     private final int jfrMaxSize;
     private final boolean memoryParserEnabled;
@@ -65,6 +67,7 @@ public class AsyncProfilerServiceHandler extends AsyncProfilerTaskGrpc.AsyncProf
         this.taskDAO = moduleManager.find(StorageModule.NAME).provider().getService(IAsyncProfilerTaskQueryDAO.class);
         this.sourceReceiver = moduleManager.find(CoreModule.NAME).provider().getService(SourceReceiver.class);
         this.commandService = moduleManager.find(CoreModule.NAME).provider().getService(CommandService.class);
+        this.namingControl = moduleManager.find(CoreModule.NAME).provider().getService(NamingControl.class);
         this.taskCache = moduleManager.find(CoreModule.NAME).provider().getService(AsyncProfilerTaskCache.class);
         this.jfrMaxSize = jfrMaxSize;
         this.memoryParserEnabled = memoryParserEnabled;
@@ -73,14 +76,18 @@ public class AsyncProfilerServiceHandler extends AsyncProfilerTaskGrpc.AsyncProf
     @Override
     public StreamObserver<AsyncProfilerData> collect(StreamObserver<AsyncProfilerCollectionResponse> responseObserver) {
         return memoryParserEnabled ?
-                new AsyncProfilerByteBufCollectionObserver(taskDAO, responseObserver, sourceReceiver, jfrMaxSize)
-                : new AsyncProfilerFileCollectionObserver(taskDAO, responseObserver, sourceReceiver, jfrMaxSize);
+                new AsyncProfilerByteBufCollectionObserver(
+                        taskDAO, responseObserver, sourceReceiver, namingControl, jfrMaxSize)
+                : new AsyncProfilerFileCollectionObserver(
+                        taskDAO, responseObserver, sourceReceiver, namingControl, jfrMaxSize);
     }
 
     @Override
     public void getAsyncProfilerTaskCommands(AsyncProfilerTaskCommandQuery request, StreamObserver<Commands> responseObserver) {
-        String serviceId = IDManager.ServiceID.buildId(request.getService(), true);
-        String serviceInstanceId = IDManager.ServiceInstanceID.buildId(serviceId, request.getServiceInstance());
+        String serviceId = IDManager.ServiceID.buildId(
+            namingControl.formatServiceName(request.getService()), true);
+        String serviceInstanceId = IDManager.ServiceInstanceID.buildId(
+            serviceId, namingControl.formatInstanceName(request.getServiceInstance()));
 
         // fetch tasks from cache
         AsyncProfilerTask task = taskCache.getAsyncProfilerTask(serviceId);
@@ -111,11 +118,15 @@ public class AsyncProfilerServiceHandler extends AsyncProfilerTaskGrpc.AsyncProf
         RecordStreamProcessor.getInstance().in(logRecord);
     }
 
-    public static AsyncProfilerCollectionMetaData parseMetaData(AsyncProfilerMetaData metaData, IAsyncProfilerTaskQueryDAO taskDAO) throws IOException {
+    public static AsyncProfilerCollectionMetaData parseMetaData(AsyncProfilerMetaData metaData,
+                                                                IAsyncProfilerTaskQueryDAO taskDAO,
+                                                                NamingControl namingControl) throws IOException {
         String taskId = metaData.getTaskId();
         AsyncProfilerTask task = StringUtil.isEmpty(taskId) ? null : taskDAO.getById(taskId);
-        String serviceId = IDManager.ServiceID.buildId(metaData.getService(), true);
-        String serviceInstanceId = IDManager.ServiceInstanceID.buildId(serviceId, metaData.getServiceInstance());
+        String serviceId = IDManager.ServiceID.buildId(
+            namingControl.formatServiceName(metaData.getService()), true);
+        String serviceInstanceId = IDManager.ServiceInstanceID.buildId(
+            serviceId, namingControl.formatInstanceName(metaData.getServiceInstance()));
         return AsyncProfilerCollectionMetaData.builder()
                 .task(task)
                 .serviceId(serviceId)
