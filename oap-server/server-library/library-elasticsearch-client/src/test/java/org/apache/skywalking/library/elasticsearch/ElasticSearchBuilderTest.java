@@ -39,8 +39,10 @@ public class ElasticSearchBuilderTest {
         Files.write(trustStore, "not a trust store".getBytes(StandardCharsets.UTF_8));
         final EventLoopGroup workerGroup = EventLoopGroups.newEventLoopGroup(1);
 
+        // Replace only the group of the builder. Armeria makes the group that the whole JVM shares with another overload.
         try (MockedStatic<EventLoopGroups> ignored = Mockito.mockStatic(
             EventLoopGroups.class, invocation -> "newEventLoopGroup".equals(invocation.getMethod().getName())
+                && invocation.getArguments().length == 1
                 ? workerGroup
                 : invocation.callRealMethod())) {
             final ElasticSearchBuilder builder = ElasticSearch.builder()
